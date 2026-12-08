@@ -4,11 +4,13 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=u
 http.createServer((req,res)=>{
  let file;try{file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));}catch{res.writeHead(400).end();return;}
  if(file===root)file=path.join(root,'index.html');if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- if(['v2','admin'].some(folder=>file===path.join(root,folder))){
+ if(['v2','admin','meadow'].some(folder=>file===path.join(root,folder))){
   const url=new URL(req.url,'http://localhost');
   if(!url.pathname.endsWith('/')){res.writeHead(301,{Location:`${url.pathname}/${url.search}`}).end();return;}
   file=path.join(file,'index.html');
  }
+ const meadowPrefix=path.join(root,'meadow')+path.sep;
+ if(file.startsWith(meadowPrefix)&&!fs.existsSync(file))file=path.join(root,file.slice(meadowPrefix.length));
  if(file===path.join(root,'admin/setup/render-module.yml'))file=path.join(root,'.github/workflows/render-module.yml');
  fs.stat(file,(err,stat)=>{
   if(err||!stat.isFile()){res.writeHead(404).end('Not found');return;}
@@ -23,4 +25,4 @@ http.createServer((req,res)=>{
   if(req.method==='HEAD'){res.end();return;}
   const stream=fs.createReadStream(file,{start,end});stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
  });
-}).listen(4173,'127.0.0.1',()=>console.log('Local: http://127.0.0.1:4173'));
+}).listen(4173,process.env.HOST||'127.0.0.1',()=>console.log('Local: http://127.0.0.1:4173'));
