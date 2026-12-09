@@ -3,6 +3,18 @@
   "versions": [
     {
       "schema": 1,
+      "id": "2d3a579c-5242-4998-b921-f9f80dac2c4e",
+      "moduleId": "a5f967f6-aaaf-574e-b3ef-d26e76c05bde",
+      "title": "리라지 v25",
+      "createdAt": "2026-12-09T01:56:30.000Z",
+      "blend": "riraji_edit_v25.blend",
+      "scene": "RIRAJI | stepped courtyard",
+      "job": null,
+      "bake": null,
+      "manifest": "studio/modules/a5f967f6-aaaf-574e-b3ef-d26e76c05bde/versions/2d3a579c-5242-4998-b921-f9f80dac2c4e/manifest.json"
+    },
+    {
+      "schema": 1,
       "id": "557f3857-0abf-4206-95c1-6803e07e214e",
       "moduleId": "a5f967f6-aaaf-574e-b3ef-d26e76c05bde",
       "title": "리라지 v06 · 원본 업로드 검증",

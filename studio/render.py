@@ -178,7 +178,16 @@ def main():
     if not args.inspect_only:
         if scene.render.engine != 'CYCLES':
             raise ValueError('This worker supports Cycles scenes; no renderer substitution is performed.')
-        scene.cycles.device = 'CPU'
+        device_type = os.getenv('BLENDER_DEVICE', 'CPU').upper()
+        if device_type == 'METAL':
+            prefs = bpy.context.preferences.addons['cycles'].preferences
+            prefs.compute_device_type = 'METAL'
+            prefs.get_devices()
+            for dev in prefs.devices:
+                dev.use = (dev.type == 'METAL')
+            scene.cycles.device = 'GPU'
+        else:
+            scene.cycles.device = 'CPU'
         scene.render.threads_mode = 'FIXED'
         scene.render.threads = max(1, min(16, int(os.getenv('BLENDER_THREADS', '2'))))
         if args.quality == 'preview':

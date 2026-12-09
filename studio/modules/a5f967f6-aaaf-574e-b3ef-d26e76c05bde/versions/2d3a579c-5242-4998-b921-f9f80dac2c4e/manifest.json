@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "2d3a579c-5242-4998-b921-f9f80dac2c4e",
+  "moduleId": "a5f967f6-aaaf-574e-b3ef-d26e76c05bde",
+  "title": "리라지 v25",
+  "createdAt": "2026-12-09T01:56:30.000Z",
+  "blend": "riraji_edit_v25.blend",
+  "scene": "RIRAJI | stepped courtyard",
+  "job": null,
+  "bake": null,
+  "assets": [
+    {
+      "name": "riraji_edit_v25.blend",
+      "sha256": "f71201f875f7398aea25b2b854756c97e23abf2f4887ffbb6add5b616fe516cc",
+      "bytes": 22254963
+    }
+  ]
+}

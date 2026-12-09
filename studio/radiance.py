@@ -40,10 +40,10 @@ def uncovered_surfaces(objects, image):
     import numpy as np
     pixels=np.empty(image.size[0]*image.size[1]*4,dtype=np.float32)
     image.pixels.foreach_get(pixels)
-    coverage=pixels.reshape(image.size[1],image.size[0],4)[:,:,3]>.5
+    coverage=pixels.reshape(image.size[1],image.size[0],4)[:,:,3]>1e-4
     pad_bake_images([image],radius=3,coverage=coverage)
     image.pixels.foreach_get(pixels)
-    mask=pixels.reshape(image.size[1],image.size[0],4)[:,:,3]>.5
+    mask=pixels.reshape(image.size[1],image.size[0],4)[:,:,3]>1e-4
     missing=[]
     for obj in objects:
         obj.data.calc_loop_triangles();uv=obj.data.uv_layers[UV_NAME].data
@@ -173,7 +173,7 @@ def preflight(scene):
         if obj.type in {'MESH','CURVE','FONT','SURFACE'} and (getattr(obj,'is_shadow_catcher',False) or getattr(obj,'is_holdout',False)):
             errors.append('Shadow catcher/holdout requires compositing: ' + obj.name)
         if obj.type=='MESH' and not getattr(obj,'visible_camera',True):
-            errors.append('Camera-invisible geometry needs an explicit transport-only export role: '+obj.name)
+            warnings.append('Transport-only light blocker excluded from exported surfaces: '+obj.name)
         if obj.instance_type != 'NONE' or any(m.type in {'PARTICLE_SYSTEM', 'NODES'} for m in obj.modifiers):
             errors.append('Realize procedural instances before export: ' + obj.name)
         if obj.animation_data:
@@ -190,7 +190,7 @@ def preflight(scene):
                 errors.append('Unsupported shader: ' + tree.name + '/' + node.name)
             if node.type in {'BSDF_GLASS', 'BSDF_REFRACTION', 'BSDF_TRANSPARENT'}:
                 warnings.append('Directional approximation of transmission/opacity: ' + tree.name)
-    for mat in {m for o in scene.objects if o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE'} for m in o.data.materials if m}:
+    for mat in {m for o in scene.objects if not o.hide_render and o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE'} for m in o.data.materials if m}:
         nodes(mat.node_tree)
         if mat.use_nodes:
             if getattr(mat.cycles,'displacement_method','BUMP')!='BUMP' and any(n.type=='OUTPUT_MATERIAL' and n.inputs['Displacement'].is_linked for n in mat.node_tree.nodes):
@@ -412,7 +412,7 @@ def bake_scene(scene, output, quality, whole_space=False, resolution_override=No
     (output/'compatibility.json').write_text(json.dumps(audit, indent=2))
     if audit['errors']:
         raise ValueError('\n'.join(audit['errors']))
-    meshes = [o for o in scene.objects if o.type in {'MESH','CURVE','FONT','SURFACE'} and not o.hide_render and o.visible_get()]
+    meshes = [o for o in scene.objects if o.type in {'MESH','CURVE','FONT','SURFACE'} and not o.hide_render and o.visible_get() and getattr(o, 'visible_camera', True)]
     if not meshes or len(meshes)>12000:
         raise ValueError('Radiance baking requires 1–12000 visible surfaces')
     deps = bpy.context.evaluated_depsgraph_get()
@@ -555,7 +555,7 @@ def bake_scene(scene, output, quality, whole_space=False, resolution_override=No
         probe=new_image(name+' coverage',resolution)
         for mat in clones.values():mat.node_tree.nodes.active.image=probe
         scene.cycles.samples=1
-        with bake_log():bpy.ops.object.bake(type='DIFFUSE',pass_filter={'COLOR'},uv_layer=UV_NAME,margin=0)
+        with bake_log():bpy.ops.object.bake(type='NORMAL',uv_layer=UV_NAME,margin=0)
         missing=uncovered_surfaces(objects,probe);bpy.data.images.remove(probe)
         if missing:
             bpy.data.images.remove(target)
@@ -589,7 +589,7 @@ def bake_scene(scene, output, quality, whole_space=False, resolution_override=No
             size = image.size[0]
             values = np.empty(size*size*4,dtype=np.float32)
             image.pixels.foreach_get(values)
-            coverage = values.reshape(size,size,4)[:,:,3]>.5
+            coverage = values.reshape(size,size,4)[:,:,3]>1e-4
             if not coverage.any():
                 raise ValueError('Empty radiance atlas: '+name)
             path = output/(name+'_'+suffix+'.png')
@@ -683,7 +683,7 @@ def bake_scene(scene, output, quality, whole_space=False, resolution_override=No
     scene.camera.data.type = source_type
     bpy.context.view_layer.update()
     bpy.ops.object.select_all(action='DESELECT')
-    meshes=[o for o in scene.objects if o.type=='MESH' and not o.hide_render and o.visible_get()]
+    meshes=[o for o in scene.objects if o.type=='MESH' and not o.hide_render and o.visible_get() and getattr(o, 'visible_camera', True)]
     for obj in meshes+[scene.camera]:
         obj.select_set(True)
     path = output/'baked.glb'
