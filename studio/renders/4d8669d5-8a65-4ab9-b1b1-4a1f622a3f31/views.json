@@ -1,0 +1,1813 @@
+{
+  "schema": 1,
+  "domain": {
+    "azimuth": 0.49152888500704006,
+    "elevation": 0.8428508542032929,
+    "azimuthRange": [
+      0.3169959598076071,
+      0.666061810206473
+    ],
+    "elevationRange": [
+      0.8079442691634062,
+      0.9824771943628392
+    ],
+    "tilt": 0.17453292519943295,
+    "pan": 0.22,
+    "zoomMax": 2.2,
+    "span": 48.00000190734863,
+    "distance": 102.77987289428711,
+    "target": [
+      12.187576293945312,
+      3.9166717529296875,
+      -17.64712142944336
+    ],
+    "up": [
+      -0.35234907269477844,
+      0.665337324142456,
+      -0.6581613421440125
+    ],
+    "projection": "ORTHO",
+    "exploration": {
+      "version": 1,
+      "elevationLift": 0.13962634015954636,
+      "yaw": 0.17453292519943295
+    }
+  },
+  "views": [
+    {
+      "id": "authored",
+      "reference": "reference-authored.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          44.462730407714844,
+          80.6462631225586,
+          42.64042282104492
+        ],
+        "quaternion": [
+          -0.3967699408531189,
+          0.22201097011566162,
+          0.09952381998300552,
+          0.8850874304771423
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0,
+        0
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 366,
+          "y": 431,
+          "width": 251,
+          "height": 245
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 731,
+          "y": 261,
+          "width": 177,
+          "height": 182
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 378,
+          "y": 266,
+          "width": 94,
+          "height": 125
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 396,
+          "y": 279,
+          "width": 81,
+          "height": 131
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 441,
+          "y": 298,
+          "width": 79,
+          "height": 118
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 342,
+          "y": 292,
+          "width": 76,
+          "height": 97
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 441,
+          "y": 554,
+          "width": 72,
+          "height": 42
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 464,
+          "y": 525,
+          "width": 68,
+          "height": 41
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 856,
+          "y": 398,
+          "width": 26,
+          "height": 31
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 758,
+          "y": 353,
+          "width": 26,
+          "height": 28
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 789,
+          "y": 331,
+          "width": 21,
+          "height": 24
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "reference": "reference-start.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          39.108558654785156,
+          89.41664123535156,
+          32.63923263549805
+        ],
+        "quaternion": [
+          -0.4575440287590027,
+          0.2145276963710785,
+          0.11476807296276093,
+          0.8552541136741638
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0,
+        0
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 366,
+          "y": 439,
+          "width": 251,
+          "height": 257
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 731,
+          "y": 247,
+          "width": 177,
+          "height": 193
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 378,
+          "y": 255,
+          "width": 94,
+          "height": 125
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 396,
+          "y": 269,
+          "width": 81,
+          "height": 131
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 441,
+          "y": 289,
+          "width": 79,
+          "height": 118
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 342,
+          "y": 284,
+          "width": 76,
+          "height": 93
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 441,
+          "y": 566,
+          "width": 72,
+          "height": 46
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 464,
+          "y": 534,
+          "width": 68,
+          "height": 45
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 856,
+          "y": 396,
+          "width": 26,
+          "height": 31
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 758,
+          "y": 343,
+          "width": 26,
+          "height": 29
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 789,
+          "y": 318,
+          "width": 21,
+          "height": 24
+        }
+      ]
+    },
+    {
+      "id": "left",
+      "reference": "reference-left.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          21.709014892578125,
+          83.48298645019531,
+          44.739036560058594
+        ],
+        "quaternion": [
+          -0.43899857997894287,
+          0.14137986302375793,
+          0.07016896456480026,
+          0.8845158815383911
+        ],
+        "orthoScale": 44.483123779296875,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0218403100056404,
+        "projection": [
+          0.0449608713388443,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.05994782969355583,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.22,
+        0
+      ],
+      "zoom": 0.35,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 606,
+          "y": 436,
+          "width": 333,
+          "height": 314
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 546,
+          "y": 197,
+          "width": 120,
+          "height": 173
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 581,
+          "y": 210,
+          "width": 94,
+          "height": 188
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 645,
+          "y": 231,
+          "width": 97,
+          "height": 166
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 495,
+          "y": 247,
+          "width": 105,
+          "height": 126
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 706,
+          "y": 613,
+          "width": 103,
+          "height": 51
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 727,
+          "y": 566,
+          "width": 99,
+          "height": 50
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "reference": "reference-right.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          58.82568359375,
+          83.48298645019531,
+          24.86849594116211
+        ],
+        "quaternion": [
+          -0.4201444983482361,
+          0.2928265631198883,
+          0.14533424377441406,
+          0.8465276956558228
+        ],
+        "orthoScale": 44.483123779296875,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0218403100056404,
+        "projection": [
+          0.0449608713388443,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.05994782969355583,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.22,
+        0
+      ],
+      "zoom": 0.35,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 18,
+          "y": 418,
+          "width": 369,
+          "height": 332
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 594,
+          "y": 231,
+          "width": 267,
+          "height": 270
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 113,
+          "y": 164,
+          "width": 141,
+          "height": 180
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 130,
+          "y": 189,
+          "width": 131,
+          "height": 181
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 192,
+          "y": 224,
+          "width": 122,
+          "height": 166
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 64,
+          "y": 192,
+          "width": 107,
+          "height": 142
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 131,
+          "y": 593,
+          "width": 95,
+          "height": 72
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 171,
+          "y": 555,
+          "width": 92,
+          "height": 70
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 758,
+          "y": 445,
+          "width": 38,
+          "height": 45
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 639,
+          "y": 357,
+          "width": 37,
+          "height": 41
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 692,
+          "y": 329,
+          "width": 31,
+          "height": 35
+        }
+      ]
+    },
+    {
+      "id": "near",
+      "reference": "reference-near.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          43.02538299560547,
+          72.26927185058594,
+          39.95556640625
+        ],
+        "quaternion": [
+          -0.3812626302242279,
+          0.22371408343315125,
+          0.09563402086496353,
+          0.8918772339820862
+        ],
+        "orthoScale": 28.711833953857422,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9563701658743557,
+        "projection": [
+          0.06965769082307816,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.09287692606449127,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0,
+        0
+      ],
+      "zoom": 1,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 205,
+          "y": 494,
+          "width": 551,
+          "height": 256
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 232,
+          "y": 144,
+          "width": 205,
+          "height": 273
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 273,
+          "y": 171,
+          "width": 176,
+          "height": 284
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 372,
+          "y": 211,
+          "width": 171,
+          "height": 257
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 153,
+          "y": 199,
+          "width": 167,
+          "height": 212
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 420,
+          "y": 700,
+          "width": 150,
+          "height": 50
+        },
+        {
+          "name": "sauna__fixed_reflective",
+          "x": 146,
+          "y": 250,
+          "width": 10,
+          "height": 20
+        }
+      ]
+    },
+    {
+      "id": "low",
+      "reference": "reference-low.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          48.99984359741211,
+          76.6006851196289,
+          30.258052825927734
+        ],
+        "quaternion": [
+          -0.39632782340049744,
+          0.2564304769039154,
+          0.11629991978406906,
+          0.8738661408424377
+        ],
+        "orthoScale": 33.24528121948242,
+        "aspect": 1.3333333333333333,
+        "fov": 2.981511613600937,
+        "projection": [
+          0.06015891209244728,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.08021188527345657,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.1,
+        0.08
+      ],
+      "zoom": 0.75,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 56,
+          "y": 555,
+          "width": 486,
+          "height": 195
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 787,
+          "y": 270,
+          "width": 213,
+          "height": 350
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 127,
+          "y": 237,
+          "width": 183,
+          "height": 238
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 156,
+          "y": 264,
+          "width": 163,
+          "height": 245
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 241,
+          "y": 304,
+          "width": 155,
+          "height": 223
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 60,
+          "y": 280,
+          "width": 143,
+          "height": 186
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 843,
+          "y": 441,
+          "width": 49,
+          "height": 53
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 907,
+          "y": 403,
+          "width": 41,
+          "height": 45
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 251,
+          "y": 736,
+          "width": 127,
+          "height": 14
+        },
+        {
+          "name": "sauna__fixed_reflective",
+          "x": 56,
+          "y": 322,
+          "width": 8,
+          "height": 17
+        }
+      ]
+    },
+    {
+      "id": "heldout",
+      "reference": "reference-heldout.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          36.88357925415039,
+          79.70759582519531,
+          42.92560958862305
+        ],
+        "quaternion": [
+          -0.41718021035194397,
+          0.19553731381893158,
+          0.09241294860839844,
+          0.8827149868011475
+        ],
+        "orthoScale": 37.509521484375,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9996453712373445,
+        "projection": [
+          0.05331979691982269,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.07109305262565613,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.07,
+        -0.06
+      ],
+      "zoom": 0.57,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 382,
+          "y": 414,
+          "width": 415,
+          "height": 336
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 374,
+          "y": 129,
+          "width": 153,
+          "height": 210
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 408,
+          "y": 149,
+          "width": 128,
+          "height": 222
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 484,
+          "y": 180,
+          "width": 127,
+          "height": 198
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 313,
+          "y": 179,
+          "width": 127,
+          "height": 158
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 971,
+          "y": 91,
+          "width": 29,
+          "height": 310
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 507,
+          "y": 623,
+          "width": 121,
+          "height": 68
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 541,
+          "y": 572,
+          "width": 116,
+          "height": 66
+        }
+      ]
+    },
+    {
+      "id": "far-nw",
+      "reference": "reference-far-nw.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          25.64165687561035,
+          89.41664123535156,
+          50.84392547607422
+        ],
+        "quaternion": [
+          -0.4658055901527405,
+          0.1391710788011551,
+          0.07445377111434937,
+          0.8706969618797302
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.22,
+        -0.22
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 546,
+          "y": 284,
+          "width": 234,
+          "height": 242
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 859,
+          "y": 44,
+          "width": 141,
+          "height": 186
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 503,
+          "y": 107,
+          "width": 85,
+          "height": 122
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 528,
+          "y": 117,
+          "width": 66,
+          "height": 133
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 573,
+          "y": 132,
+          "width": 68,
+          "height": 117
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 467,
+          "y": 144,
+          "width": 75,
+          "height": 87
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 616,
+          "y": 409,
+          "width": 73,
+          "height": 38
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 631,
+          "y": 375,
+          "width": 70,
+          "height": 37
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 881,
+          "y": 145,
+          "width": 25,
+          "height": 26
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 905,
+          "y": 115,
+          "width": 20,
+          "height": 23
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 990,
+          "y": 182,
+          "width": 10,
+          "height": 30
+        }
+      ]
+    },
+    {
+      "id": "far-ne",
+      "reference": "reference-far-ne.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          61.72557830810547,
+          89.41664123535156,
+          31.526269912719727
+        ],
+        "quaternion": [
+          -0.44580021500587463,
+          0.288251668214798,
+          0.15420891344547272,
+          0.8333023190498352
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.22,
+        -0.22
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 189,
+          "y": 270,
+          "width": 261,
+          "height": 265
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 595,
+          "y": 132,
+          "width": 189,
+          "height": 194
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 256,
+          "y": 83,
+          "width": 100,
+          "height": 127
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 268,
+          "y": 101,
+          "width": 93,
+          "height": 128
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 312,
+          "y": 127,
+          "width": 86,
+          "height": 117
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 222,
+          "y": 104,
+          "width": 75,
+          "height": 98
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 269,
+          "y": 395,
+          "width": 67,
+          "height": 53
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 297,
+          "y": 367,
+          "width": 65,
+          "height": 51
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 710,
+          "y": 287,
+          "width": 27,
+          "height": 32
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 627,
+          "y": 222,
+          "width": 26,
+          "height": 29
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 664,
+          "y": 201,
+          "width": 22,
+          "height": 25
+        }
+      ]
+    },
+    {
+      "id": "far-sw",
+      "reference": "reference-far-sw.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          15.673559188842773,
+          89.41664123535156,
+          32.224273681640625
+        ],
+        "quaternion": [
+          -0.4658055305480957,
+          0.1391710638999939,
+          0.07445375621318817,
+          0.870697021484375
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.22,
+        0.22
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 604,
+          "y": 558,
+          "width": 234,
+          "height": 192
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 917,
+          "y": 318,
+          "width": 83,
+          "height": 186
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 561,
+          "y": 381,
+          "width": 85,
+          "height": 122
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 586,
+          "y": 391,
+          "width": 66,
+          "height": 133
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 631,
+          "y": 406,
+          "width": 69,
+          "height": 117
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 525,
+          "y": 418,
+          "width": 75,
+          "height": 87
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 674,
+          "y": 683,
+          "width": 73,
+          "height": 38
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 689,
+          "y": 649,
+          "width": 70,
+          "height": 36
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 939,
+          "y": 419,
+          "width": 25,
+          "height": 26
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 963,
+          "y": 389,
+          "width": 20,
+          "height": 23
+        }
+      ]
+    },
+    {
+      "id": "far-se",
+      "reference": "reference-far-se.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          51.75748062133789,
+          89.41664123535156,
+          12.906617164611816
+        ],
+        "quaternion": [
+          -0.44580021500587463,
+          0.288251668214798,
+          0.15420891344547272,
+          0.8333023190498352
+        ],
+        "orthoScale": 63.16603469848633,
+        "aspect": 1.3333333333333333,
+        "fov": 3.0572091977243017,
+        "projection": [
+          0.031662583351135254,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.04221678152680397,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.22,
+        0.22
+      ],
+      "zoom": 0,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 131,
+          "y": 544,
+          "width": 261,
+          "height": 206
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 537,
+          "y": 406,
+          "width": 189,
+          "height": 194
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 198,
+          "y": 357,
+          "width": 100,
+          "height": 127
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 210,
+          "y": 375,
+          "width": 93,
+          "height": 128
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 254,
+          "y": 401,
+          "width": 86,
+          "height": 117
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 164,
+          "y": 378,
+          "width": 75,
+          "height": 98
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 211,
+          "y": 669,
+          "width": 67,
+          "height": 53
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 239,
+          "y": 641,
+          "width": 65,
+          "height": 51
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 652,
+          "y": 561,
+          "width": 27,
+          "height": 32
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 569,
+          "y": 495,
+          "width": 26,
+          "height": 30
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 606,
+          "y": 474,
+          "width": 22,
+          "height": 26
+        }
+      ]
+    },
+    {
+      "id": "near-nw",
+      "reference": "reference-near-nw.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          28.22850799560547,
+          72.26927185058594,
+          58.72925567626953
+        ],
+        "quaternion": [
+          -0.38814684748649597,
+          0.14513057470321655,
+          0.06204089894890785,
+          0.9079813361167908
+        ],
+        "orthoScale": 28.711833953857422,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9563701658743557,
+        "projection": [
+          0.06965769082307816,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.09287692606449127,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.22,
+        -0.22
+      ],
+      "zoom": 1,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 601,
+          "y": 197,
+          "width": 399,
+          "height": 502
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 661,
+          "y": 0,
+          "width": 150,
+          "height": 166
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 562,
+          "y": 0,
+          "width": 144,
+          "height": 168
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 508,
+          "y": 0,
+          "width": 186,
+          "height": 128
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 429,
+          "y": 0,
+          "width": 162,
+          "height": 131
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 755,
+          "y": 461,
+          "width": 159,
+          "height": 74
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 788,
+          "y": 395,
+          "width": 153,
+          "height": 73
+        },
+        {
+          "name": "sauna__fixed_reflective",
+          "x": 417,
+          "y": 0,
+          "width": 9,
+          "height": 8
+        }
+      ]
+    },
+    {
+      "id": "near-ne",
+      "reference": "reference-near-ne.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          66.85336303710938,
+          72.26927185058594,
+          38.051300048828125
+        ],
+        "quaternion": [
+          -0.37147676944732666,
+          0.3005949854850769,
+          0.1284993290901184,
+          0.8689853549003601
+        ],
+        "orthoScale": 28.711833953857422,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9563701658743557,
+        "projection": [
+          0.06965769082307816,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.09287692606449127,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.22,
+        -0.22
+      ],
+      "zoom": 1,
+      "reflectionRegions": [
+        {
+          "name": "shop__fixed_reflective",
+          "x": 0,
+          "y": 171,
+          "width": 389,
+          "height": 545
+        },
+        {
+          "name": "construction__fixed_reflective",
+          "x": 709,
+          "y": 0,
+          "width": 291,
+          "height": 310
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 86,
+          "y": 0,
+          "width": 189,
+          "height": 155
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 0,
+          "y": 0,
+          "width": 193,
+          "height": 127
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 0,
+          "y": 0,
+          "width": 183,
+          "height": 91
+        },
+        {
+          "name": "shop-glass-showcase-01__reflective",
+          "x": 0,
+          "y": 434,
+          "width": 139,
+          "height": 103
+        },
+        {
+          "name": "shop-glass-showcase-02__reflective",
+          "x": 55,
+          "y": 380,
+          "width": 141,
+          "height": 100
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 0,
+          "y": 0,
+          "width": 53,
+          "height": 76
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 779,
+          "y": 100,
+          "width": 58,
+          "height": 62
+        },
+        {
+          "name": "construction-excavator__reflective",
+          "x": 963,
+          "y": 219,
+          "width": 37,
+          "height": 69
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 861,
+          "y": 64,
+          "width": 48,
+          "height": 52
+        }
+      ]
+    },
+    {
+      "id": "near-sw",
+      "reference": "reference-near-sw.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          18.26041030883789,
+          72.26927185058594,
+          40.10960388183594
+        ],
+        "quaternion": [
+          -0.38814687728881836,
+          0.14513055980205536,
+          0.06204088777303696,
+          0.907981276512146
+        ],
+        "orthoScale": 28.711833953857422,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9563701658743557,
+        "projection": [
+          0.06965769082307816,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.09287692606449127,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        -0.22,
+        0.22
+      ],
+      "zoom": 1,
+      "reflectionRegions": [
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 635,
+          "y": 386,
+          "width": 186,
+          "height": 266
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 689,
+          "y": 404,
+          "width": 145,
+          "height": 287
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 788,
+          "y": 434,
+          "width": 150,
+          "height": 255
+        },
+        {
+          "name": "Theatrical haze | light volume",
+          "x": 556,
+          "y": 456,
+          "width": 163,
+          "height": 199
+        },
+        {
+          "name": "shop__fixed_reflective",
+          "x": 729,
+          "y": 721,
+          "width": 271,
+          "height": 29
+        },
+        {
+          "name": "sauna__fixed_reflective",
+          "x": 544,
+          "y": 512,
+          "width": 9,
+          "height": 19
+        }
+      ]
+    },
+    {
+      "id": "near-se",
+      "reference": "reference-near-se.png",
+      "camera": {
+        "name": "Courtyard axonometric",
+        "type": "ORTHO",
+        "position": [
+          56.8852653503418,
+          72.26927185058594,
+          19.4316463470459
+        ],
+        "quaternion": [
+          -0.37147676944732666,
+          0.3005949854850769,
+          0.1284993290901184,
+          0.8689853549003601
+        ],
+        "orthoScale": 28.711833953857422,
+        "aspect": 1.3333333333333333,
+        "fov": 2.9563701658743557,
+        "projection": [
+          0.06965769082307816,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.09287692606449127,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.005715918727219105,
+          0.0,
+          -0.0,
+          -0.0,
+          -1.000571608543396,
+          1.0
+        ],
+        "shift": [
+          0.0,
+          0.0
+        ]
+      },
+      "width": 1000,
+      "height": 750,
+      "pan": [
+        0.22,
+        0.22
+      ],
+      "zoom": 1,
+      "reflectionRegions": [
+        {
+          "name": "construction__fixed_reflective",
+          "x": 581,
+          "y": 436,
+          "width": 415,
+          "height": 314
+        },
+        {
+          "name": "Theatrical haze | light volume.003",
+          "x": 0,
+          "y": 423,
+          "width": 147,
+          "height": 256
+        },
+        {
+          "name": "Theatrical haze | light volume.002",
+          "x": 0,
+          "y": 375,
+          "width": 65,
+          "height": 276
+        },
+        {
+          "name": "Theatrical haze | light volume.001",
+          "x": 0,
+          "y": 340,
+          "width": 55,
+          "height": 275
+        },
+        {
+          "name": "shop__fixed_reflective",
+          "x": 0,
+          "y": 694,
+          "width": 261,
+          "height": 56
+        },
+        {
+          "name": "construction-hand-truck__reflective",
+          "x": 651,
+          "y": 624,
+          "width": 58,
+          "height": 61
+        },
+        {
+          "name": "construction-cardboard-box__reflective",
+          "x": 733,
+          "y": 587,
+          "width": 48,
+          "height": 53
+        }
+      ]
+    }
+  ]
+}

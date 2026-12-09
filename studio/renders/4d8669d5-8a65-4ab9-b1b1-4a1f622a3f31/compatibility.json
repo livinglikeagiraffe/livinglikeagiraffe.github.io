@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "errors": [],
+  "warnings": [
+    "Directional approximation of transmission/opacity: Clear dust curtain",
+    "Directional approximation of transmission/opacity: Display glass",
+    "Directional approximation of transmission/opacity: Shader Nodetree",
+    "Directional approximation of transmission/opacity: Timer glass",
+    "Directional approximation of transmission/opacity: Used polyethylene",
+    "Transport-only light blocker excluded from exported surfaces: East sauna cutter",
+    "Transport-only light blocker excluded from exported surfaces: Front of nave",
+    "Transport-only light blocker excluded from exported surfaces: Nave canopy",
+    "Transport-only light blocker excluded from exported surfaces: Portal | upper light flag",
+    "Transport-only light blocker excluded from exported surfaces: Portal | upper light flag.001",
+    "Transport-only light blocker excluded from exported surfaces: Portal | upper light flag.002",
+    "Transport-only light blocker excluded from exported surfaces: Portal | upper light flag.003",
+    "Transport-only light blocker excluded from exported surfaces: Portal | upper light flag.004",
+    "Transport-only light blocker excluded from exported surfaces: Sauna canopy",
+    "Transport-only light blocker excluded from exported surfaces: Sauna east entry flag",
+    "Transport-only light blocker excluded from exported surfaces: Sauna light cutter",
+    "Transport-only light blocker excluded from exported surfaces: Sauna light cutter.001",
+    "Transport-only light blocker excluded from exported surfaces: Sauna north eave flag",
+    "Transport-only light blocker excluded from exported surfaces: Sauna south entry flag",
+    "Transport-only light blocker excluded from exported surfaces: Sauna west eave flag"
+  ],
+  "supported": true,
+  "frame": 32,
+  "contract": "static Cycles surfaces; bounded camera; directional reflection/transmission approximation"
+}
