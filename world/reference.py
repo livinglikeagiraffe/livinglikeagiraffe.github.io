@@ -2,7 +2,7 @@
 
 Both buffers are scene-linear and indexed from the bottom left. Correspondence
 is tested in world space, not by the room name or by the on-screen colour.
-Only material textures are exported. Position buffers remain local.
+The web chart carries one byte of depth. Full positions remain local.
 """
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -10,7 +10,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-from surfaces import surface_kind
+from surfaces import surface_kind, beam_profile
 
 
 def pixels(image):
@@ -59,8 +59,8 @@ def capture(scene, out):
     render = scene.render
     layer = bpy.context.view_layer
     aspect = render.resolution_x / render.resolution_y
-    width = round(2560 * min(1, aspect))
-    height = round(2560 * min(1, 1 / aspect))
+    width = round(2880 * min(1, aspect))
+    height = round(2880 * min(1, 1 / aspect))
     if min(width, height) < 64:
         return None
     render.resolution_percentage = 100
@@ -71,7 +71,7 @@ def capture(scene, out):
     render.threads_mode = 'FIXED'
     render.threads = 4
     scene.cycles.device = 'CPU'
-    scene.cycles.samples = 12
+    scene.cycles.samples = 16
     scene.cycles.use_denoising = True
     layer.use_pass_position = True
     # Only use the disposable publication scene after saving the handoff.
@@ -89,12 +89,15 @@ def capture(scene, out):
     output.file_slots.new('position')
     for k, name in enumerate(('Image', 'Position')):
         scene.node_tree.links.new(passes.outputs[name], output.inputs[k])
-    # The visitor renders transmission and light beams separately.
+    # Transmission is part of the original radiance. Exclude only the
+    # emissive cones drawn additively in the viewer. Include transparent
+    # front surfaces in the position pass to avoid painting a pane behind it.
+    layer.pass_alpha_threshold = 0.0
     hidden = []
     for obj in scene.objects:
         if obj.type != 'MESH' or not obj.visible_camera or not obj.material_slots:
             continue
-        if all(surface_kind(s.material) == 'live' for s in obj.material_slots):
+        if all(beam_profile(s.material) for s in obj.material_slots):
             obj.visible_camera = False
             hidden.append(obj)
     projection = camera.calc_matrix_camera(
@@ -182,6 +185,38 @@ def transfer(scene, mesh, uv_name, atlas, reference):
     atlas.update()
 
 
+def write_depth(scene, out, reference):
+    """Pack normalized eye depth in the otherwise unused opaque chart alpha.
+
+    WebGL uses a top-left glTF UV origin and (x, z, -y) world coordinates.
+    Limit the depth interval to room bounds rather than the backdrop.
+    """
+    from mathutils import Vector
+    from model import tagged
+    _, surface, projection = reference
+    rows = projection.copy()
+    direction = rows[2, :3] / np.linalg.norm(rows[2, :3])
+    depths = [direction @ np.asarray(o.matrix_world @ Vector(corner))
+              for room in tagged(scene, 'roomId').values()
+              for o in room.children_recursive if o.type == 'MESH' and not o.hide_render
+              for corner in o.bound_box]
+    if not depths:
+        return None
+    low, high = min(depths), max(depths)
+    factor = 248 / max(.01, high - low)
+    depth = (np.einsum('ijk,k->ij', surface[:,:,:3], direction) - low) * factor + 4
+    # Nonzero sentinel avoids transparent black when the image is decoded.
+    np.clip(np.rint(depth[::-1]), 1, 255).astype(np.uint8).tofile(out / 'surface.depth')
+    rows[0] *= .5
+    rows[1] *= -.5
+    rows[:2,3] += .5
+    rows[2,:3] = direction * factor
+    rows[2,3] = 4 - low * factor
+    result = rows[:3, [0, 2, 1, 3]].copy()
+    result[:,2] *= -1
+    return result.ravel().tolist()
+
+
 def continuous_atlas(scene, out, reference):
     """Use one continuous UV chart for fully visible architectural faces."""
     from bake import display_texture
@@ -196,7 +231,7 @@ def continuous_atlas(scene, out, reference):
         bpy.data.images.remove(image)
 
 
-def chart_visible_faces(obj, uv_name, reference, texture):
+def chart_visible_faces(obj, uv_name, reference, texture, frame, glass_material=None):
     """Use seamless UVs only on faces with matching positions across the face.
 
     The position check includes interior points so a wall behind furniture
@@ -206,6 +241,16 @@ def chart_visible_faces(obj, uv_name, reference, texture):
     height, width = surface.shape[:2]
     pixels_per_unit = np.linalg.norm(projection[0, :3]) * width / 2
     mesh = obj.data
+    # The triangles of a bevel or a long wall can have quite different
+    # visibility. Preserve all corner attributes while splitting n-gons.
+    import bmesh
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts)>3])
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
     mesh.calc_loop_triangles()
     tris = mesh.loop_triangles
     if not tris:
@@ -227,7 +272,7 @@ def chart_visible_faces(obj, uv_name, reference, texture):
     valid[parents[~inside]] = False
     # Finer checks on larger polygons. Test from the interior to avoid
     # rejecting an entire tile on a single antialiased silhouette sample.
-    for low, high, steps in ((0, 24, 3), (24, 96, 7), (96, 384, 16)):
+    for low, high, steps in ((0, 24, 3), (24, 96, 7), (96, 384, 16), (384, 1024, 32)):
         indices = np.flatnonzero(inside & (size >= low) & (size < high))
         for i in range(steps + 1):
             for j in range(steps + 1 - i):
@@ -239,17 +284,26 @@ def chart_visible_faces(obj, uv_name, reference, texture):
                 x = np.clip(xy[:, 0], 0, width-1)
                 y = np.clip(xy[:, 1], 0, height-1)
                 delta = surface[y, x, :3] - np.einsum('i,nij->nj', w, xyz[faces])
-                hidden = np.einsum('ij,ij->i', delta, delta) * pixels_per_unit**2 > 5**2
+                hidden = np.einsum('ij,ij->i', delta, delta) * pixels_per_unit**2 > 7**2
                 valid[parents[indices[hidden]]] = False
                 indices = indices[~hidden]
-    valid[parents[size >= 384]] = False
+    valid[parents[size >= 1024]] = False
     if not valid.any():
         return
-    material = obj.active_material.copy()
-    tex = next(n for n in material.node_tree.nodes if n.type == 'TEX_IMAGE')
-    tex.image = texture
+    if glass_material is None:
+        material = obj.active_material.copy()
+        tex = next(n for n in material.node_tree.nodes if n.type == 'TEX_IMAGE')
+        tex.image = texture
+    else:
+        material = glass_material
+        if uv_name not in mesh.uv_layers:
+            mesh.uv_layers.new(name=uv_name)
+    if frame:
+        material["riragiProjection"] = frame
+    indices = read(mesh.polygons, 'material_index', 1).ravel()
+    indices[valid] = len(mesh.materials)
     mesh.materials.append(material)
-    mesh.polygons.foreach_set('material_index', valid.astype(np.int32))
+    mesh.polygons.foreach_set('material_index', indices)
     layer = mesh.uv_layers[uv_name].data
     coords = read(layer, 'uv', 2, np.float32)
     loops = read(mesh.loops, 'vertex_index', 1).ravel()
@@ -257,3 +311,23 @@ def chart_visible_faces(obj, uv_name, reference, texture):
     coords[selected] = uv[loops[selected]]
     layer.foreach_set('uv', coords.ravel())
     mesh.update()
+
+
+def chart_transmission(scene, reference, texture, template, frame):
+    """Keep live glass on disoccluded faces and avoid changing beam shaders."""
+    from model import tagged
+    material = template.copy()
+    material["riragiFinish"] = "original"
+    nodes = material.node_tree.nodes
+    next(n for n in nodes if n.type == "TEX_IMAGE").image = texture
+    next(n for n in nodes if n.type == "UVMAP").uv_map = "GlassLight"
+    for room in tagged(scene, "roomId").values():
+        for o in room.children_recursive:
+            if o.type != 'MESH' or o.hide_render or not o.visible_camera or not o.material_slots:
+                continue
+            if not all(surface_kind(s.material) == 'live' and not beam_profile(s.material)
+                       for s in o.material_slots):
+                continue
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            chart_visible_faces(o, 'GlassLight', reference, texture, frame, material)

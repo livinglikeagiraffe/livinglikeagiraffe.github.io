@@ -932,9 +932,18 @@ test('R2가 없으면 16 MiB를 넘는 Blender 파일을 거절한다', async ()
 
 test('corrected v25 is only available while its source publication is accessible', async () => {
   const old = '659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6'
-  const name = 'ce36406e0f5ecd64b3fd3ab65d34c3fd333973b1f6fb6b0ab42819cc9c9b320e'
+  const name = 'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'
   const file = fs.readFileSync(new URL('../web/public/data/' + name + '.glb', import.meta.url))
   assert.equal(createHash('sha256').update(file).digest('hex'), name)
+  const doc = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)))
+  assert.ok(doc.extensionsRequired.includes('EXT_texture_webp'))
+  const projections = doc.materials.filter(m => m.extras?.riragiProjection)
+  assert.ok(projections.length > 0)
+  for (const material of projections) {
+    assert.ok(material.extras.riragiProjection.every(Number.isFinite))
+    assert.equal(material.extras.riragiProjection.length, 12)
+    assert.ok(material.extras.riragiBaked)
+  }
   const fetchFile = (asset, previous) => onRequest({
     env: {
       STUDIO: store({ draft: {}, published: {asset}, previous: {asset: previous} }),

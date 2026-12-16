@@ -51,3 +51,15 @@ test('글에 연결한 원본과 미리보기 파일 59건을 제공한다', () 
     for (const k of ['src', 'display', 'preview', 'poster'])
       if (item[k]) assert.ok(fs.statSync('web/public' + item[k]).size > 0)
 })
+
+test('두 행사 소개와 현장 기록에 고유한 캐러셀 사진이 있다', () => {
+  const posts = JSON.parse(fs.readFileSync('web/ds/story/posts.json'))
+  for (const [room, expected] of [['sauna', 6], ['sports', 16]]) {
+    const photos = Object.entries(posts)
+      .filter(([key]) => key.startsWith(room + '-'))
+      .flatMap(([, post]) => post.media)
+      .filter((entry) => entry.type === 'image')
+    assert.equal(new Set(photos.map((entry) => entry.src)).size, expected)
+    assert.ok(photos.every((entry) => entry.display && entry.width > 0 && entry.height > 0))
+  }
+})

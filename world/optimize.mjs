@@ -1,7 +1,12 @@
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { NodeIO } from '@gltf-transform/core'
-import { ALL_EXTENSIONS, KHRMaterialsUnlit } from '@gltf-transform/extensions'
+import {
+  ALL_EXTENSIONS,
+  KHRMaterialsUnlit,
+  EXTTextureWebP,
+} from '@gltf-transform/extensions'
 import { dedup, prune, meshopt, weld } from '@gltf-transform/functions'
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'
 import validator from 'gltf-validator'
@@ -10,13 +15,15 @@ import { batchRoomCopies } from './instances.mjs'
 
 // All surfaces sharing a baked image already have their final diffuse colour.
 // A glTF unlit material displays it without repeating real-time light evaluation.
-async function finishBakedMaterials(doc) {
+async function finishBakedMaterials(doc, visitor, input) {
   const extension = doc.createExtension(KHRMaterialsUnlit)
   const textures = new Set()
+  let chart
   for (const material of doc.getRoot().listMaterials()) {
     const texture = material.getEmissiveTexture()
     if (!texture || !material.getExtras().riragiBaked) continue
     textures.add(texture)
+    if (material.getExtras().riragiProjection) chart = texture
     if (material.getExtras().studioReceiver) {
       textures.add(material.getBaseColorTexture())
       continue
@@ -39,6 +46,25 @@ async function finishBakedMaterials(doc) {
       .setExtension('KHR_materials_unlit', extension.createUnlit())
   }
   for (const texture of textures) {
+    if (visitor) {
+      // Encode once from the original PNG. Do not rescale the UV charts.
+      const source = sharp(texture.getImage())
+      if (texture === chart) {
+        const { width, height } = await source.metadata()
+        const depth = await fs.readFile(
+          path.join(path.dirname(input), 'surface.depth'),
+        )
+        if (depth.length !== width * height)
+          throw Error('베이크 깊이 크기 오류')
+        source.joinChannel(depth, { raw: { width, height, channels: 1 } })
+      }
+      const webp = await source
+        .webp({ quality: 91, effort: 5, smartSubsample: true })
+        .toBuffer()
+      doc.createExtension(EXTTextureWebP).setRequired(true)
+      texture.setMimeType('image/webp').setImage(webp)
+      continue
+    }
     const jpeg = await sharp(texture.getImage())
       .jpeg({ quality: 88, chromaSubsampling: '4:4:4' })
       .toBuffer()
@@ -75,7 +101,7 @@ async function optimize(input, output, expectedRooms, visitor) {
   const doc = await io.read(input)
   const before = identities(doc)
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready])
-  const baked = await finishBakedMaterials(doc)
+  const baked = await finishBakedMaterials(doc, visitor, input)
   await doc.transform(weld(), dedup())
   if (visitor && baked) batchRoomCopies(doc)
   await doc.transform(

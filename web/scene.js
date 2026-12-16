@@ -21,6 +21,7 @@ import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
+import { installSurfaceLight } from './surface-light.js'
 import { Navigation, explorationPose, bindExploration } from './exploration.js'
 import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
@@ -133,6 +134,7 @@ async function openScene(
     const {installBeams}=await import('./beam.js')
     installBeams(scene,imported.meshes)
   }
+  if (!draft) installSurfaceLight(imported.meshes)
   const motion = clayMotion(scene, camera)
   motion.set(state.layout.defaults?.clayMotion)
   for (const mesh of imported.meshes) motion.include(mesh)

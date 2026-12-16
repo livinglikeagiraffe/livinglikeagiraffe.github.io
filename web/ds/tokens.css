@@ -195,6 +195,7 @@
     --duration-fast: 120ms;
     --duration-base: 180ms;
     --duration-slow: 280ms;
+    --duration-sheet: 320ms;
 
     /* ---- Layers ---- */
     --z-raised: 1;
@@ -209,6 +210,7 @@
       --duration-fast: 0ms;
       --duration-base: 0ms;
       --duration-slow: 0ms;
+      --duration-sheet: 0ms;
     }
   }
 }

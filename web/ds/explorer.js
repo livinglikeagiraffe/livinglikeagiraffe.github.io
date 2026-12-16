@@ -10,7 +10,7 @@ const pad = (n) => String(n).padStart(2, '0')
 
 // A single selected room drives the pager and the scene. Native scroll
 // snapping handles touch momentum. A camera request happens after settling.
-export function RoomDeck({ rooms, select, open, reset }) {
+export function RoomDeck({ rooms, select, open, reset, reader }) {
   let index = 0,
     timer,
     goal = null
@@ -92,7 +92,7 @@ export function RoomDeck({ rooms, select, open, reset }) {
         class: 'tour-info',
         'aria-label': page ? '글 읽기 · ' + title : '공간 확대 · ' + title,
         onclick: () => {
-          if (page) open(page, 2)
+          if (page) open(page, reader && phone.matches ? 1 : 2)
           else choose(i)
         },
       },
@@ -101,6 +101,7 @@ export function RoomDeck({ rooms, select, open, reset }) {
       el('span', {}, room.summary || page?.summary || '공간 둘러보기'),
       Icon(page ? 'arrow-right' : 'fit', 'sm'),
     )
+    card.dataset.room = room.id
     card.append(copy)
     for (const item of room.pages.slice(1))
       card.append(
@@ -119,18 +120,42 @@ export function RoomDeck({ rooms, select, open, reset }) {
       }),
     )
   })
+  let lifting = false
   let start = null,
     suppress = false
   rail.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0) return
     suppress = false
     start = { x: e.clientX, y: e.clientY }
   })
-  rail.addEventListener('pointercancel', () => (start = null))
+  rail.addEventListener('pointermove', (e) => {
+    if (!start || !e.isPrimary || !phone.matches || !reader) return
+    const dy = start.y - e.clientY
+    if (!lifting) {
+      if (dy < 8 || dy < Math.abs(e.clientX - start.x)) return
+      const page = rooms[index]?.pages[0]
+      if (!page?.date) return
+      rail.setPointerCapture(e.pointerId)
+      suppress = lifting = true
+      open(page, 1, true, true)
+    }
+    reader.pull(dy)
+  })
+  rail.addEventListener('pointercancel', () => {
+    if (lifting) reader.release(0)
+    lifting = false
+    start = null
+  })
   rail.addEventListener('pointerup', (e) => {
     if (!start) return
     const dx = e.clientX - start.x,
       dy = e.clientY - start.y
     start = null
+    if (lifting) {
+      lifting = false
+      reader.release(-dy)
+      return
+    }
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return
     suppress = true
     if (Math.abs(dx) > Math.abs(dy)) {
@@ -138,7 +163,7 @@ export function RoomDeck({ rooms, select, open, reset }) {
       return
     }
     const page = rooms[index]?.pages[0]
-    if (page && dy < -22) open(page, dy < -145 ? 2 : 1)
+    if (page && dy < -22) open(page, dy < -145 || !page.date ? 2 : 1)
     else if (dy > 40) reset()
   })
   rail.addEventListener(
@@ -175,11 +200,21 @@ export function StoryPanel({ dismiss, insets }) {
       class: 'reader-handle',
       type: 'button',
       'aria-label': '패널 높이 변경',
-      onclick: () => snap(level === 1 ? 2 : 1),
+      onclick: () =>
+        currentPage?.date ? snap(level === 1 ? 2 : 1) : dismiss(),
     },
     el('span'),
   )
   const close = control('글 닫기', 'close', dismiss)
+  const summary = el('div', { class: 'reader-summary' })
+  const photos = el('div', { class: 'reader-photos' })
+  const more = el(
+    'button',
+    { type: 'button', class: 'reader-more', onclick: () => snap(2) },
+    '글 읽기',
+    Icon('arrow-right', 'sm'),
+  )
+  const intro = el('div', { class: 'reader-intro' }, summary, photos, more)
   const panel = el(
     'dialog',
     { id: 'detail' },
@@ -191,12 +226,91 @@ export function StoryPanel({ dismiss, insets }) {
     dispose,
     gesture,
     revision = 0
-  const position = (n) => (n === 2 ? 0.94 : 0.52)
+  // Keep the selected card itself. A slot of identical size holds the
+  // scroll-snap position while that node belongs to the modal top layer.
+  let card, slot, opening, closing, gallery, restoreFocus, currentPage
+  function dock() {
+    if (!slot) return
+    slot.replaceWith(card)
+    card = slot = null
+  }
+  function lift(page) {
+    dock()
+    summary.replaceChildren()
+    card = Array.from(
+      document.querySelectorAll('.tour-rail > .tour-card'),
+    ).find((node) => node.dataset.room === page.room && !node.inert)
+    if (!card) {
+      summary.append(
+        el(
+          'div',
+          { class: 'tour-info' },
+          el('strong', {}, page.title),
+          el('span', {}, page.summary),
+        ),
+      )
+      return
+    }
+    const rect = card.getBoundingClientRect()
+    slot = el('div', { class: 'tour-card', 'aria-hidden': 'true' })
+    slot.style.height = rect.height + 'px'
+    card.replaceWith(slot)
+    summary.append(card)
+  }
+  summary.addEventListener(
+    'click',
+    (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      snap(2)
+    },
+    true,
+  )
+  function position(n) {
+    return n === 2 ? 0.94 : Math.min(0.76, Math.max(0.52, 370 / innerHeight))
+  }
+  function place(amount) {
+    const rect = slot?.getBoundingClientRect()
+    const base = rect ? (innerHeight - rect.top) / innerHeight : 0.15
+    const fraction = Math.min(
+      1,
+      Math.max(0, (amount - base) / Math.max(0.01, position(1) - base)),
+    )
+    panel.style.setProperty('--open', amount)
+    panel.style.setProperty('--lift', fraction)
+    panel.style.setProperty('--dock-x', (rect?.left ?? 0) + 'px')
+    panel.style.setProperty(
+      '--dock-y',
+      (rect ? innerHeight - rect.bottom : 0) + 'px',
+    )
+    panel.style.setProperty('--mid-height', position(1) * innerHeight + 'px')
+  }
+  function pull(dy) {
+    const rect = slot?.getBoundingClientRect()
+    place(
+      Math.min(
+        0.94,
+        (innerHeight - (rect?.top ?? innerHeight) + Math.max(0, dy)) /
+          innerHeight,
+      ),
+    )
+  }
+  function release(dy) {
+    panel.classList.remove('dragging')
+    if (dy < 22) dismiss()
+    else snap(!currentPage?.date || dy > innerHeight * 0.54 ? 2 : 1)
+  }
+  function syncBody() {
+    for (const node of content.children)
+      if (node !== intro) node.inert = phone.matches && level === 1
+  }
   function snap(n, instant = false) {
     level = n
     if (n === 1) content.scrollTop = 0
     const ratio = position(n)
-    panel.style.setProperty('--open', ratio)
+    place(ratio)
+    more.hidden = n === 2
+    syncBody()
     panel.dataset.level = n
     if (!phone.matches || !n)
       insets(n ? panel.offsetWidth / innerWidth : 0, 0, instant)
@@ -221,9 +335,11 @@ export function StoryPanel({ dismiss, insets }) {
       gesture.moving = true
       panel.classList.add('dragging')
     }
-    panel.style.setProperty(
-      '--open',
-      Math.max(0.1, Math.min(0.96, position(level) - dy / innerHeight)),
+    place(
+      Math.max(
+        slot ? 1 - slot.getBoundingClientRect().top / innerHeight : 0.12,
+        Math.min(0.94, position(level) - dy / innerHeight),
+      ),
     )
     return true
   }
@@ -237,7 +353,8 @@ export function StoryPanel({ dismiss, insets }) {
     if (cancel || Math.abs(dy) < 32) return snap(level)
     if (
       dy < 0 &&
-      (level === 1 ||
+      (!currentPage?.date ||
+        level === 1 ||
         -dy > innerHeight * 0.48 ||
         dy / (performance.now() - time) < -1.25)
     )
@@ -289,19 +406,46 @@ export function StoryPanel({ dismiss, insets }) {
       dismiss()
   }
   window.addEventListener('resize', () => {
-    if (panel.open) snap(level, true)
+    if (panel.open && !closing) {
+      if (!phone.matches) dock()
+      else if (!slot && currentPage) lift(currentPage)
+      snap(phone.matches ? level : 2, true)
+    }
   })
-  async function show(page, n) {
+  async function show(page, n, dragging = false) {
+    if (closing) finishClose()
+    cancelAnimationFrame(opening)
+    restoreFocus = document.activeElement
+    gallery?.()
+    photos.replaceChildren()
     const ticket = ++revision
     dispose?.()
     content.replaceChildren(el('h1', { class: 'sr-only' }, page.title))
     panel.setAttribute('aria-label', page.title)
-    if (!panel.open) panel.showModal()
+    const first = !panel.open
+    panel.classList.toggle('has-photos', Boolean(page.date))
+    currentPage = page
+    if (phone.matches) lift(page)
+    if (!page.date) n = 2
+    content.prepend(intro)
+    panel.classList.toggle('dragging', dragging)
+    if (first && phone.matches && slot) pull(0)
+    else place(position(n))
+    if (first) panel.showModal()
     content.scrollTop = 0
-    close.focus({ preventScroll: true })
-    snap(n)
+    if (phone.matches) content.focus({ preventScroll: true })
+    else close.focus({ preventScroll: true })
+    if (dragging) {
+      level = 1
+      panel.dataset.level = '1'
+      more.hidden = false
+    } else if (first && phone.matches && slot && !reduced.matches) {
+      panel.getBoundingClientRect()
+      opening = requestAnimationFrame(() => snap(n))
+    } else snap(n)
     if (page.date) {
-      const { renderArticle, mountArticle } = await import('./story/article.js')
+      const { renderArticle, mountArticle, mountPhotos } =
+        await import('./story/article.js')
       if (ticket !== revision) return
       content.insertAdjacentHTML(
         'beforeend',
@@ -311,7 +455,9 @@ export function StoryPanel({ dismiss, insets }) {
           image: '/assets/projects/' + (page.sourceRoom || page.room) + '.jpg',
         }),
       )
+      gallery = mountPhotos(photos, page)
       dispose = mountArticle(content)
+      syncBody()
       dispose.startMedia()
     } else {
       content.append(
@@ -329,17 +475,38 @@ export function StoryPanel({ dismiss, insets }) {
         )
     }
   }
-  function hide() {
-    revision++
+  function finishClose() {
+    clearTimeout(closing)
+    closing = null
+    gallery?.()
+    gallery = null
+    currentPage = null
     dispose?.()
     dispose = null
+    dock()
     panel.close()
     content.replaceChildren()
-    snap(0)
+    restoreFocus?.focus?.({ preventScroll: true })
+  }
+  function hide() {
+    if (!panel.open || closing) return
+    revision++
+    cancelAnimationFrame(opening)
+    gesture = null
+    panel.classList.remove('dragging')
+    insets(0, 0, false)
+    level = 0
+    if (!phone.matches || reduced.matches || !slot) return finishClose()
+    panel.dataset.level = '0'
+    content.scrollTop = 0
+    pull(0)
+    closing = setTimeout(finishClose, 340)
   }
   return {
     show,
     hide,
+    pull,
+    release,
     get visible() {
       return panel.open
     },

@@ -200,7 +200,12 @@ function events(pages, id) {
 }
 
 // ---- World ----
-async function visit(data) {
+async function visit(data, sceneModule) {
+  // Overlap the content-addressed model transfer with engine startup.
+  const model = fetch(data.asset).then(async (response) => {
+    if (!response.ok) throw Error('관람용 파일을 불러오지 못했습니다.')
+    return new Uint8Array(await response.arrayBuffer())
+  })
   const view = stage()
   let world
   const placeCard = el('article', {
@@ -244,11 +249,11 @@ async function visit(data) {
     if (world) world.selectRoom(id)
     else update(id)
   }
-  function read(page, n = 2, push = true) {
+  function read(page, n = 2, push = true, dragging = false) {
     if (page.room && active !== page.room) select(page.room)
     if (push)
       history.pushState({ story: true, room: active }, '', '/events/' + page.id)
-    reader.show(page, n).catch((error) => {
+    reader.show(page, n, dragging).catch((error) => {
       console.error(error)
       reader.show(
         {
@@ -264,6 +269,7 @@ async function visit(data) {
     rooms,
     select,
     open: read,
+    reader,
     reset: () => select(null),
   })
   const back = Button({
@@ -377,13 +383,20 @@ async function visit(data) {
   // Characters of the published world.
   let cast = null
   try {
-    const { openVisitorScene } = await import('./scene.js')
-    world = await openVisitorScene(view, data, {
-      onPick: (owner) => !!cast?.pick(owner),
-      tour: true,
-      onRoom: update,
-      onSpot: open,
-    })
+    const [{ openVisitorScene }, asset] = await Promise.all([
+      sceneModule ?? import('./scene.js'),
+      model,
+    ])
+    world = await openVisitorScene(
+      view,
+      { ...data, asset },
+      {
+        onPick: (owner) => !!cast?.pick(owner),
+        tour: true,
+        onRoom: update,
+        onSpot: open,
+      },
+    )
     if (active) world.selectRoom(active)
     if (reader.visible) window.dispatchEvent(new Event('resize'))
     else reframe(true)
@@ -421,6 +434,8 @@ try {
     if (route.startsWith('/events') && id && draftView)
       events((await draftPages()) ?? (await api('world')).layout.pages, id)
     else {
+      const earlyScene = route === '/' ? import('./scene.js') : null
+      earlyScene?.catch(() => {}) // The metadata request can fail first.
       const state = await api('world')
       const available = stories(state.layout)
       if (
@@ -428,7 +443,7 @@ try {
         !available.some((p) => p.id === id && p.date)
       )
         events(available, id)
-      else await visit(state)
+      else await visit(state, earlyScene)
     }
   }
 } catch (e) {

@@ -260,12 +260,10 @@ export function mountArticle(root) {
     (a) =>
       (a.onclick = (e) => {
         e.preventDefault()
-        root
-          .querySelector(a.hash)
-          ?.scrollIntoView({
-            behavior: reduced ? 'instant' : 'smooth',
-            block: 'start',
-          })
+        root.querySelector(a.hash)?.scrollIntoView({
+          behavior: reduced ? 'instant' : 'smooth',
+          block: 'start',
+        })
       }),
   )
   dialog.addEventListener('scroll', scheduleToc, true)
@@ -295,4 +293,62 @@ export function mountArticle(root) {
   }
   dispose.startMedia = startMedia
   return dispose
+}
+
+// The intermediary sheet uses photographs from the same posts as the text.
+// Keep videos and their poster frames in the original article galleries.
+export function mountPhotos(host, page) {
+  const keys =
+    (page.sourceRoom || page.room) === 'sauna'
+      ? ['sauna-bts', 'sauna-intro']
+      : ['sports-photos', 'sports-intro']
+  const photos = keys
+    .flatMap((key) => posts[key].media)
+    .filter((m) => m.type === 'image')
+  const track = document.createElement('div')
+  track.className = 'reader-strip'
+  track.setAttribute('role', 'group')
+  track.setAttribute('aria-label', page.title + ' 사진')
+  const count = document.createElement('output')
+  const viewer = createMediaViewer({ onOpen() {}, onClose() {} })
+  const update = () => {
+    const x = track.scrollLeft + 1 + (track.firstElementChild?.offsetLeft ?? 0)
+    let i = Array.from(track.children).findIndex(
+      (node) => node.offsetLeft + node.offsetWidth > x,
+    )
+    if (
+      track.scrollWidth > track.clientWidth &&
+      track.scrollLeft + track.clientWidth >= track.scrollWidth - 2
+    )
+      i = photos.length - 1
+    count.textContent =
+      String(Math.max(0, i) + 1).padStart(2, '0') +
+      ' / ' +
+      String(photos.length).padStart(2, '0')
+  }
+  photos.forEach((m, i) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute(
+      'aria-label',
+      page.title + ' 사진 ' + (i + 1) + ' 크게 보기',
+    )
+    const img = new Image()
+    img.alt = page.title + ' 현장 ' + (i + 1)
+    img.decoding = 'async'
+    img.draggable = false
+    img.loading = 'lazy'
+    img.src = m.display
+    button.append(img)
+    button.style.setProperty('--ratio', m.width / m.height)
+    button.onclick = () => viewer.open(photos, i, page.title, button)
+    track.append(button)
+  })
+  track.onscroll = update
+  host.replaceChildren(track, count)
+  update()
+  return () => {
+    viewer.destroy()
+    host.replaceChildren()
+  }
 }

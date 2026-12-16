@@ -255,7 +255,7 @@ async function helper(db, req, route, current) {
 // Upgrade only the migrated v25 bake. Subsequent publisher output keeps
 // its own content key, including after a layout or lighting change.
 const migratedBake = '659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6'
-const correctedBake = 'ce36406e0f5ecd64b3fd3ab65d34c3fd333973b1f6fb6b0ab42819cc9c9b320e'
+const correctedBake = 'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'
 const displayKey = (key) => key === migratedBake ? correctedBake : key
 
 async function handle({ request: req, env, params, waitUntil, next }) {

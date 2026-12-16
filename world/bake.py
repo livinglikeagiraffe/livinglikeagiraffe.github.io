@@ -298,9 +298,13 @@ def bake(scene, out, receivers, *, fixed_only=False, reference=None):
             links.new(surface.outputs[0], output.inputs["Surface"])
         mesh.data.materials.clear()
         mesh.data.materials.append(mat)
-        if reference is not None and mesh.parent and "roomId" in mesh.parent:
-            from reference import continuous_atlas, chart_visible_faces
+        if reference is not None and mesh.parent:
+            from reference import continuous_atlas, chart_visible_faces, write_depth
             if continuous is None:
                 continuous = continuous_atlas(scene, out, reference)
-            chart_visible_faces(mesh, uv_name, reference, continuous)
+                frame = write_depth(scene, out, reference)
+            chart_visible_faces(mesh, uv_name, reference, continuous, frame)
+    if continuous is not None:
+        from reference import chart_transmission
+        chart_transmission(scene, reference, continuous, mat, frame)
     return field
