@@ -18,10 +18,6 @@ function eventMeta(page) {
   )
 }
 
-function shortcut() {
-  return el('kbd', { 'aria-hidden': 'true' }, 'E')
-}
-
 // A single selected room drives the pager and the scene. Native scroll
 // snapping handles touch momentum. A camera request happens after settling.
 export function RoomDeck({ rooms, select, open, reset, reader }) {
@@ -38,7 +34,14 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     { class: 'tour-deck', 'aria-label': '공간 둘러보기' },
     dots,
     rail,
-    el('div', { class: 'tour-pager' }, prev, number, next),
+    el(
+      'div',
+      { class: 'tour-pager' },
+      el('span', { class: 'tour-pager-title' }, '방 이동'),
+      prev,
+      number,
+      next,
+    ),
   )
   function step(direction) {
     if (rooms.length) choose((index + direction + rooms.length) % rooms.length)
@@ -127,23 +130,29 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     )
     card.append(copy)
     if (preview) {
+      copy.setAttribute('aria-keyshortcuts', 'E')
+      copy.title = '사진 보기 (E)'
+      const thumb = el('span', { class: 'tour-thumb', 'aria-hidden': 'true' })
+      copy.prepend(thumb)
+      import('./story/photos.js').then(({ storyPhotos }) => {
+        const photos = storyPhotos(page)
+        if (!photos.length) return thumb.remove()
+        thumb.append(
+          el('img', {
+            src: photos[0].preview,
+            alt: '',
+            draggable: 'false',
+            decoding: 'async',
+          }),
+          el('span', {}, '사진 ' + photos.length),
+        )
+      })
       card.append(
         el(
           'div',
           { class: 'tour-actions' },
-          el(
-            'button',
-            {
-              type: 'button',
-              class: 'tour-photos',
-              'aria-keyshortcuts': 'E',
-              onclick: () => advance(i),
-            },
-            action,
-            shortcut(),
-          ),
           Button({
-            label: '글 바로가기',
+            label: '글 읽기',
             iconEnd: 'external',
             size: 'sm',
             variant: 'ghost',
@@ -277,7 +286,6 @@ export function StoryPanel({ dismiss, insets }) {
       onclick: () => snap(2),
     },
     '글 읽기',
-    shortcut(),
     Icon('arrow-right', 'sm'),
   )
   const intro = el(
@@ -308,6 +316,7 @@ export function StoryPanel({ dismiss, insets }) {
     if (!slot) return
     const button = card.querySelector('.tour-info')
     button.setAttribute('aria-label', button.dataset.action)
+    if (button.hasAttribute('aria-keyshortcuts')) button.title = '사진 보기 (E)'
     delete button.dataset.action
     slot.replaceWith(card)
     card = slot = null
@@ -332,6 +341,7 @@ export function StoryPanel({ dismiss, insets }) {
     }
     const button = card.querySelector('.tour-info')
     button.dataset.action = button.getAttribute('aria-label')
+    button.removeAttribute('title')
     button.setAttribute('aria-label', '글 읽기 · ' + page.title)
     const rect = card.getBoundingClientRect()
     slot = el('div', { class: 'tour-card', 'aria-hidden': 'true' })
@@ -442,7 +452,7 @@ export function StoryPanel({ dismiss, insets }) {
         true,
       )
     } else if (desktop) insets(panel.offsetWidth / innerWidth, 0, instant)
-    else insets(0, n === 1 ? ratio : 0.16, instant)
+    else insets(0, n === 1 ? ratio : 0.16, instant, n === 1)
     if (from) morph(from, panel.getBoundingClientRect())
     if (desktop && !instant) close.focus({ preventScroll: true })
     if (n === 2) dispose?.startMedia()

@@ -66,7 +66,7 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | `Popover`, `Menu`, `Dialog`                                                                   | 떠 있는 창. 제어 객체(`open`, `close`, `toggle`, `refresh`)를 돌려준다                                                                                | `Menu`는 목록 하나면 `items`, 여러 종류를 추가하면 `sections: [{ heading, items }]`. 항목은 `hint`, `disabled`를 받는다  |
 | `Badge`, `StatusText`, `Callout`, `Steps`, `EmptyState`, `Spinner`, `Kbd`, `ColorDot`, `Chip` | 상태와 안내                                                                                                                                           | `tone`(neutral·accent·success·warning·danger·highlight)                                                                  |
 | `toast(message, { action, tone })`                                                            | 짧은 알림. 화면은 알림 요소를 직접 만들지 않는다                                                                                                      | 화면 아래에 떠 있는 도구 막대가 있으면 그 화면의 `body`에 `--toast-offset`을 주어 알림을 막대 위로 올린다                |
-| `Pin`, `Brand`, `Icon`, `navigationCursor`                                                                        | 3D 위 표시(`tone: 'place' \| 'event'`, 공개 데스크톱 방 라벨은 `--control-lg` 높이와 `--text-title` 크기), 로고, 관람 포인터, 아이콘(기록은 `history`, 이름 붙인 버전은 `bookmark`, 끌어 옮기는 손잡이는 `grip`, 무작위 순서는 `shuffle`)                                                                                                  |                                                                                                                          |
+| `Pin`, `Brand`, `Icon`, `navigationCursor`                                                                        | 3D 위 표시(`tone: 'place' \| 'event'`, 공개 화면은 반투명 방 라벨과 작은 원형 포인터 사용), 로고, 관람 포인터, 아이콘(기록은 `history`, 이름 붙인 버전은 `bookmark`, 끌어 옮기는 손잡이는 `grip`, 무작위 순서는 `shuffle`)                                                                                                  |                                                                                                                          |
 
 ## 화면에서 쓰는 규칙
 
@@ -114,7 +114,7 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 
 | 컴포넌트 | 역할 |
 | --- | --- |
-| `RoomDeck` | 데스크톱 중앙 하단 카드와 모바일 스와이프 카드에 제목과 소개, 날짜, 장소를 표시한다. 사진이 있는 행사에는 사진 보기와 글 바로가기를 제공한다. 방을 선택하면 그 방을 중심으로 확대한다. 라벨 위에서도 드래그해 자유롭게 이동할 수 있다. 휠·핀치로 끝까지 축소하면 전체 구도로 돌아가고 마지막 카드는 유지한다. 위로 끌 때 선택된 카드를 StoryPanel에 넘기며 닫을 때 원래 위치로 돌려놓는다. |
+| `RoomDeck` | 데스크톱 중앙 하단 카드와 모바일 스와이프 카드에 제목과 소개, 날짜, 장소를 표시한다. 첫 사진과 장수를 표시하고 ‘글 읽기’로 바로 진입한다. 375px 미만에서는 썸네일을 숨긴다. 데스크톱에서는 방 이동 화살표를 오른쪽에 모은다. 방을 선택하면 그 방을 중심으로 확대한다. 라벨 위에서도 드래그해 자유롭게 이동할 수 있다. 휠·핀치로 끝까지 축소하면 전체 구도로 돌아가고 마지막 카드는 유지한다. 위로 끌 때 선택된 카드를 StoryPanel에 넘기며 닫을 때 원래 위치로 돌려놓는다. |
 | `StoryPanel` | 선택한 카드를 사진 미리보기로 확장한다. 데스크톱은 위에 방을 보여주고 본문을 열 때 오른쪽 패널로 옮긴다. 모바일은 같은 시트를 위로 올린다. E로 다음 단계, Esc로 이전 단계에 진입한다. 좌우 방향키는 현재 단계에 따라 방이나 사진을 바꾼다. 패널이 먼저 열리고 왼쪽에는 선택한 방의 크기와 카메라 각도에 맞춰 방을 확대한다. 닫으면 탐색 배율로 돌아간다. 글 목차는 본문 상단에 고정되며 항목 이동 시 실제 목차 높이만큼 여백을 둔다. 사진 단계는 글에 연결된 원본 게시물의 사진만 표시한다. 영상은 본문에서 재생한다. |
 
 방문자 화면에서만 탐색용 핀을 방 중앙에 정렬한다. 글의 종이색과 서체, 갤러리 비율은 기존 프로젝트의 독서 화면을 보존한다.

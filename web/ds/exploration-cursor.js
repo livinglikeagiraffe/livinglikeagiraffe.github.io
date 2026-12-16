@@ -33,7 +33,10 @@ export function navigationCursor(canvas, signal) {
   for (const name of ['pointerenter', 'pointermove'])
     canvas.addEventListener(name, show, { signal })
   canvas.addEventListener('pointerleave', hide, { signal })
-  canvas.addEventListener('pointerdown', press, { signal })
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') press()
+    else hide()
+  }, { signal })
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(name, release, { signal })
   window.addEventListener(

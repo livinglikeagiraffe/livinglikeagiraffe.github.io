@@ -505,13 +505,13 @@ async function openScene(
     if (room) {
       // Blend projected scales so that a change of panel position never
       // zooms out to the whole world in the middle of the transition.
-      function fit(w, h) {
+      function fit(w, h, factor = room.factor) {
         const framed = readerHeight(
           room.size,
           camera.alpha,
           camera.beta,
           (aspect * w) / h,
-          room.factor,
+          factor,
         )
         return Number.isFinite(framed) && framed > 0
           ? h / framed
@@ -522,7 +522,8 @@ async function openScene(
         : 0
       scale =
         (1 - photoWeight - articleWeight) / normalHeight +
-        photoWeight * fit(1, 1 - photoInset) +
+        // Leave space at the sheet edge and cap custom room zoom in the preview.
+        photoWeight * fit(1, (1 - photoInset) * 0.94, Math.min(room.factor, 1)) +
         articleWeight * fit(1 - readerInset, 1)
     }
     const half = 0.5 / scale
@@ -1005,12 +1006,14 @@ async function openScene(
         continue
       }
       m.node.hidden = false
-      const x = Math.max(m.width / 2, Math.min(width - m.width / 2, p.x))
+      const edge = m.width / 2 + (explore ? 8 : 0)
+      const x = Math.max(edge, Math.min(width - edge, p.x))
       let y = p.y
       if (tour && m.node.classList.contains('ui-pin--place')) {
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
-        if (focus && width<=760 && y<70 && (x<128 || x>width-110))y=74
+        const belowHeader = width <= 760 && (x < 128 || x > width - 110)
+        y = Math.max(y, belowHeader ? 96 : m.height / 2 + 8)
         const overCard = cardBounds && x + m.width / 2 > cardBounds.left &&
           x - m.width / 2 < cardBounds.right
         const ceiling = overCard ? cardBounds.top - m.height / 2 - 10 : height - m.height/2

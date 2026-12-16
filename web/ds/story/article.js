@@ -1,3 +1,4 @@
+import { storyPhotos } from './photos.js'
 import { mobile as mobileMedia } from './quality.js'
 import { bindGalleryDrag } from './gallery-drag.js'
 import { createMediaViewer } from './media-viewer.js'
@@ -300,13 +301,7 @@ export function mountArticle(root) {
 // The intermediary sheet uses photographs from the same posts as the text.
 // Keep videos and their poster frames in the original article galleries.
 export function mountPhotos(host, page, nav) {
-  const keys =
-    (page.sourceRoom || page.room) === 'sauna'
-      ? ['sauna-bts', 'sauna-intro']
-      : ['sports-photos', 'sports-intro']
-  const photos = keys
-    .flatMap((key) => posts[key].media)
-    .filter((m) => m.type === 'image')
+  const photos = storyPhotos(page)
   const track = document.createElement('div')
   track.className = 'reader-strip'
   track.setAttribute('role', 'group')

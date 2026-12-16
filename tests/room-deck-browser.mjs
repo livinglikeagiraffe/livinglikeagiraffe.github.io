@@ -9,6 +9,17 @@ export async function checkRoomDeck(page) {
     page.locator('#detail[open][data-level="' + n + '"]').waitFor()
   const close = () => panel.waitFor({ state: 'hidden' })
   await active.locator('.tour-meta').waitFor()
+  const shortcut = active.getByRole('button', { name: '글 읽기', exact: true })
+  await shortcut.waitFor()
+  if (page.viewportSize().width >= 375) {
+    await active.locator('.tour-thumb img').waitFor()
+    assert.equal(await active.locator('.tour-thumb').innerText(), '사진 6')
+    assert.ok(
+      await active
+        .locator('.tour-thumb img')
+        .evaluate((img) => img.decode().then(() => img.naturalWidth > 0)),
+    )
+  }
   const box = await deck.boundingBox()
   assert.ok(Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 2)
   assert.match(await active.innerText(), /2026\.05\.11\s+연희예술극장/)
@@ -54,7 +65,8 @@ export async function checkRoomDeck(page) {
   await page.keyboard.press('ArrowRight')
   await active.filter({ hasText: '운동회' }).waitFor()
   assert.match(await active.innerText(), /2026\.08\.22\s+누부크/)
-  await active.locator('.tour-skip').click()
+  assert.equal(await active.locator('.tour-thumb').textContent(), '사진 16')
+  await shortcut.click()
   await level(2)
   await panel.locator('.article-hero').waitFor()
   assert.match(await panel.locator('.poster-caption').innerText(), /누부크/)
