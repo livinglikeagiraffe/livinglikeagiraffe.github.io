@@ -175,7 +175,15 @@ export async function checkVisitorCamera(browser, origin, errors) {
     await mouseDrag(page, from, 0, travel)
     await page.waitForTimeout(900)
     const b = await pins(stage)
-    moves.push(b.get(anchor.label).y - a.get(anchor.label).y)
+    // The original tap target can leave the viewport on a long drag.
+    // Measure the remaining landmarks instead of assuming one stays visible.
+    const deltas = [...a].flatMap(([id, pin]) =>
+      b.has(id) ? [b.get(id).y - pin.y] : [],
+    )
+    assert.ok(deltas.length, '이동 전후에 공통으로 보이는 방이 없습니다')
+    moves.push(
+      deltas.reduce((max, dy) => (Math.abs(dy) > Math.abs(max) ? dy : max)),
+    )
     if (Math.abs(moves.at(-1)) < 1) break
   }
   assert.ok(moves[0] > 50, '끌어도 화면이 이동하지 않았습니다 ' + moves)
@@ -183,13 +191,28 @@ export async function checkVisitorCamera(browser, origin, errors) {
     Math.abs(moves.at(-1)) < 1,
     '한 방향으로 계속 끌면 월드가 화면 밖으로 나갑니다 ' + moves,
   )
+  // Low-frame-rate software renderers can still be zooming after 900 ms.
+  const limit = await pins(stage)
   await canvas.press('=')
-  await page.waitForTimeout(900)
-  const zoomed = await pins(stage)
+  let last = limit,
+    unchanged = 0
+  const zoomed = await settled(
+    stage,
+    (now) => {
+      unchanged =
+        !shifted(limit, 0, 0)(now) && shifted(last, 0, 0)(now)
+          ? unchanged + 1
+          : 0
+      last = now
+      return unchanged >= 6
+    },
+    '확대 후 카메라가 멈추지 않았습니다',
+  )
   await mouseDrag(page, from, 0, travel)
   await page.waitForTimeout(900)
+  const after = await pins(stage)
   assert.ok(
-    shifted(zoomed, 0, 0)(await pins(stage)),
+    shifted(zoomed, 0, 0)(after),
     '확대한 뒤에는 이동 범위를 넘어갑니다',
   )
   await page.close()
