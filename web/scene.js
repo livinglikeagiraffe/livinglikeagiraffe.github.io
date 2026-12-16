@@ -126,6 +126,10 @@ async function openScene(
     engine.dispose()
     throw e
   }
+  if (!draft && imported.meshes.some(m=>m.material?.metadata?.gltf?.extras?.riragiBeam)) {
+    const {installBeams}=await import('./beam.js')
+    installBeams(scene,imported.meshes)
+  }
   const motion = clayMotion(scene, camera)
   motion.set(state.layout.defaults?.clayMotion)
   for (const mesh of imported.meshes) motion.include(mesh)
@@ -799,6 +803,7 @@ async function openScene(
       if (tour && m.node.classList.contains('ui-pin--place')) {
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
+        if (focus && width<=760 && y<70 && (x<128 || x>width-110))y=74
         const spacing=m.height+5
         const overlap=cy=>placed.some(b=>Math.abs(x-b.x)<(m.width+b.width)/2+2&&Math.abs(cy-b.y)<spacing)
         if(overlap(y)){

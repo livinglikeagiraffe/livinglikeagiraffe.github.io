@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import bmesh
 import bpy
 from model import parent_at, select, tagged, wrap_mesh_anchors
-from surfaces import surface_kind
+from surfaces import surface_kind, beam_profile
 
 
 def keep_faces(obj, kinds, keep):
@@ -47,6 +47,9 @@ def prepare_surfaces(scene):
             mat = slot.material
             if mat not in policies:
                 policies[mat] = surface_kind(mat)
+                profile = beam_profile(mat)
+                if profile:
+                    mat.original["riragiBeam"] = profile
             kinds.append(policies[mat])
         if not kinds or set(kinds) == {"bake"}:
             receivers.add(obj)
@@ -125,7 +128,9 @@ def bake(scene, out, receivers, *, fixed_only=False):
     rooms = tagged(scene, "roomId")
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 6
+    # Private editing still uses the fast fixed-surface pass. Publication
+    # needs extra samples and UV padding at the visitor camera's zoom range.
+    scene.cycles.samples = 6 if fixed_only else 18
     scene.render.threads_mode = "FIXED"
     scene.render.threads = 4
     field = None
@@ -183,7 +188,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
         bpy.ops.mesh.normals_make_consistent(inside=False)
         bpy.ops.uv.smart_project(island_margin=0.003)
         bpy.ops.object.mode_set(mode="OBJECT")
-        resolution = 256 if "itemId" in owner else 1024
+        resolution = 384 if "itemId" in owner else (1024 if fixed_only else 1536)
         image = bpy.data.images.new(
             "Light " + key, resolution, resolution, alpha=False, float_buffer=True
         )
@@ -198,7 +203,8 @@ def bake(scene, out, receivers, *, fixed_only=False):
         bpy.ops.object.bake(
             type="COMBINED",
             pass_filter={"DIRECT", "INDIRECT", "DIFFUSE", "EMIT"},
-            margin=2,
+            margin=2 if fixed_only else (4 if resolution < 512 else 12),
+            margin_type="ADJACENT_FACES" if fixed_only else "EXTEND",
             uv_layer=uv_name,
         )
         completed += 1

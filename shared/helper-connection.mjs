@@ -1,9 +1,9 @@
-export const publisherVersion = '5'
+export const publisherVersion = '6'
 export const studioOrigin = 'https://living-like-a-giraffe.pages.dev'
-// A running v4 process can finish its own work while v5 is installed.
-export const bridgePort = 49732
+// A running v5 process can finish its own work while v6 is installed.
+export const bridgePort = 49733
 export const bridgeOrigin = 'http://127.0.0.1:' + bridgePort
-export const legacyBridgeOrigin = 'http://127.0.0.1:49731'
+export const legacyBridgeOrigin = 'http://127.0.0.1:49732'
 
 export function taskURL(ticket, origin = studioOrigin) {
   if (typeof ticket !== "string" || !URL.canParse(ticket))

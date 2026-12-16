@@ -44,7 +44,7 @@ export async function pairedStatus(secret, job, post) {
           status.publisherVersion === publisherVersion,
       }
     } catch {
-      // The current bridge may be offline while the paired v4 one is running.
+      // The current bridge may be offline while the paired v5 one is running.
     }
   }
   return null

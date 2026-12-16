@@ -65,3 +65,44 @@ assert len(hidden.data.polygons) == 6
 print(
     "Mixed-material geometry preserves opaque and glass faces and omits volume boundaries"
 )
+
+# A transparent/emission mix must not export as an opaque cone. Match the
+# supported node graph, even when the artist uses another material name.
+from surfaces import beam_profile
+
+beam = bpy.data.materials.new("Test")
+beam.use_nodes = True
+tree = beam.node_tree
+add = tree.nodes.new
+connect = tree.links.new
+mix = add("ShaderNodeMixShader")
+connect(mix.outputs[0], tree.get_output_node("CYCLES").inputs["Surface"])
+connect(add("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+connect(add("ShaderNodeEmission").outputs[0], mix.inputs[2])
+assert beam_profile(beam) is None
+
+def math_node(operation):
+    node = add("ShaderNodeMath")
+    node.operation = operation
+    return node
+
+factor, power, inverse = map(math_node, ["MULTIPLY", "POWER", "SUBTRACT"])
+inverse.inputs[0].default_value = 1
+power.inputs[1].default_value = 2.5
+layer = add("ShaderNodeLayerWeight")
+layer.inputs[0].default_value = 0.45
+connect(layer.outputs["Facing"], inverse.inputs[1])
+connect(inverse.outputs[0], power.inputs[0])
+connect(power.outputs[0], factor.inputs[0])
+axis = add("ShaderNodeSeparateXYZ")
+connect(add("ShaderNodeNewGeometry").outputs["Position"], axis.inputs[0])
+height = add("ShaderNodeMapRange")
+height.clamp = True
+connect(axis.outputs["Z"], height.inputs[0])
+connect(height.outputs[0], factor.inputs[1])
+connect(factor.outputs[0], mix.inputs[0])
+assert abs(beam_profile(beam)[4] - 2.25) < 1e-5
+connect(axis.outputs["X"], height.inputs[0])
+assert beam_profile(beam) is None
+assert beam_profile(glass) is None
+print("Beam profile accepted for height ramp only")

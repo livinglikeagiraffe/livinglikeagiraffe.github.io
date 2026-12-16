@@ -194,6 +194,7 @@ export function StoryPanel({ dismiss, insets }) {
   const position = (n) => (n === 2 ? 0.94 : 0.52)
   function snap(n, instant = false) {
     level = n
+    if (n === 1) content.scrollTop = 0
     const ratio = position(n)
     panel.style.setProperty('--open', ratio)
     panel.dataset.level = n
@@ -201,8 +202,8 @@ export function StoryPanel({ dismiss, insets }) {
       insets(n ? panel.offsetWidth / innerWidth : 0, 0, instant)
     else insets(0, n === 1 ? ratio : 0.16, instant)
   }
-  function begin(y, x) {
-    gesture = { x, y, time: performance.now(), top: content.scrollTop }
+  function begin(y, x, top = content.scrollTop) {
+    gesture = { x, y, time: performance.now(), top }
   }
   function move(y, x) {
     if (!gesture || !phone.matches) return false
@@ -244,7 +245,7 @@ export function StoryPanel({ dismiss, insets }) {
     else snap(dy > 0 ? 2 : 1)
   }
   handle.onpointerdown = (e) => {
-    begin(e.clientY, e.clientX)
+    begin(e.clientY, e.clientX, 0)
     handle.setPointerCapture(e.pointerId)
   }
   handle.onpointermove = (e) => move(e.clientY, e.clientX)

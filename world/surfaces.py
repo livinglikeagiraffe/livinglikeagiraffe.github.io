@@ -70,3 +70,47 @@ def surface_kind(material):
             if live_shader(surface):
                 return "live"
     return "bake"
+
+
+def beam_profile(material):
+    """Recognize transparent emission faded by world height and facing angle."""
+    if not material or not material.use_nodes:
+        return None
+
+    def source(node, index, kind, operation=None, output=None):
+        if node is None or not node.inputs[index].links:
+            return None
+        link = node.inputs[index].links[0]
+        previous = link.from_node
+        if previous.type != kind or previous.mute:
+            return None
+        if operation and previous.operation != operation:
+            return None
+        if output and link.from_socket.name != output:
+            return None
+        return previous
+
+    output = material.node_tree.get_output_node('CYCLES')
+    mix = source(output, 'Surface', 'MIX_SHADER')
+    emission = source(mix, 2, 'EMISSION')
+    if not emission or not source(mix, 1, 'BSDF_TRANSPARENT'):
+        return None
+    factor = source(mix, 0, 'MATH', 'MULTIPLY')
+    power = source(factor, 0, 'MATH', 'POWER')
+    height = source(factor, 1, 'MAP_RANGE')
+    axis = source(height, 0, 'SEPXYZ', output='Z')
+    inverse = source(power, 0, 'MATH', 'SUBTRACT')
+    layer = source(inverse, 1, 'LAYER_WEIGHT', output='Facing')
+    if not layer or layer.inputs[1].is_linked or not source(axis, 0, 'NEW_GEOMETRY', output='Position'):
+        return None
+    constants = [*emission.inputs[:2], layer.inputs[0], inverse.inputs[0],
+                 power.inputs[1], *height.inputs[1:5]]
+    if any(socket.is_linked for socket in constants) or inverse.inputs[0].default_value != 1:
+        return None
+    low, high, start, end = [socket.default_value for socket in height.inputs[1:5]]
+    if high <= low or not height.clamp or height.interpolation_type != 'LINEAR':
+        return None
+    blend = min(.99999, max(.00001, layer.inputs[0].default_value))
+    exponent = 2 * blend if blend < .5 else .5 / (1 - blend)
+    return [low, high, start, end, exponent * power.inputs[1].default_value,
+            *[v * emission.inputs[1].default_value for v in emission.inputs[0].default_value[:3]]]
