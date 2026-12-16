@@ -354,11 +354,9 @@
       inset: auto var(--gap-x) var(--gap-y);
       width: auto;
       height: calc(var(--open) * 100dvh - var(--gap-y));
-      transition-property: height, bottom, left, right, border-radius;
-      transition-duration: var(--duration-reader);
-      transition-timing-function: var(--ease-out);
-      border-radius: var(--radius-2xl) var(--radius-2xl) var(--gap-y)
-        var(--gap-y);
+      --corner: calc((1 - var(--lift)) * 18px);
+      border-radius: var(--radius-2xl) var(--radius-2xl) var(--corner)
+        var(--corner);
       background: var(--color-surface);
     }
     #detail.direct[open] {
@@ -371,17 +369,41 @@
         transparent
       );
       opacity: var(--lift);
-      transition: opacity var(--duration-reader) var(--ease-out);
-    }
-    #detail.dragging,
-    #detail.dragging::backdrop {
-      transition: none;
     }
     .reader-intro {
       display: flex;
       flex-direction: column;
-      height: max(280px, calc(var(--mid-height) - env(safe-area-inset-bottom)));
+      --preview: max(
+        280px,
+        calc(var(--mid-height) - env(safe-area-inset-bottom))
+      );
+      --full: calc(112px + clamp(120px, 26dvh, 300px));
+      height: calc(
+        var(--preview) + (var(--full) - var(--preview)) * var(--story)
+      );
       margin-inline: calc(-1 * var(--space-5));
+      margin-bottom: calc(var(--space-6) * var(--story));
+    }
+    .reader-intro .reader-footer {
+      flex: none;
+      height: calc((1 - var(--story)) * var(--space-12));
+      opacity: calc(1 - var(--story) * 4);
+      overflow: hidden;
+    }
+    .reader-intro .reader-more {
+      height: var(--space-12);
+      padding-block: 0;
+    }
+    .reader-intro .reader-photos {
+      opacity: min(1, var(--lift) * 4);
+    }
+    #detail.has-photos #detail-content > :not(.reader-intro) {
+      opacity: min(1, var(--story) * 3);
+    }
+    #detail.has-photos:not([data-level='2']) #detail-content,
+    #detail.has-photos.dragging #detail-content {
+      overflow-y: hidden;
+      touch-action: pan-x;
     }
     #detail:not(.has-photos) .reader-intro {
       display: none;
@@ -392,8 +414,16 @@
     .reader-summary :is(.tour-handle, svg) {
       display: none;
     }
-    .reader-summary .tour-info {
-      touch-action: none;
+    #detail .reader-summary .tour-actions {
+      display: block;
+      pointer-events: none;
+      opacity: calc(1 - var(--lift) * 4);
+    }
+    .reader-summary .tour-actions svg {
+      display: inline-block;
+    }
+    #detail[data-level='2'] .reader-summary .tour-info {
+      touch-action: auto;
     }
     .reader-summary .tour-info strong {
       padding-right: var(--space-10);
@@ -401,16 +431,8 @@
     .reader-more svg {
       rotate: -90deg;
     }
-    #detail[data-level='2'] .reader-intro {
-      height: auto;
-      margin-bottom: var(--space-6);
-    }
-    #detail[data-level='1'] #detail-content > :not(.reader-intro),
-    #detail[data-level='0'] #detail-content > :not(.reader-intro) {
-      visibility: hidden;
-    }
-    #detail[data-level='0'] .reader-head button:last-child {
-      opacity: 0;
+    #detail.has-photos .reader-head button:last-child {
+      opacity: calc((var(--lift) - 0.25) * 2);
     }
     .reader-head {
       inset: 0 0 auto;
@@ -445,19 +467,6 @@
       padding: var(--space-6) var(--space-8) var(--space-2) 0;
       column-gap: var(--space-3);
       font: var(--text-ui);
-    }
-
-    #detail[data-level='1'] .hero-open {
-      width: min(100%, 18dvh);
-    }
-    #detail[data-level='1'] .poster-caption {
-      margin-top: 12px;
-    }
-    #detail[data-level='1'] .poster-caption strong {
-      font-size: 20px;
-    }
-    #detail[data-level='1'] .article-toc {
-      visibility: hidden;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -780,17 +789,6 @@
     }
     .tour-actions .tour-skip:hover {
       color: var(--color-text);
-    }
-    #detail[data-level='1'] #detail-content {
-      overflow-y: auto;
-      padding-bottom: env(safe-area-inset-bottom);
-    }
-    #detail[data-level='2'] .reader-photos {
-      flex: none;
-      height: clamp(120px, 26dvh, 300px);
-    }
-    #detail[data-level='2'] .reader-footer {
-      display: none;
     }
   }
 }

@@ -180,12 +180,14 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       }),
     )
   })
-  let lifting = false
+  let lifting = false,
+    startedAt = 0
   let start = null,
     suppress = false
   rail.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0) return
     suppress = false
+    startedAt = performance.now()
     start = { x: e.clientX, y: e.clientY }
   })
   rail.addEventListener('pointermove', (e) => {
@@ -202,7 +204,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     reader.pull(dy)
   })
   rail.addEventListener('pointercancel', () => {
-    if (lifting) reader.release(0)
+    if (lifting) reader.release(0, true)
     lifting = false
     start = null
   })
@@ -213,7 +215,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     start = null
     if (lifting) {
       lifting = false
-      reader.release(-dy)
+      reader.release(-dy, false, performance.now() - startedAt)
       return
     }
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return
@@ -319,8 +321,10 @@ export function StoryPanel({ dismiss, insets }) {
     button.setAttribute('aria-label', button.dataset.action)
     if (button.hasAttribute('aria-keyshortcuts')) button.title = '사진 보기 (E)'
     delete button.dataset.action
+    const actions = card.querySelector('.tour-actions')
+    if (actions) actions.inert = false
     slot.replaceWith(card)
-    card = slot = null
+    card = slot = dockRect = null
   }
   function lift(page) {
     dock()
@@ -343,6 +347,8 @@ export function StoryPanel({ dismiss, insets }) {
     const button = card.querySelector('.tour-info')
     button.dataset.action = button.getAttribute('aria-label')
     button.removeAttribute('title')
+    const actions = card.querySelector('.tour-actions')
+    if (actions) actions.inert = true
     button.setAttribute('aria-label', '글 읽기 · ' + page.title)
     const rect = card.getBoundingClientRect()
     slot = el('div', { class: 'tour-card', 'aria-hidden': 'true' })
@@ -363,36 +369,83 @@ export function StoryPanel({ dismiss, insets }) {
   function position(n) {
     return n === 2 ? 0.94 : Math.min(0.76, Math.max(0.52, 370 / innerHeight))
   }
-  function place(amount) {
-    const rect = slot?.getBoundingClientRect()
-    const base = rect ? (innerHeight - rect.top) / innerHeight : 0.15
-    const fraction = Math.min(
+  // The same physical top edge drives the card, photo strip and article.
+  // Cache the anchor during the drag so each move only writes styles.
+  let dockRect,
+    amount = 0,
+    settling = 0
+  function base() {
+    return dockRect ? 1 - dockRect.top / innerHeight : 0.12
+  }
+  function place(value) {
+    const mid = position(1)
+    amount = Math.max(base(), Math.min(position(2), value))
+    const progress = Math.min(
       1,
-      Math.max(0, (amount - base) / Math.max(0.01, position(1) - base)),
+      (amount - base()) / Math.max(0.01, mid - base()),
     )
+    const story = Math.max(0, (amount - mid) / (position(2) - mid))
     panel.style.setProperty('--open', amount)
-    panel.style.setProperty('--lift', fraction)
-    panel.style.setProperty('--dock-x', (rect?.left ?? 0) + 'px')
+    panel.style.setProperty('--lift', progress)
+    panel.style.setProperty('--story', story)
+  }
+  function measure() {
+    dockRect = slot?.getBoundingClientRect()
+    panel.style.setProperty('--dock-x', (dockRect?.left ?? 0) + 'px')
     panel.style.setProperty(
       '--dock-y',
-      (rect ? innerHeight - rect.bottom : 0) + 'px',
+      (dockRect ? innerHeight - dockRect.bottom : 0) + 'px',
     )
     panel.style.setProperty('--mid-height', position(1) * innerHeight + 'px')
   }
+  function settle(target, instant = false, done) {
+    cancelAnimationFrame(settling)
+    const from = amount
+    if (
+      !phone.matches ||
+      instant ||
+      reduced.matches ||
+      Math.abs(from - target) < 0.001
+    ) {
+      place(target)
+      done?.()
+      return
+    }
+    const start = performance.now()
+    const duration =
+      parseFloat(
+        getComputedStyle(panel).getPropertyValue('--duration-reader'),
+      ) || 0
+    function frame(now) {
+      const t = duration
+        ? Math.min(1, Math.max(0, (now - start) / duration))
+        : 1
+      place(target + (from - target) * (1 - t) ** 3)
+      if (t < 1) settling = requestAnimationFrame(frame)
+      else done?.()
+    }
+    settling = requestAnimationFrame(frame)
+  }
   function pull(dy) {
-    const rect = slot?.getBoundingClientRect()
-    place(
-      Math.min(
-        0.94,
-        (innerHeight - (rect?.top ?? innerHeight) + Math.max(0, dy)) /
-          innerHeight,
-      ),
+    place(base() + dy / innerHeight)
+  }
+  // A short deliberate flick advances one stop. A slow nudge springs back.
+  function committed(distance, elapsed, span) {
+    const travel = Math.abs(distance)
+    return (
+      travel >= 24 &&
+      (travel >= Math.min(96, span * innerHeight * 0.24) ||
+        travel / Math.max(1, elapsed) >= 0.55)
     )
   }
-  function release(dy) {
+  function release(dy, cancel = false, elapsed = 0) {
     panel.classList.remove('dragging')
-    if (dy < 22) dismiss()
-    else snap(!currentPage?.date || dy > innerHeight * 0.54 ? 2 : 1)
+    if (cancel || dy <= 0 || !committed(dy, elapsed, position(1) - base()))
+      dismiss()
+    else
+      snap(
+        !currentPage?.date || amount > (position(1) + position(2)) / 2 ? 2 : 1,
+      )
   }
   function syncBody() {
     for (const node of content.children)
@@ -438,8 +491,10 @@ export function StoryPanel({ dismiss, insets }) {
     level = n
     if (previous !== n || n === 1) content.scrollTop = 0
     const ratio = position(n)
-    place(ratio)
-    more.hidden = n === 2
+    if (instant) measure()
+    settle(ratio, instant)
+    more.hidden = desktop && n === 2
+    more.inert = n === 2
     syncBody()
     panel.dataset.level = n
     close.setAttribute('aria-label', n === 1 ? '사진 닫기' : '글 닫기')
@@ -459,7 +514,7 @@ export function StoryPanel({ dismiss, insets }) {
     if (n === 2) dispose?.startMedia()
   }
   function begin(y, x, top = content.scrollTop) {
-    gesture = { x, y, time: performance.now(), top }
+    if (!closing) gesture = { x, y, top, time: performance.now() }
   }
   function move(y, x) {
     if (!gesture || !phone.matches) return false
@@ -474,31 +529,27 @@ export function StoryPanel({ dismiss, insets }) {
         return false
       }
       if (Math.abs(dy) < 7) return false
+      cancelAnimationFrame(settling)
+      gesture.from = amount
       gesture.moving = true
       panel.classList.add('dragging')
     }
-    place(
-      Math.max(
-        slot ? 1 - slot.getBoundingClientRect().top / innerHeight : 0.12,
-        Math.min(0.94, position(level) - dy / innerHeight),
-      ),
-    )
+    place(gesture.from - dy / innerHeight)
     return true
   }
   function end(y, cancel = false) {
-    if (!gesture) return
-    const { moving, time, y: start } = gesture
+    const drag = gesture
     gesture = null
-    if (!moving) return
+    if (!drag?.moving) return
     panel.classList.remove('dragging')
-    const dy = start - y
-    if (cancel || Math.abs(dy) < 32) return snap(level)
+    const dy = drag.y - y
+    const span =
+      level === 1 && dy < 0 ? position(1) - base() : position(2) - position(1)
+    if (cancel || !committed(dy, performance.now() - drag.time, span))
+      return snap(level)
     if (
       dy < 0 &&
-      (!currentPage?.date ||
-        level === 1 ||
-        -dy > innerHeight * 0.48 ||
-        dy / (performance.now() - time) < -1.25)
+      (!currentPage?.date || level === 1 || amount < (base() + position(1)) / 2)
     )
       dismiss()
     else snap(dy > 0 ? 2 : 1)
@@ -519,6 +570,7 @@ export function StoryPanel({ dismiss, insets }) {
   content.addEventListener(
     'touchstart',
     (e) => {
+      if (e.touches.length > 1) return end(0, true)
       if (e.touches.length === 1)
         begin(e.touches[0].clientY, e.touches[0].clientX)
     },
@@ -576,7 +628,7 @@ export function StoryPanel({ dismiss, insets }) {
       dismiss()
   }
   window.addEventListener('resize', () => {
-    if (panel.open && !closing) {
+    if (panel.open && !closing && !panel.classList.contains('dragging')) {
       snap(level, true)
     }
   })
@@ -603,6 +655,8 @@ export function StoryPanel({ dismiss, insets }) {
     else dock()
     if (!page.date) n = 2
     content.prepend(intro)
+    cancelAnimationFrame(settling)
+    measure()
     panel.classList.toggle('dragging', dragging)
     if (first && phone.matches && slot) pull(0)
     else place(position(n))
@@ -616,6 +670,7 @@ export function StoryPanel({ dismiss, insets }) {
       level = 1
       panel.dataset.level = '1'
       more.hidden = false
+      more.inert = false
     } else if (first && phone.matches && slot && !reduced.matches) {
       panel.getBoundingClientRect()
       opening = requestAnimationFrame(() => snap(n))
@@ -653,7 +708,8 @@ export function StoryPanel({ dismiss, insets }) {
     }
   }
   function finishClose() {
-    clearTimeout(closing)
+    cancelAnimationFrame(settling)
+    if (typeof closing === 'number') clearTimeout(closing)
     animation?.cancel()
     animation = null
     closing = null
@@ -687,11 +743,8 @@ export function StoryPanel({ dismiss, insets }) {
     if (!phone.matches || reduced.matches || !slot) return finishClose()
     panel.dataset.level = '0'
     content.scrollTop = 0
-    pull(0)
-    const duration = parseFloat(
-      getComputedStyle(panel).getPropertyValue('--duration-reader'),
-    )
-    closing = setTimeout(finishClose, duration + 20)
+    closing = true
+    settle(base(), false, finishClose)
   }
   return {
     show,
