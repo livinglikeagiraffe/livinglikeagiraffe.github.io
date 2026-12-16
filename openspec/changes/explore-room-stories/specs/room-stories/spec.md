@@ -42,6 +42,10 @@ The visitor bake MUST preserve height-faded transparent emission when the source
 ### Requirement: 카드에서 사진과 글로 이동
 모바일에서는 선택한 카드를 끌어 사진과 본문을 연속으로 볼 수 있어야 한다(MUST).
 
+#### Scenario: 카드와 방 이동
+- **WHEN** 모바일에서 카드를 좌우로 넘기면
+- **THEN** 페이지 표시가 스크롤 위치를 따라가며 카드가 중앙을 넘으면 스크롤이 끝나기 전에 새 방으로 카메라가 이동하기 시작한다. 점을 눌러 여러 칸 이동하면 목적지 방만 선택한다.
+
 #### Scenario: 사진 단계
 - **WHEN** 기록이 있는 카드를 위로 당기면
 - **THEN** 같은 공간 제목이 유지되고 해당 글의 사진을 옆으로 넘길 수 있다. 위로 더 당기면 본문을 읽고 아래로 당기면 카드로 돌아온다.

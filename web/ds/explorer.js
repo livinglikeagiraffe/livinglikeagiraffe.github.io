@@ -18,11 +18,12 @@ function eventMeta(page) {
   )
 }
 
-// A single selected room drives the pager and the scene. Native scroll
-// snapping handles touch momentum. A camera request happens after settling.
+// Keep native scrolling in charge of momentum. The dot follows the track
+// continuously, while room selection changes only at a card midpoint.
 export function RoomDeck({ rooms, select, open, reset, reader }) {
   let index = 0,
-    timer,
+    dotIndex = -1,
+    followingRail = false,
     goal = null
   const rail = el('div', { class: 'tour-rail' })
   const dots = el('div', { class: 'tour-dots', 'aria-label': '공간 선택' })
@@ -55,15 +56,25 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     open(page, reader && page.date ? 1 : 2)
     return true
   }
+  function paintDots(progress) {
+    const nearest = Math.round(progress)
+    dots.style.setProperty('--page', reduced.matches ? nearest : progress)
+    if (nearest === dotIndex) return
+    dotIndex = nearest
+    Array.from(dots.children).forEach((node, i) =>
+      node.setAttribute('aria-current', String(i === nearest)),
+    )
+  }
   function align(instant) {
-    const slide = rail.children[index]
-    if (!slide) return
-    const left = slide.offsetLeft - (rail.clientWidth - slide.offsetWidth) / 2
-    goal = index
-    rail.scrollTo({
-      left,
-      behavior: instant || reduced.matches ? 'instant' : 'smooth',
-    })
+    if (!rail.children[index] || followingRail) return
+    // All cards have the same width, with symmetric padding at the ends.
+    const range = rail.scrollWidth - rail.clientWidth
+    const left = (range * index) / Math.max(1, rooms.length - 1)
+    const jump =
+      instant || reduced.matches || Math.abs(rail.scrollLeft - left) < 1
+    goal = jump ? null : left
+    if (jump) paintDots(index)
+    rail.scrollTo({ left, behavior: jump ? 'instant' : 'smooth' })
   }
   function sync(id, instant = false) {
     index = Math.max(
@@ -71,31 +82,33 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       rooms.findIndex((r) => r.id === id),
     )
     number.textContent = pad(index + 1) + ' / ' + pad(rooms.length)
-    Array.from(dots.children).forEach((node, i) =>
-      node.setAttribute('aria-current', String(i === index)),
-    )
     Array.from(rail.children).forEach((card, i) => {
       card.inert = i !== index
     })
     align(instant)
   }
-  rail.addEventListener(
-    'scroll',
-    () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        const mid = rail.scrollLeft + rail.clientWidth / 2
-        const i = Array.from(rail.children).findIndex(
-          (c) =>
-            Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid) <
-            c.offsetWidth / 2,
-        )
-        if (i >= 0 && i !== index && goal === null) choose(i)
-        if (i === goal) goal = null
-      }, 105)
-    },
-    { passive: true },
-  )
+  function trackScroll() {
+    const range = rail.scrollWidth - rail.clientWidth
+    if (range <= 0 || rooms.length < 2) return
+    const x = Math.max(0, Math.min(range, rail.scrollLeft))
+    const progress = ((rooms.length - 1) * x) / range
+    paintDots(progress)
+    // Dot and pin clicks already selected their final destination. Ignore
+    // the rooms the browser scrolls through on the way there.
+    if (goal !== null) {
+      if (Math.abs(x - goal) < 1) goal = null
+      return
+    }
+    const nearest = Math.round(progress)
+    if (nearest === index) return
+    followingRail = true
+    try {
+      choose(nearest)
+    } finally {
+      followingRail = false
+    }
+  }
+  rail.addEventListener('scroll', trackScroll, { passive: true })
   for (const type of ['pointerdown', 'wheel', 'touchstart'])
     rail.addEventListener(
       type,
@@ -250,7 +263,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     advance,
     destroy() {
       observer.disconnect()
-      clearTimeout(timer)
+      rail.removeEventListener('scroll', trackScroll)
     },
   }
 }

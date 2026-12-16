@@ -81,10 +81,10 @@ export async function checkRoomDeck(page) {
 
 async function checkSheetDrag(page, active, panel) {
   const session = await page.context().newCDPSession(page)
-  const touch = (type, y) =>
+  const touch = (type, y, x = 130) =>
     session.send('Input.dispatchTouchEvent', {
       type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x: 130, y }],
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
     })
   // At 390 x 844 the photo stop is at 48% and the article at 6%.
   async function drag(top, delta, target) {
@@ -129,6 +129,47 @@ async function checkSheetDrag(page, active, panel) {
     const down = await drag(article, 175, preview)
     assert.ok([up, down].every((h) => h > after && h < before))
     await drag(preview, 185, null)
+    // Keep the finger down across the midpoint. Neither the marker nor the
+    // active room should wait for scrollend or cancel native momentum.
+    const y = card + 55
+    await touch('touchStart', y, 325)
+    for (const x of [200, 65]) {
+      await touch('touchMove', y, x)
+      await page.waitForFunction((afterMidpoint) => {
+        const rail = document.querySelector('.tour-rail')
+        const dots = document.querySelector('.tour-dots')
+        const step = dots.firstElementChild.offsetWidth
+        const progress =
+          (rail.scrollLeft * (dots.childElementCount - 1)) /
+          (rail.scrollWidth - rail.clientWidth)
+        const marker =
+          new DOMMatrix(getComputedStyle(dots, '::after').transform).m41 / step
+        return (
+          progress > 0 &&
+          progress < 1 &&
+          progress > 0.5 === afterMidpoint &&
+          Math.abs(progress - marker) < 0.01 &&
+          dots.children[Math.round(progress)].getAttribute('aria-current') ===
+            'true'
+        )
+      }, x === 65)
+    }
+    await active.filter({ hasText: '운동회' }).waitFor()
+    await touch('touchEnd')
+    await page.waitForFunction(
+      () =>
+        Math.abs(
+          Number(
+            document
+              .querySelector('.tour-dots')
+              .style.getPropertyValue('--page'),
+          ) - 1,
+        ) < 0.01,
+    )
+    await page.locator('.tour-dots button').first().tap()
+    await page.waitForFunction(
+      () => document.querySelector('.tour-rail').scrollLeft < 1,
+    )
   } finally {
     await session.detach()
   }

@@ -339,13 +339,28 @@
       display: none;
     }
     .tour-dots {
+      --step: 26px;
       display: flex;
-      justify-content: center;
+      position: relative;
+      width: max-content;
+      margin-inline: auto;
+      align-items: center;
+    }
+    .tour-dots:not(:empty)::after {
+      content: '';
+      position: absolute;
+      left: calc((var(--step) - var(--space-4)) / 2);
+      width: var(--space-4);
+      height: 7px;
+      border-radius: var(--radius-full);
+      background: var(--color-surface-inverse);
+      transform: translateX(calc(var(--page, 0) * var(--step)));
+      pointer-events: none;
     }
     .tour-dots button {
       display: grid;
       place-items: center;
-      width: 26px;
+      width: var(--step);
       height: 28px;
     }
     .tour-dots button::before {
@@ -355,10 +370,6 @@
       border-radius: var(--radius-full);
       background: var(--color-surface-glass);
       box-shadow: var(--shadow-sm);
-    }
-    .tour-dots button[aria-current='true']::before {
-      background: var(--color-surface-inverse);
-      width: 16px;
     }
     #detail {
       --lift: 1;

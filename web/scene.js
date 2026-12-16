@@ -542,7 +542,7 @@ async function openScene(
   }
   // The panel arrives first. Let the camera settle a little later.
   const readerMs = 400
-  function tween(update, ms) {
+  function tween(update, ms, ease = easeCamera) {
     const start = performance.now()
     let frame = 0
     function step(time) {
@@ -550,7 +550,7 @@ async function openScene(
         reduce.matches || !ms
           ? 1
           : Math.min(1, Math.max(0, (time - start) / ms))
-      update(easeCamera(t))
+      update(ease(t))
       resize(true)
       wake()
       if (t < 1) frame = requestAnimationFrame(step)
@@ -617,6 +617,7 @@ async function openScene(
         ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
         : 0
       nav.frameRoom(toZoom)
+      const quick = closeUp && destination && !reading && view.canvas.clientWidth <= 760
       flight = tween(
         (t) => {
           nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
@@ -626,7 +627,8 @@ async function openScene(
             lift + ((destination?.lift ?? 0) - lift) * t
           pose()
         },
-        instant ? 0 : closeUp && !destination ? 300 : reading ? readerMs : 540,
+        instant ? 0 : quick ? 260 : closeUp && !destination ? 300 : reading ? readerMs : 540,
+        quick ? (t) => 1 - (1 - t) ** 3 : easeCamera,
       )
     } else {
       const target = roomCenter(id) || center.clone()
