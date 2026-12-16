@@ -11,7 +11,7 @@ export async function checkRoomDeck(page) {
   await active.locator('.tour-meta').waitFor()
   const shortcut = active.getByRole('button', { name: '글 읽기', exact: true })
   await shortcut.waitFor()
-  if (page.viewportSize().width >= 375) {
+  if (desktop) {
     await active.locator('.tour-thumb img').waitFor()
     assert.equal(await active.locator('.tour-thumb').innerText(), '사진 6')
     assert.ok(
@@ -19,6 +19,9 @@ export async function checkRoomDeck(page) {
         .locator('.tour-thumb img')
         .evaluate((img) => img.decode().then(() => img.naturalWidth > 0)),
     )
+  } else {
+    assert.equal(await active.locator('.tour-thumb').isVisible(), false)
+    assert.doesNotMatch(await active.innerText(), /사진 6/)
   }
   const box = await deck.boundingBox()
   assert.ok(Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 2)

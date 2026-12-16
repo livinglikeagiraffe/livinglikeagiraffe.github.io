@@ -140,6 +140,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
         thumb.append(
           el('img', {
             src: photos[0].preview,
+            loading: 'lazy',
             alt: '',
             draggable: 'false',
             decoding: 'async',

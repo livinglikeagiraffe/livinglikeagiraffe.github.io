@@ -552,54 +552,56 @@
   .tour-thumb {
     display: none;
   }
-  .tour-rail .tour-thumb {
-    position: relative;
-    display: block;
-    grid-column: 1;
-    grid-row: 1 / 4;
-    width: var(--reader-thumb-width);
-    height: var(--reader-thumb-height);
-    align-self: center;
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    background: var(--color-surface-glass);
-  }
-  .tour-thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform var(--duration-reader) var(--ease-out);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .tour-info:hover .tour-thumb img {
-      transform: scale(1.06);
+  @media (min-width: 761px) {
+    .tour-rail .tour-thumb {
+      position: relative;
+      display: block;
+      grid-column: 1;
+      grid-row: 1 / 4;
+      width: var(--reader-thumb-width);
+      height: var(--reader-thumb-height);
+      align-self: center;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: var(--color-surface-glass);
     }
-  }
-  .tour-thumb span {
-    position: absolute;
-    right: var(--space-1);
-    bottom: var(--space-1);
-    padding: var(--space-0-5) var(--space-1-5);
-    font: var(--text-label);
-    color: var(--color-text-inverse);
-    background: var(--color-surface-inverse);
-    border-radius: var(--radius-md);
-  }
-  .tour-rail .tour-info:has(.tour-thumb) {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--space-4);
-  }
-  .tour-actions .tour-skip {
-    background: var(--color-surface-inverse);
-    color: var(--color-text-inverse);
-    border-radius: var(--radius-full);
-    padding-inline: var(--space-4);
-    height: var(--control-lg);
-    white-space: nowrap;
-    font: var(--text-ui-strong);
-  }
-  .tour-actions .tour-skip:hover {
-    background: var(--color-surface-inverse-hover);
+    .tour-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform var(--duration-reader) var(--ease-out);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .tour-info:hover .tour-thumb img {
+        transform: scale(1.06);
+      }
+    }
+    .tour-thumb span {
+      position: absolute;
+      right: var(--space-1);
+      bottom: var(--space-1);
+      padding: var(--space-0-5) var(--space-1-5);
+      font: var(--text-label);
+      color: var(--color-text-inverse);
+      background: var(--color-surface-inverse);
+      border-radius: var(--radius-md);
+    }
+    .tour-rail .tour-info:has(.tour-thumb) {
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: var(--space-4);
+    }
+    .tour-actions .tour-skip {
+      background: var(--color-surface-inverse);
+      color: var(--color-text-inverse);
+      border-radius: var(--radius-full);
+      padding-inline: var(--space-4);
+      height: var(--control-lg);
+      white-space: nowrap;
+      font: var(--text-ui-strong);
+    }
+    .tour-actions .tour-skip:hover {
+      background: var(--color-surface-inverse-hover);
+    }
   }
   [data-surface='explore'] .ui-exploration-cursor svg {
     transform: scale(0.65);
@@ -772,27 +774,12 @@
     .tour-info strong {
       padding-right: var(--space-20);
     }
-    .tour-rail .tour-info:has(.tour-thumb) {
-      --reader-thumb-width: var(--space-16);
-      --reader-thumb-height: var(--space-16);
-      column-gap: var(--space-3);
-      padding-inline: var(--space-4);
-    }
     .tour-actions .tour-skip {
-      height: var(--control-md);
-      padding-inline: var(--space-2-5);
-      font: var(--text-caption);
+      color: var(--color-text-secondary);
+      white-space: nowrap;
     }
-    .tour-rail .tour-info strong {
-      font: var(--text-h3);
-    }
-    @media (max-width: 374px) {
-      .tour-rail .tour-info:has(.tour-thumb) {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .tour-rail .tour-thumb {
-        display: none;
-      }
+    .tour-actions .tour-skip:hover {
+      color: var(--color-text);
     }
     #detail[data-level='1'] #detail-content {
       overflow-y: auto;
