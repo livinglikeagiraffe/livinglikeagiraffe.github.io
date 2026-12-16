@@ -1,0 +1,52 @@
+// Only these two records have a static media collection. Other stories are
+// published by Studio and stay plain text, never interpolated into HTML.
+export const originals = [
+  {
+    id: 'mental-sauna',
+    room: 'sauna',
+    title: '멘탈 사우나',
+    date: '2026.05.11',
+    summary: '감각을 깨우고, 마음에 쌓인 것을 비우다.',
+  },
+  {
+    id: 'sports-day',
+    room: 'sports',
+    title: 'ㅊㅊㅊ 운동회',
+    date: '2026.08.22',
+    summary: '함께 움직이며, 새롭게 나를 찾는 시간.',
+  },
+]
+export function stories(layout) {
+  const pages = new Map(originals.map((p) => [p.id, p]))
+  for (const p of layout.pages) {
+    const spot = layout.spots.find((s) => s.action.page === p.id)
+    const anchor = spot?.anchor
+    const room =
+      p.room ||
+      layout.items.find((i) => i.id === anchor)?.room ||
+      anchor ||
+      pages.get(p.id)?.room
+    pages.set(p.id, { ...p, room })
+  }
+  return [...pages.values()]
+}
+export function tourRooms(data, pages) {
+  const order = ['sauna', 'sports']
+  return data.rooms
+    .map((r) => {
+      const config = data.layout.roomTours?.find((t) => t.room === r.id)
+      const linked = pages.find((p) => p.id === config?.page)
+      return {
+        ...r,
+        ...config,
+        pages: linked
+          ? [{ ...linked, room: r.id, sourceRoom: linked.room }]
+          : pages.filter((p) => p.room === r.id),
+      }
+    })
+    .sort(
+      (a, b) =>
+        (a.order ?? (order.indexOf(a.id) + 1 || 100)) -
+        (b.order ?? (order.indexOf(b.id) + 1 || 100)),
+    )
+}

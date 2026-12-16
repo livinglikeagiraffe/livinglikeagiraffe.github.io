@@ -390,6 +390,7 @@ export function deleteSpot(layout, id) {
 }
 
 export function deletePage(layout, id) {
+  for (const tour of layout.roomTours ?? []) if (tour.page === id) delete tour.page
   const linked = layout.spots.filter(
     (s) => s.action.type === 'page' && s.action.page === id,
   ).length

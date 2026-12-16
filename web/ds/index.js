@@ -61,3 +61,4 @@ export {
   FileList,
   OrderedList,
 } from './layout.js'
+export { RoomDeck, StoryPanel } from './explorer.js'

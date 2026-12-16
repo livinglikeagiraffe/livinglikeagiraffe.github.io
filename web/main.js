@@ -1,3 +1,4 @@
+import { stories, tourRooms } from './room-stories.js'
 import { api, app, stage, zoomControls } from './ui.js'
 import {
   el,
@@ -8,7 +9,8 @@ import {
   Icon,
   IconButton,
   NavLinks,
-  SceneCaption,
+  RoomDeck,
+  StoryPanel,
 } from './ds/index.js'
 
 const route = location.pathname
@@ -206,47 +208,123 @@ async function visit(data) {
     hidden: true,
     'aria-live': 'polite',
   })
+  document.body.dataset.surface = 'explore'
+  const pages = stories(data.layout)
+  const rooms = tourRooms(data, pages)
+  const mobile = matchMedia('(max-width:760px)')
+  let active = null
+  function reframe(instant = false) {
+    if (!reader.visible)
+      world?.setViewportInsets(
+        0,
+        mobile.matches ? Math.min(0.35, deck.offsetHeight / innerHeight) : 0,
+        instant,
+      )
+  }
+  const reader = StoryPanel({
+    dismiss: () => {
+      if (history.state?.story) history.back()
+      else {
+        history.replaceState(null, '', '/')
+        reader.hide()
+        reframe()
+      }
+    },
+    insets: (right, bottom, instant) =>
+      world?.setViewportInsets(
+        right,
+        bottom ||
+          (!right && mobile.matches
+            ? Math.min(0.35, deck.offsetHeight / innerHeight)
+            : 0),
+        instant,
+      ),
+  })
+  const select = (id) => {
+    if (world) world.selectRoom(id)
+    else update(id)
+  }
+  function read(page, n = 2, push = true) {
+    if (page.room && active !== page.room) select(page.room)
+    if (push)
+      history.pushState({ story: true, room: active }, '', '/events/' + page.id)
+    reader.show(page, n).catch((error) => {
+      console.error(error)
+      reader.show(
+        {
+          title: page.title,
+          summary: '글을 불러올 수 없습니다.',
+          body: '새로고침 후 다시 시도해 주세요.',
+        },
+        2,
+      )
+    })
+  }
+  const { deck, sync, step } = RoomDeck({
+    rooms,
+    select,
+    open: read,
+    reset: () => select(null),
+  })
   const back = Button({
     label: '전체 공간',
     icon: 'arrow-left',
-    className: 'world-back',
-    onClick: () => world?.selectRoom(null),
+    className: 'tour-back',
+    onClick: () => select(null),
   })
   back.hidden = true
-  const shortcuts = el(
-    'aside',
-    { class: 'world-events', 'aria-label': '공간에서 만나는 행사' },
-    el('h2', { class: 'world-events__title' }, '공간에서 만나는 행사'),
-    ...data.layout.pages
-      .slice(0, 2)
-      .map((p) =>
-        el(
-          'a',
-          { class: 'world-events__link', href: '/events/' + p.id },
-          el('img', { src: coverSrc(p.id), alt: '' }),
-          el('span', {}, p.title),
-          Icon('arrow-right', 'sm'),
-        ),
-      ),
+  const brand = el(
+    'a',
+    { class: 'tour-brand', href: '/' },
+    'Living like',
+    el('br'),
+    'a giraffe',
   )
-  const overviewDescription = '방을 선택해 그곳의 행사를 만나보세요.'
-  const title = document.createTextNode(brandName)
-  const description = document.createTextNode(overviewDescription)
+  const links = el(
+    'nav',
+    { class: 'tour-links', 'aria-label': '기록 및 편집' },
+    el('a', { href: '/events' }, '행사 기록'),
+    studioAvailable && el('a', { href: '/studio' }, 'Studio ↗'),
+  )
   view.host.append(
-    SceneCaption({
-      className: 'world-intro',
-      eyebrow: '공간 아카이브',
-      icon: 'map',
-      title,
-      description,
-    }),
+    brand,
+    links,
     back,
-    shortcuts,
-    zoomControls((factor) => world?.zoom(factor), { className: 'world-zoom' }),
+    zoomControls((factor) => world?.zoom(factor), { className: 'tour-zoom' }),
+    deck,
     placeCard,
   )
   app.replaceChildren(view.host)
-
+  function update(id) {
+    active = id
+    placeCard.hidden = true
+    back.hidden = !id
+    sync(id)
+  }
+  window.addEventListener('keydown', (e) => {
+    if (reader.visible || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      step(e.key === 'ArrowRight' ? 1 : -1)
+    }
+    if (e.key === 'Escape') select(null)
+  })
+  window.addEventListener('resize', () => reframe(true))
+  function navigate() {
+    const page = pages.find((p) => location.pathname === '/events/' + p.id)
+    if (page)
+      read(
+        rooms
+          .flatMap((r) => r.pages)
+          .find((p) => p.id === page.id && p.room === history.state?.room) ??
+          page,
+        2,
+        false,
+      )
+    else if (reader.visible) reader.hide()
+  }
+  window.addEventListener('popstate', navigate)
+  navigate()
   function open(s) {
     const p = data.layout.pages.find((p) => p.id === s.action.page)
     placeCard.className = 'place-card' + (p ? '' : ' place-card--text-only')
@@ -302,25 +380,13 @@ async function visit(data) {
     const { openVisitorScene } = await import('./scene.js')
     world = await openVisitorScene(view, data, {
       onPick: (owner) => !!cast?.pick(owner),
-      onRoom(id) {
-        shortcuts.hidden = !!id
-        back.hidden = !id
-        placeCard.hidden = true
-        title.data = data.rooms.find((r) => r.id === id)?.label || brandName
-        description.data = !id
-          ? overviewDescription
-          : data.layout.spots.some(
-                (s) =>
-                  s.anchor === id ||
-                  data.layout.items.some(
-                    (i) => i.room === id && i.id === s.anchor,
-                  ),
-              )
-            ? '표시를 눌러 행사 기록을 열어보세요.'
-            : '이 방에 연결된 행사 기록이 아직 없습니다.'
-      },
+      tour: true,
+      onRoom: update,
       onSpot: open,
     })
+    if (active) world.selectRoom(active)
+    if (reader.visible) window.dispatchEvent(new Event('resize'))
+    else reframe(true)
     if (data.characters)
       cast = (await import('./visitor-characters.js')).visitorCharacters(
         world,
@@ -356,7 +422,12 @@ try {
       events((await draftPages()) ?? (await api('world')).layout.pages, id)
     else {
       const state = await api('world')
-      if (route.startsWith('/events')) events(state.layout.pages, id)
+      const available = stories(state.layout)
+      if (
+        route.startsWith('/events') &&
+        !available.some((p) => p.id === id && p.date)
+      )
+        events(available, id)
       else await visit(state)
     }
   }

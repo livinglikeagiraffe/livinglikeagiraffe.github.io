@@ -268,6 +268,11 @@ const layout = z.strictObject({
   lights: studioLights.optional(),
   items: z.array(item).max(500),
   spots: z.array(hotspot).max(1000),
+  roomTours:z.array(z.strictObject({
+    room:id, title:z.string().max(100).optional(),summary:z.string().max(200).optional(),
+    order:z.number().int().min(1).max(500).optional(),zoom:z.number().min(.5).max(3).optional(),
+    page:id.optional(),
+  })).max(500).optional(),
   pages: z.array(page).max(500),
 })
 
@@ -323,10 +328,14 @@ export function validate(input, catalog) {
   for (const keys of [
     [...ids, ...characterIds],
     pages,
+    (data.roomTours??[]).map(r=>r.room),
     (data.lights ?? []).map((l) => l.id),
     data.spots.map((s) => s.id),
   ]) {
     if (new Set(keys).size !== keys.length) throw Error('중복된 ID가 있습니다.')
+  }
+  for(const tour of data.roomTours??[]){
+    if(!rooms.includes(tour.room)||tour.page&&!pages.includes(tour.page)&&!['mental-sauna','sports-day'].includes(tour.page))throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
   }
   for (const light of data.lights ?? [])
     if (

@@ -1,3 +1,4 @@
+import {stories} from './room-stories.js'
 import { openMotionPicker } from './studio-motion-picker.js'
 import { motionChoices, isWalkLoop } from '../shared/motion-picker.mjs'
 import { lightLimit } from '../shared/studio-lights.mjs'
@@ -281,6 +282,17 @@ function lightEditor(light, editor) {
 // ---- 방 ----
 function roomInspector(r, editor) {
   const { layout, kinds } = editor
+  const config=layout.roomTours?.find(t=>t.room===r.id)??{}
+  function set(key,value){
+    editor.change(d=>{
+      d.roomTours??=[]
+      let tour=d.roomTours.find(t=>t.room===r.id)
+      if(!tour){tour={room:r.id};d.roomTours.push(tour)}
+      if(value==='')delete tour[key]
+      else tour[key]=value
+    })
+  }
+  const field=(label,control)=>PropertyRow({label,stack:true,children:[control]})
   const items = layout.items.filter((i) => i.room === r.id)
   const lights = [
     ...(layout.lights ?? []).filter((l) => l.room === r.id),
@@ -308,6 +320,12 @@ function roomInspector(r, editor) {
         }),
       ],
     }),
+    PanelSection({title:'공간 카드',children:[
+      field('행사',Select({label:'카드 행사',value:config.page??'',options:[{value:'',label:'자동'},...stories(layout).map(p=>({value:p.id,label:p.title}))],onChange:v=>set('page',v)})),
+      ...[['title','제목',100],['summary','한 줄 소개',200]].map(([key,label,max])=>field(label,TextInput({label:'카드 '+label,value:config[key]??'',placeholder:'기본값',validate:v=>v.length>max?max+'자 이내':'',onCommit:v=>set(key,v.trim())}))),
+      field('순서',NumberInput({label:'카드 순서',min:1,max:500,step:1,value:config.order??(r.id==='sauna'?1:r.id==='sports'?2:100),onCommit:v=>set('order',Math.round(v))})),
+      field('확대 배율',NumberInput({label:'방 확대 배율',min:.5,max:3,step:.1,value:config.zoom??1,onCommit:v=>set('zoom',v)}))
+    ]}),
     PanelSection({
       title: '가구',
       meta: items.length + '개',

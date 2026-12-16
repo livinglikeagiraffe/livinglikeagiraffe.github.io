@@ -40,6 +40,7 @@ async function openScene(
   mode,
   {
     onRoom,
+    tour = false,
     onSpot,
     onSpotDown,
     onLight,
@@ -379,18 +380,19 @@ async function openScene(
         })
       }
     }
-    if (!focus && !editing)
-      for (const r of state.rooms) {
+    if (tour || (!focus && !editing)) {
+      for (const r of (tour && focus ? [...state.rooms].sort((a,b)=>Number(b.id===focus)-Number(a.id===focus)):state.rooms)) {
         const n = rooms.get(r.id)
         if (n)
           add(
             r.label,
             () => roomCenter(r.id),
             () => selectRoom(r.id),
-            'place',
+            'place', undefined, tour && r.id===focus,
           )
       }
-    else
+    }
+    if (editing || focus)
       for (const s of layout.spots) {
         const anchorRoom = layout.items.find((i) => i.id === s.anchor)?.room ?? s.anchor
         if (roomFocus && !roomFocus.allows(anchorRoom)) continue
@@ -410,25 +412,66 @@ async function openScene(
         )
       }
   }
+  let framing=0, rightInset=0, bottomInset=0, flight=0, insetFlight=0
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   function resize() {
     engine.resize()
     const aspect =
       view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
-    const width = focus ? 45 : overviewWidth
-    const half =
-      Math.max(width / aspect, focus ? 33 : overviewHeight) / (2 * zoom)
-    camera.orthoTop = half
-    camera.orthoBottom = -half
-    camera.orthoLeft = -half * aspect
-    camera.orthoRight = half * aspect
+    const mix=tour?framing:focus?1:0
+    const baseWidth=tour?overviewWidth*.87:overviewWidth
+    const width=baseWidth+((tour?34:45)-baseWidth)*mix
+    const height=overviewHeight+((tour?28:33)-overviewHeight)*mix
+    const visibleWidth=1-rightInset, visibleHeight=1-bottomInset
+    const half=Math.max(width/(aspect*visibleWidth),height/visibleHeight)/(2*zoom)
+    camera.orthoTop=half*visibleHeight
+    camera.orthoBottom=camera.orthoTop-2*half
+    camera.orthoLeft=-half*aspect*visibleWidth
+    camera.orthoRight=camera.orthoLeft+2*half*aspect
+  }
+  function tween(ms,update){
+    const start=performance.now()
+    let frame=0
+    function step(time){
+      const t=reduce.matches?1:Math.min(1,Math.max(0,(time-start)/ms))
+      update(1-(1-t)**3)
+      resize()
+      wake()
+      if(t<1)frame=requestAnimationFrame(step)
+    }
+    step(start)
+    return ()=>cancelAnimationFrame(frame)
+  }
+  function setViewportInsets(right,bottom,instant=false){
+    if(!tour)return
+    if(insetFlight)insetFlight()
+    const x=rightInset,y=bottomInset
+    if(instant){rightInset=right;bottomInset=bottom;resize();wake();return}
+    insetFlight=tween(330,t=>{rightInset=x+(right-x)*t;bottomInset=y+(bottom-y)*t})
+  }
+  function cancelFlight(){
+    if(flight)flight()
+    flight=null
   }
   function selectRoom(id) {
+    cancelFlight()
     focus = id
-    zoom = 1
-    wake()
-    camera.setTarget(roomCenter(id) || center.clone())
-    keepInWorld()
-    resize()
+    const target=roomCenter(id)||center.clone()
+    if(tour){
+      const start=camera.target.clone(),z=zoom,m=framing
+      const endZoom=state.layout.roomTours?.find(r=>r.room===id)?.zoom??1
+      flight=tween(540,t=>{
+        framing=m+((id?1:0)-m)*t
+        zoom=z+(endZoom-z)*t
+        camera.target.copyFrom(Vector3.Lerp(start,target,t))
+      })
+    }else{
+      zoom=1
+      camera.setTarget(target)
+      keepInWorld()
+      resize()
+      wake()
+    }
     markers()
     onRoom?.(id)
   }
@@ -440,13 +483,14 @@ async function openScene(
     resize()
   }
   function magnify(factor, point) {
+    cancelFlight()
     const next = Math.min(10, Math.max(0.5, zoom * factor))
     if (point && next !== zoom) {
       // Keep the point under the pointer stationary as the orthographic window shrinks.
       const rect = view.canvas.getBoundingClientRect()
       const x =
-        ((2 * (point.x - rect.left)) / rect.width - 1) * camera.orthoRight
-      const y = (1 - (2 * (point.y - rect.top)) / rect.height) * camera.orthoTop
+        camera.orthoLeft + (point.x-rect.left)/rect.width*(camera.orthoRight-camera.orthoLeft)
+      const y = camera.orthoTop - (point.y-rect.top)/rect.height*(camera.orthoTop-camera.orthoBottom)
       const offset = Vector3.TransformNormal(
         new Vector3(x, y, 0),
         camera.getViewMatrix().clone().invert(),
@@ -462,7 +506,7 @@ async function openScene(
   function pan(dx, dy) {
     // A pixel is the same length everywhere in an orthographic view, so the
     // floor under the pointer follows it exactly.
-    const unit = (2 * camera.orthoTop) / Math.max(1, view.canvas.clientHeight)
+    const unit = (camera.orthoTop-camera.orthoBottom) / Math.max(1, view.canvas.clientHeight)
     camera.target.addInPlace(
       Vector3.TransformNormal(
         new Vector3(-dx * unit, dy * unit, 0),
@@ -546,6 +590,7 @@ async function openScene(
         Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 6
       )
         return
+      cancelFlight()
       drag.moved = true
       pan(e.clientX - drag.x, e.clientY - drag.y)
       drag.x = e.clientX
@@ -737,7 +782,7 @@ async function openScene(
         }
       }
       if (
-        m.light &&
+        (m.light || tour) &&
         (p.x < 0 ||
           p.x > width ||
           p.y < 0 ||
@@ -751,7 +796,19 @@ async function openScene(
       m.node.hidden = false
       const x = Math.max(m.width / 2, Math.min(width - m.width / 2, p.x))
       let y = p.y
-      if (focus) {
+      if (tour && m.node.classList.contains('ui-pin--place')) {
+        // Separate adjacent labels by the smallest displacement. Never
+        // cascade a row of pins downwards across neighbouring rooms.
+        const spacing=m.height+5
+        const overlap=cy=>placed.some(b=>Math.abs(x-b.x)<(m.width+b.width)/2+2&&Math.abs(cy-b.y)<spacing)
+        if(overlap(y)){
+          for(let d=1;d<=spacing*3;d++){
+            if(!overlap(y-d)&&y-d>m.height/2){y-=d;break}
+            if(!overlap(y+d)&&y+d<height-m.height/2){y+=d;break}
+          }
+        }
+        placed.push({x,y,width:m.width})
+      } else if (focus || tour) {
         for (const bounds of placed) {
           if (
             Math.abs(x - bounds.x) < (m.width + bounds.width) / 2 + 6 &&
@@ -766,7 +823,7 @@ async function openScene(
     }
   })
   const viewer = {
-    selectRoom,
+    selectRoom, setViewportInsets,
     zoom: magnify,
     // What placed characters need, in the visitor scene too.
     wake,
@@ -797,12 +854,13 @@ async function openScene(
     /** Approximate standing coverage for the visitor's orthographic view. */
     characterProjection() {
       const matrix = camera.getViewMatrix()
-      const w = Math.max(.001, camera.orthoRight)
-      const h = Math.max(.001, camera.orthoTop)
+      const w = Math.max(.001,(camera.orthoRight-camera.orthoLeft)/2)
+      const h = Math.max(.001,(camera.orthoTop-camera.orthoBottom)/2)
       const ppm = engine.getRenderHeight(true) / (2 * h)
       return (position, height) => {
         const at = Vector3.TransformCoordinates(position, matrix)
-        const y = at.y + height * matrix.m[5] / 2
+        at.x-=camera.orthoLeft+w
+        const y = at.y + height * matrix.m[5] / 2-camera.orthoBottom-h
         return {
           pixels: height * ppm,
           centre: Math.hypot(at.x / w, y / h),
@@ -813,7 +871,7 @@ async function openScene(
     },
     /** Detail follows the pixels actually rendered, including adaptive resolution. */
     pixelsPerMetre: () =>
-      engine.getRenderHeight(true) / Math.max(1e-6, 2 * camera.orthoTop),
+      engine.getRenderHeight(true) / Math.max(1e-6, camera.orthoTop-camera.orthoBottom),
     /**
      * Keeps `mesh` out of what glass refracts: for things that move every
      * frame (characters), which would redraw that texture all the time.
@@ -836,8 +894,8 @@ async function openScene(
       if (!showsRoomNode(roomNode)) return false
       const at = Vector3.TransformCoordinates(point, camera.getViewMatrix())
       return (
-        Math.abs(at.x) <= camera.orthoRight + margin &&
-        Math.abs(at.y) <= camera.orthoTop + margin
+        at.x>=camera.orthoLeft-margin && at.x<=camera.orthoRight+margin &&
+        at.y>=camera.orthoBottom-margin && at.y<=camera.orthoTop+margin
       )
     },
     /**
@@ -850,6 +908,8 @@ async function openScene(
       return () => drawers.delete(fn)
     },
     dispose() {
+      cancelFlight()
+      if(insetFlight)insetFlight()
       gestures.abort()
       redraw.disconnect()
       obs.disconnect()

@@ -1,6 +1,7 @@
 import { characterSheet, displayLibrary } from '../shared/character-sheet.mjs'
 import { api, stage, zoomControls } from './ui.js'
-import { el, Button, Dialog, Badge } from './ds/index.js'
+import { stories, tourRooms } from './room-stories.js'
+import { el, Button, Dialog, Badge, RoomDeck } from './ds/index.js'
 import { openLayoutPreview, openVisitorScene } from './scene.js'
 
 export function previewLayout(saved, layout) {
@@ -42,6 +43,15 @@ async function showPreview(state, { title, description, open, approve }) {
   target.host.classList.add('preview-stage')
   const note = el('p', { class: 'preview-note', role: 'status' })
   let viewer
+  const rooms = tourRooms(state, stories(state.layout))
+  const { deck, sync, destroy } = RoomDeck({
+    rooms,
+    select: (id) => viewer?.selectRoom(id),
+    reset: () => viewer?.selectRoom(null),
+    open: (page) => {
+      note.textContent = page.title + ' · ' + page.summary
+    },
+  })
   const publish =
     approve &&
     Button({
@@ -80,11 +90,13 @@ async function showPreview(state, { title, description, open, approve }) {
       publish,
     ].filter(Boolean),
     onClose: () => {
+      destroy()
       viewer?.dispose()
       viewer = undefined
     },
   })
   target.host.append(
+    deck,
     zoomControls((f) => viewer?.zoom(f), { className: 'preview-zoom' }),
   )
   dialog.open()
@@ -92,6 +104,8 @@ async function showPreview(state, { title, description, open, approve }) {
   let cast = null
   try {
     viewer = await open(target, state, {
+      tour: true,
+      onRoom: (id) => sync(id),
       onReady: () => {
         if (publish && dialog.isOpen) publish.disabled = false
       },

@@ -134,8 +134,18 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     await api('admin/restore', 'POST')
   }
 
+  let confirmed = null
   async function refresh() {
     status = await api('admin/status')
+    if (status.published && confirmed !== status.published) {
+      const published = status.published
+      try {
+        const live = await api('world?verify=' + encodeURIComponent(published))
+        if (live.id === published) confirmed = published
+      } catch {
+        /* Leave the publication unconfirmed until the next refresh. */
+      }
+    }
     if (helper)
       await controls.check(status.helper, status.job?.status === '대기')
     const job = status.job
@@ -288,9 +298,12 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       el(
         'footer',
         { class: 'publish-panel__foot' },
-        (key === 'live' || key === 'ready') && Button({
-          label: '캐릭터 확인 후 다시 준비', variant: 'link', onClick: () => run(actions.prepare),
-        }),
+        (key === 'live' || key === 'ready') &&
+          Button({
+            label: '캐릭터 확인 후 다시 준비',
+            variant: 'link',
+            onClick: () => run(actions.prepare),
+          }),
         !helper && directButton,
         status.previous
           ? Button({
@@ -302,13 +315,20 @@ export function publishControl({ flush, revision, onError, helper = false }) {
         el(
           'small',
           { class: 'publish-panel__version' },
-          '공개 버전 ' + (status.published || '').slice(0, 8),
+          (confirmed && confirmed === status.published
+            ? '공개 확인 · '
+            : '공개 확인 대기 · ') + (status.published || '').slice(0, 8),
         ),
       ),
     )
   }
 
-  return { element: popover.element, refresh, close: () => popover.close(),
-    get helperAvailable() { return controls.available },
+  return {
+    element: popover.element,
+    refresh,
+    close: () => popover.close(),
+    get helperAvailable() {
+      return controls.available
+    },
   }
 }
