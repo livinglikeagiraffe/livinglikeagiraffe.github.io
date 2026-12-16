@@ -50,6 +50,7 @@ async function openScene(
   {
     onRoom,
     tour = false,
+    closeUp = false,
     onSpot,
     onSpotDown,
     onLight,
@@ -493,8 +494,15 @@ async function openScene(
       view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
     const width = !tour && focus ? 45 : baseWidth
     const height = !tour && focus ? 33 : baseHeight
+    // Reserve the desktop card's footprint only at the wide end of the
+    // zoom range. Phones already reserve the deck through bottomInset.
+    const overviewInset =
+      closeUp && cardBounds && view.canvas.clientWidth > 760
+        ? Math.min(0.4, 1 - cardBounds.top / Math.max(1, view.canvas.clientHeight)) *
+          easeCamera(Math.max(0, 2 - zoom))
+        : 0
     const visibleWidth = 1 - rightInset,
-      visibleHeight = 1 - bottomInset
+      visibleHeight = 1 - Math.max(bottomInset, overviewInset)
     const room = (rightInset > 0 || photoWeight > 0) && destinations.get(focus)
     const normalHeight =
       Math.max(
@@ -589,8 +597,22 @@ async function openScene(
       const [toX, toY] = destination?.pan ?? [0, 0]
       const aspect =
         view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
-      const fit =
+      let fit =
         Math.max(baseWidth / aspect, baseHeight) / Math.max(34 / aspect, 28)
+      if (closeUp && destination) {
+        // Match the projected room at the final yaw and pitch, including
+        // the space taken by the mobile deck. Preserve Studio zoom overrides.
+        const poseAtRoom = explorationPose(alpha, elevation, panSpan, {
+          pan: destination.pan, limit: nav.limit, zoom: 1,
+        })
+        const available = 1 - bottomInset
+        const framed = readerHeight(
+          destination.size, poseAtRoom.alpha, poseAtRoom.beta,
+          aspect / available, 1.12,
+        )
+        if (Number.isFinite(framed) && framed > 0)
+          fit = Math.max(baseWidth / aspect, baseHeight / available) * available / framed
+      }
       const toZoom = destination
         ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
         : 0
@@ -604,7 +626,7 @@ async function openScene(
             lift + ((destination?.lift ?? 0) - lift) * t
           pose()
         },
-        instant ? 0 : reading ? readerMs : 540,
+        instant ? 0 : closeUp && !destination ? 300 : reading ? readerMs : 540,
       )
     } else {
       const target = roomCenter(id) || center.clone()
@@ -764,8 +786,11 @@ async function openScene(
       drag = null
     }
   }
-  function pickAtPointer() {
-      const mesh = scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh
+  function pickAtPointer(event) {
+      const rect = view.canvas.getBoundingClientRect()
+      const x = event.clientX - rect.left
+      const y = event.clientY - rect.top
+      const mesh = scene.pick(x, y)?.pickedMesh
       for (let n = mesh; n; n = n.parent)
         if (pickOwners.has(n)) {
           if (onPick?.(pickOwners.get(n))) return
@@ -780,8 +805,8 @@ async function openScene(
       }
       if (focus) {
         const ray = scene.createPickingRay(
-          scene.pointerX,
-          scene.pointerY,
+          x,
+          y,
           Matrix.Identity(),
           camera,
         )
@@ -862,7 +887,7 @@ async function openScene(
   } else if(!studioCamera){
     view.canvas.onpointerup=e=>{
       if(e.isPrimary)drag=null
-      if(!multiTouch&&Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<=6)pickAtPointer()
+      if(!multiTouch&&Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<=6)pickAtPointer(e)
     }
   }
   if (draft) applyItems(layout)

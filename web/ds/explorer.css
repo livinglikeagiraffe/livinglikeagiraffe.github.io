@@ -1,7 +1,7 @@
 @layer components {
   .tour-brand,
   .tour-links,
-  .tour-zoom,
+  .tour-overview,
   .tour-deck {
     position: absolute;
   }
@@ -30,9 +30,22 @@
   .tour-links a:hover {
     text-decoration: underline;
   }
-  .tour-zoom {
+  .ui-button.tour-overview {
+    position: absolute;
+    border-radius: var(--radius-full);
+    background: var(--color-surface-glass);
+    box-shadow: var(--shadow-sm);
+    height: var(--control-lg);
+    padding-inline: var(--space-4);
+  }
+  .tour-overview {
     right: var(--gutter);
     bottom: var(--gutter);
+  }
+  @media (min-width: 761px) and (max-width: 900px) {
+    .tour-overview {
+      bottom: calc(var(--reader-bottom) + var(--reader-thumb-height) + var(--space-12));
+    }
   }
   .tour-deck {
     left: var(--gutter);
@@ -279,7 +292,7 @@
       top: calc(26px + env(safe-area-inset-top));
       right: var(--space-5);
     }
-    .tour-zoom {
+    .tour-overview {
       right: var(--space-4);
       bottom: calc(184px + env(safe-area-inset-bottom));
     }
@@ -495,7 +508,7 @@
 
 @layer components {
   body:has(#detail[open])
-    :is(.tour-deck, .tour-links, .tour-zoom, .stage__markers, .place-card) {
+    :is(.tour-deck, .tour-links, .tour-overview, .stage__markers, .place-card) {
     visibility: hidden;
   }
   @media (max-width: 760px) {

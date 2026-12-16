@@ -24,6 +24,10 @@ The visitor bake MUST preserve height-faded transparent emission when the source
 ### Requirement: 레거시 탐색
 관람 화면은 기존 관성 이동, 확대 범위, 시점 변화와 포인터를 유지하고 방으로 바로 이동할 수 있어야 한다(MUST).
 
+#### Scenario: 첫 방과 전체 보기
+- **WHEN** 공개 첫 화면을 열면
+- **THEN** 첫 카드의 방을 확대하고, ‘전체 보기’를 누르면 최대 축소 구도로 돌아가며, 방 라벨이나 방에 속한 3D 요소를 선택하면 그 방을 다시 확대한다.
+
 #### Scenario: 자유 이동
 - **WHEN** 사용자가 수평으로 끌고 확대하면
 - **THEN** 좌우로 최대 10도 회전하며 고도각은 최대 10도 내려가고 현재 구도에서 최대 2.2배 확대된다.

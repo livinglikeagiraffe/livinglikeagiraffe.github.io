@@ -12,9 +12,9 @@ async function pins(scope) {
         x: parseFloat(n.style.left),
         y: parseFloat(n.style.top),
         edge:
-          parseFloat(n.style.left) < n.offsetWidth / 2 + 4 ||
+          parseFloat(n.style.left) < n.offsetWidth / 2 + 10 ||
           parseFloat(n.style.left) >
-            n.parentElement.clientWidth - n.offsetWidth / 2 - 4,
+            n.parentElement.clientWidth - n.offsetWidth / 2 - 10,
       })),
   )
   return new Map(all.map((p) => [p.label, p]))
@@ -109,8 +109,11 @@ export async function checkVisitorCamera(browser, origin, errors) {
   const canvas = stage.locator('canvas').first()
   const selected = stage.locator('.ui-pin--place.ui-pin--selected')
   assert.equal(await page.getByRole('button', { name: '전체 공간' }).count(), 0)
+  await selected.waitFor()
+  await page.getByRole('button', { name: '전체 보기', exact: true }).click()
+  await selected.waitFor({ state: 'detached' })
+  await page.waitForTimeout(650)
   const home = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
-  await page.waitForTimeout(300)
   await checkPanAndYaw(stage)
 
   // A press under the tap threshold still opens the room.
@@ -149,7 +152,7 @@ export async function checkVisitorCamera(browser, origin, errors) {
   )
 
   // Back in the overview the world is seen from the same direction.
-  await page.mouse.wheel(0, 3200)
+  await page.mouse.wheel(0, 12000)
   await settled(
     stage,
     shifted(home, 0, 0),

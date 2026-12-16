@@ -1,5 +1,5 @@
 import { stories, tourRooms } from './room-stories.js'
-import { api, app, stage, zoomControls } from './ui.js'
+import { api, app, stage } from './ui.js'
 import {
   el,
   Brand,
@@ -217,7 +217,7 @@ async function visit(data, sceneModule) {
   const pages = stories(data.layout)
   const rooms = tourRooms(data, pages)
   const mobile = matchMedia('(max-width:760px)')
-  let active = null
+  let active = rooms[0]?.id ?? null
   function reframe(instant = false) {
     if (!reader.visible)
       world?.setViewportInsets(
@@ -289,7 +289,12 @@ async function visit(data, sceneModule) {
   view.host.append(
     brand,
     links,
-    zoomControls((factor) => world?.zoom(factor), { className: 'tour-zoom' }),
+    Button({
+      label: '전체 보기',
+      icon: 'fit',
+      className: 'tour-overview',
+      onClick: () => select(null),
+    }),
     deck,
     placeCard,
   )
@@ -402,13 +407,14 @@ async function visit(data, sceneModule) {
       {
         onPick: (owner) => !!cast?.pick(owner),
         tour: true,
+        closeUp: true,
         onRoom: update,
         onSpot: open,
       },
     )
-    if (active) world.selectRoom(active, { instant: reader.visible })
+    reframe(true)
+    if (active) world.selectRoom(active, { instant: true })
     if (reader.visible) window.dispatchEvent(new Event('resize'))
-    else reframe(true)
     if (data.characters)
       cast = (await import('./visitor-characters.js')).visitorCharacters(
         world,
