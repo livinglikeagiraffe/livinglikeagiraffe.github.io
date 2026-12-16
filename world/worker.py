@@ -84,6 +84,9 @@ def run(command, source, out, request=None):
 
         if command == "publish-handoff":
             save(out / "world.blend")
+        from reference import capture, exploration_rig
+        exploration_rig(scene)
+        reference = None if command == "studio" else capture(scene, out)
         receivers = prepare_surfaces(scene)
         from lighten import drop_unseen, face_away
 
@@ -91,7 +94,7 @@ def run(command, source, out, request=None):
             from studio_lighting import prepare
             prepare(scene, out, receivers)
         else:
-            bake(scene, out, receivers)
+            bake(scene, out, receivers, reference=reference)
         drop_unseen(scene)
         view = manifest.get("view")
         if command != "studio" and view:

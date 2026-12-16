@@ -122,7 +122,7 @@ def display_texture(scene, linear_image, out):
         return texture
 
 
-def bake(scene, out, receivers, *, fixed_only=False):
+def bake(scene, out, receivers, *, fixed_only=False, reference=None):
     # Objects outside rooms (ground, sky cards, light blockers) are the
     # author's lighting setup. They shade the rooms but are never exported.
     rooms = tagged(scene, "roomId")
@@ -131,8 +131,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
     # Private editing still uses the fast fixed-surface pass. Publication
     # needs extra samples and UV padding at the visitor camera's zoom range.
     scene.cycles.samples = 6 if fixed_only else 18
-    # The orthographic visitor camera shares the authored direction even
-    # during drags and zooms. Include the sheen on otherwise matte receivers.
+    # The original camera anchors the highlight pass for the bounded tour.
     passes = {"DIRECT", "INDIRECT", "DIFFUSE", "EMIT"}
     if not fixed_only and scene.camera and scene.camera.data.type == "ORTHO":
         scene.render.bake.view_from = "ACTIVE_CAMERA"
@@ -238,6 +237,9 @@ def bake(scene, out, receivers, *, fixed_only=False):
             margin_type="ADJACENT_FACES" if fixed_only else "EXTEND",
             uv_layer=uv_name,
         )
+        if reference is not None:
+            from reference import transfer
+            transfer(scene, combined or targets[0][0], uv_name, image, reference)
         if combined is not None:
             bpy.data.objects.remove(combined, do_unlink=True)
             for obj, _ in targets:
@@ -257,6 +259,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
             report()
         outputs.extend((obj, image, albedo, uv_name, finish) for obj, finish in targets)
     # Preserve the original bounce lighting until every target has been baked.
+    continuous = None
     atlases = {}
     for mesh, image, albedo, uv_name, finish in outputs:
         for name in list(mesh.data.uv_layers.keys()):
@@ -295,4 +298,9 @@ def bake(scene, out, receivers, *, fixed_only=False):
             links.new(surface.outputs[0], output.inputs["Surface"])
         mesh.data.materials.clear()
         mesh.data.materials.append(mat)
+        if reference is not None and mesh.parent and "roomId" in mesh.parent:
+            from reference import continuous_atlas, chart_visible_faces
+            if continuous is None:
+                continuous = continuous_atlas(scene, out, reference)
+            chart_visible_faces(mesh, uv_name, reference, continuous)
     return field

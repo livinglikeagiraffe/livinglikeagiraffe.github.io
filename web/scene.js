@@ -21,7 +21,8 @@ import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
-import { IconButton, Pin } from './ds/index.js'
+import { Navigation, explorationPose, bindExploration } from './exploration.js'
+import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
 const v = (arr) => Vector3.FromArray(arr)
 export function openVisitorScene(view, state, actions) {
@@ -52,6 +53,7 @@ async function openScene(
 ) {
   const editing = mode === 'editor'
   const studioCamera = editing
+  const explore = !editing && tour
   const draft = editing || mode === 'layout'
   if (state.render !== (draft ? 'editor' : 'visitor'))
     throw Error('이 화면에 맞는 월드 모델을 다시 불러오세요.')
@@ -85,13 +87,14 @@ async function openScene(
     camera.lowerBetaLimit = null
     camera.upperBetaLimit = null
     camera.allowUpsideDown = true
+  } else if (explore) {
+    camera.lowerAlphaLimit = camera.upperAlphaLimit = null
+    camera.lowerBetaLimit = camera.upperBetaLimit = null
   } else {
-    // Visitors and the layout preview only pan and zoom. Equal limits hold
-    // the direction through every retarget, and no camera input is attached.
     camera.lowerAlphaLimit = camera.upperAlphaLimit = alpha
     camera.lowerBetaLimit = camera.upperBetaLimit = beta
   }
-  camera.lowerRadiusLimit = camera.upperRadiusLimit = 150
+  if (!explore) camera.lowerRadiusLimit = camera.upperRadiusLimit = 150
   // The studio keeps the left button for selecting, moving and panning.
   if (studioCamera) {
     camera.inputs.removeByType('ArcRotateCameraMouseWheelInput')
@@ -418,14 +421,31 @@ async function openScene(
   }
   let framing=0, rightInset=0, bottomInset=0, flight=0, insetFlight=0
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
-  function resize() {
-    engine.resize()
+  const nav = new Navigation()
+  let control
+  const rig = [...rooms.values()].map(n=>extras(n).exploration).find(r=>Array.isArray(r)&&r.length===7&&r.every(Number.isFinite)&&r.slice(3).every(n=>n>0))
+  const origin=rig?v(rig.slice(0,3)):center.clone()
+  const anchor=origin.clone()
+  const panSpan=rig?.[3]??Math.max(worldSize.x,worldSize.z,1)
+  const radius=rig?.[4]??150
+  let framingZoom=1
+  function pose(){
+    const p=explorationPose(alpha,elevation,panSpan,nav)
+    camera.alpha=p.alpha
+    camera.beta=p.beta
+    camera.radius=radius*p.distance
+    camera.target.copyFromFloats(anchor.x+p.dx,anchor.y,anchor.z+p.dz)
+    zoom=framingZoom*p.zoom
+  }
+  function resize(skipEngine=false) {
+    if(skipEngine!==true)engine.resize()
     const aspect =
       view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
     const mix=tour?framing:focus?1:0
-    const baseWidth=tour?overviewWidth*.87:overviewWidth
+    const baseWidth=explore&&rig?rig[5]:tour?overviewWidth*.87:overviewWidth
     const width=baseWidth+((tour?34:45)-baseWidth)*mix
-    const height=overviewHeight+((tour?28:33)-overviewHeight)*mix
+    const baseHeight=explore&&rig?rig[6]:overviewHeight
+    const height=baseHeight+((tour?28:33)-baseHeight)*mix
     const visibleWidth=1-rightInset, visibleHeight=1-bottomInset
     const half=Math.max(width/(aspect*visibleWidth),height/visibleHeight)/(2*zoom)
     camera.orthoTop=half*visibleHeight
@@ -460,14 +480,19 @@ async function openScene(
   function selectRoom(id) {
     cancelFlight()
     focus = id
-    const target=roomCenter(id)||center.clone()
+    const target=roomCenter(id)||(explore?origin:center).clone()
     if(tour){
-      const start=camera.target.clone(),z=zoom,m=framing
+      control?.stop()
+      const start=anchor.clone(), z=framingZoom, m=framing, [x,y]=nav.pan, level=nav.zoom
       const endZoom=state.layout.roomTours?.find(r=>r.room===id)?.zoom??1
       flight=tween(540,t=>{
         framing=m+((id?1:0)-m)*t
-        zoom=z+(endZoom-z)*t
-        camera.target.copyFrom(Vector3.Lerp(start,target,t))
+        framingZoom=z+(endZoom-z)*t
+        Vector3.LerpToRef(start,target,t,anchor)
+        nav.pan=[x*(1-t),y*(1-t)]
+        nav.target=[...nav.pan]
+        nav.zoom=nav.targetZoom=level*(1-t)
+        pose()
       })
     }else{
       zoom=1
@@ -488,6 +513,7 @@ async function openScene(
   }
   function magnify(factor, point) {
     cancelFlight()
+    if(control)return control.zoomBy(factor>1?.1:-.1)
     const next = Math.min(10, Math.max(0.5, zoom * factor))
     if (point && next !== zoom) {
       // Keep the point under the pointer stationary as the orthographic window shrinks.
@@ -521,7 +547,7 @@ async function openScene(
     wake()
   }
   const gestures = new AbortController()
-  view.canvas.addEventListener(
+  if(!explore) view.canvas.addEventListener(
     'wheel',
     (event) => {
       event.preventDefault()
@@ -546,7 +572,7 @@ async function openScene(
       touches[0].clientY - touches[1].clientY,
     )
   }
-  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  if(!explore) for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     view.canvas.addEventListener(
       type,
       (event) => {
@@ -574,7 +600,7 @@ async function openScene(
   const previous = { x: 0, y: 0 }
   // The primary pointer's last place while it may pan; null otherwise.
   let drag = null
-  if (!studioCamera) {
+  if (!studioCamera && !explore) {
     view.canvas.onpointerdown = (e) => {
       // A second finger makes the gesture a pinch until every finger lifts.
       multiTouch = !e.isPrimary
@@ -604,11 +630,7 @@ async function openScene(
       drag = null
     }
   }
-  if (!studioCamera)
-    view.canvas.onpointerup = (e) => {
-      if (e.isPrimary) drag = null
-      if (multiTouch) return
-      if (Math.hypot(e.clientX - previous.x, e.clientY - previous.y) > 6) return
+  function pickAtPointer() {
       const mesh = scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh
       for (let n = mesh; n; n = n.parent)
         if (pickOwners.has(n)) {
@@ -655,6 +677,34 @@ async function openScene(
         if (nearest) onSpot?.(nearest.s)
       }
     }
+  if(explore){
+    pose()
+    navigationCursor(view.canvas,gestures.signal)
+    control=bindExploration(view.canvas,gestures.signal,nav,{
+      pose:()=>{pose();resize(true);wake()},
+      interrupt:cancelFlight,
+      reset:()=>{
+        control.stop()
+        cancelFlight()
+        focus=null
+        framing=0
+        framingZoom=1
+        anchor.copyFrom(origin)
+        nav.reset()
+        pose()
+        resize(true)
+        markers()
+        wake()
+        onRoom?.(null)
+      },
+      tap:pickAtPointer
+    })
+  } else if(!studioCamera){
+    view.canvas.onpointerup=e=>{
+      if(e.isPrimary)drag=null
+      if(!multiTouch&&Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<=6)pickAtPointer()
+    }
+  }
   if (draft) applyItems(layout)
   markers()
   resize()

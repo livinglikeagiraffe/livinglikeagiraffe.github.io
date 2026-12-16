@@ -929,3 +929,24 @@ test('R2가 없으면 16 MiB를 넘는 Blender 파일을 거절한다', async ()
     /저장소가 연결되지 않았습니다/,
   )
 })
+
+test('corrected v25 is only available while its source publication is accessible', async () => {
+  const old = '659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6'
+  const name = 'ce36406e0f5ecd64b3fd3ab65d34c3fd333973b1f6fb6b0ab42819cc9c9b320e'
+  const file = fs.readFileSync(new URL('../web/public/data/' + name + '.glb', import.meta.url))
+  assert.equal(createHash('sha256').update(file).digest('hex'), name)
+  const fetchFile = (asset, previous) => onRequest({
+    env: {
+      STUDIO: store({ draft: {}, published: {asset}, previous: {asset: previous} }),
+      ASSETS: { fetch(request) {
+        assert.equal(new URL(request.url).pathname, '/data/' + name + '.glb')
+        return new Response(file)
+      }},
+    },
+    params: { path: ['world', name] },
+    request: new Request('https://studio.test/api/world/' + name),
+  })
+  assert.equal((await fetchFile(old)).headers.get('content-type'), 'model/gltf-binary')
+  assert.equal((await fetchFile('new',old)).status, 200)
+  assert.equal((await fetchFile('new','other')).status, 404)
+})

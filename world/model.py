@@ -382,7 +382,7 @@ def wrap_mesh_anchors(scene):
         root = empty(scene, obj.name + " anchor")
         root.parent = obj.parent
         root.matrix_basis = obj.matrix_local.copy()
-        for key in ("itemId", "roomId", "label", "kind", "color", "finish"):
+        for key in ("itemId", "roomId", "label", "kind", "color", "finish", "exploration"):
             if key in obj:
                 root[key] = obj[key]
                 del obj[key]

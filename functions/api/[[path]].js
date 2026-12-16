@@ -252,6 +252,12 @@ async function helper(db, req, route, current) {
   reject(404, '작업을 찾을 수 없습니다.')
 }
 
+// Upgrade only the migrated v25 bake. Subsequent publisher output keeps
+// its own content key, including after a layout or lighting change.
+const migratedBake = '659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6'
+const correctedBake = 'ce36406e0f5ecd64b3fd3ab65d34c3fd333973b1f6fb6b0ab42819cc9c9b320e'
+const displayKey = (key) => key === migratedBake ? correctedBake : key
+
 async function handle({ request: req, env, params, waitUntil, next }) {
   useLargeFiles(env.FILES)
   const db = env.STUDIO,
@@ -309,10 +315,22 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     return asset(db, 'character/' + file + '.glb', true)
   }
   if (method === 'GET' && route === 'world')
-    return visitor(published, '/api/world/' + published.asset)
+    return visitor(published, '/api/world/' + displayKey(published.asset))
   if (method === 'GET' && route.startsWith('world/')) {
     const key = route.slice(6)
-    if (![published.asset, state.previous?.asset].includes(key))
+    const allowed = [published.asset, state.previous?.asset]
+    if (key === correctedBake && allowed.includes(migratedBake)) {
+      const file = await env.ASSETS.fetch(new Request(new URL('/data/' + key + '.glb', url)))
+      if (!file.ok || file.headers.get('content-type')?.includes('text/html'))
+        reject(503, '관람용 모델을 불러오지 못했습니다.')
+      return new Response(file.body, {
+        headers: {
+          'Content-Type': 'model/gltf-binary',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      })
+    }
+    if (!allowed.includes(key))
       reject(404, '공개되지 않은 파일입니다.')
     const cache = caches.default
     const cacheKey = new Request(url.origin + '/api/world/' + key)

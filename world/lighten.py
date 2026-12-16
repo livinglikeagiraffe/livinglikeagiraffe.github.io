@@ -113,8 +113,7 @@ def drop_unseen(scene):
 
 
 def face_away(scene, direction):
-    """Visitors look from one fixed direction. On a closed surface every face
-    turned away from it lies behind a front face, so it never shows. Open
+    """Allow 14 degrees around the source view for yaw and elevation. Open
     sheets (leaves, signs, flags) render both sides and are kept."""
     toward = (AXIS.inverted().to_3x3() @ Vector(direction)).normalized()
     for room in tagged(scene, "roomId").values():
@@ -129,7 +128,7 @@ def face_away(scene, direction):
                     f
                     for f in bm.faces
                     if all(e.is_manifold for e in f.edges)
-                    and (normal_matrix @ f.normal).normalized().dot(toward) < -0.02
+                    and (normal_matrix @ f.normal).normalized().dot(toward) < -0.25
                 ]
                 if not away:
                     continue

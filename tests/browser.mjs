@@ -6,7 +6,7 @@ import {
 } from './character-route-browser.mjs'
 import { checkLightHandles, turnLightHandle } from './light-handles.mjs'
 import {
-  checkPanKeepsDirection,
+  checkPanAndYaw,
   checkTouchPan,
   checkVisitorCamera,
 } from './visitor-camera-browser.mjs'
@@ -621,7 +621,7 @@ try {
   await page.getByRole('button', { name: '미리보기', exact: true }).click()
   const preview = page.getByRole('dialog', { name: '배치 미리보기' })
   // The preview shows the layout from the visitor's fixed direction.
-  await checkPanKeepsDirection(preview)
+  await checkPanAndYaw(preview)
   await preview
     .getByRole('button', { name: '멘탈 사우나', exact: true })
     .click()

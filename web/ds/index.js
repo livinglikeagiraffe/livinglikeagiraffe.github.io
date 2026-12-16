@@ -62,3 +62,4 @@ export {
   OrderedList,
 } from './layout.js'
 export { RoomDeck, StoryPanel } from './explorer.js'
+export { navigationCursor } from './exploration-cursor.js'

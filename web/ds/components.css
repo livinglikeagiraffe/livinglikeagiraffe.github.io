@@ -4,6 +4,17 @@
  * components from @layer views but do not change how they look.
  */
 @layer components {
+  .ui-exploration-cursor {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 80px;
+    height: 80px;
+    pointer-events: none;
+    z-index: var(--z-overlay);
+    color: var(--color-text);
+  }
+
   /* ---------- Icon ---------- */
   .ui-icon {
     flex: none;
