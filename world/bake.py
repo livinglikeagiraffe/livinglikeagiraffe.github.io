@@ -131,6 +131,12 @@ def bake(scene, out, receivers, *, fixed_only=False):
     # Private editing still uses the fast fixed-surface pass. Publication
     # needs extra samples and UV padding at the visitor camera's zoom range.
     scene.cycles.samples = 6 if fixed_only else 18
+    # The orthographic visitor camera shares the authored direction even
+    # during drags and zooms. Include the sheen on otherwise matte receivers.
+    passes = {"DIRECT", "INDIRECT", "DIFFUSE", "EMIT"}
+    if not fixed_only and scene.camera and scene.camera.data.type == "ORTHO":
+        scene.render.bake.view_from = "ACTIVE_CAMERA"
+        passes.add("GLOSSY")
     scene.render.threads_mode = "FIXED"
     scene.render.threads = 4
     field = None
@@ -145,7 +151,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
         for obj in lamps:
             obj.hide_render = False
     outputs = []
-    groups = []
+    groups = {}
     for key, room in rooms.items():
         owners = [room, *[child for child in room.children if "itemId" in child]]
         for owner in ([room] if fixed_only else owners):
@@ -157,7 +163,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
                 children = [o for o in children if o not in editable]
             meshes = [o for o in children if o in receivers]
             if meshes:
-                groups.append((key, owner, meshes))
+                groups.setdefault(key, []).append((owner, meshes))
     # The parent creates this file only for jobs with a progress display.
     progress = out / "bake.percent"
     reporting = progress.is_file()
@@ -170,29 +176,37 @@ def bake(scene, out, receivers, *, fixed_only=False):
                 stream.write(f"{100 * completed // total if total else 100:03d}".encode("ascii"))
 
     report()
-    for key, owner, meshes in groups:
-        mesh = render_meshes(meshes, owner if owner not in meshes else owner.parent)
-        if not mesh:
+    # Share an atlas, never a transform. Multi-object edit mode packs the
+    # islands together while each item stays under its own original anchor.
+    for key, members in groups.items():
+        targets = []
+        for owner, meshes in members:
+            mesh = render_meshes(meshes, owner if owner not in meshes else owner.parent)
+            if not mesh:
+                continue
+            mesh.name = key + " display"
+            for slot in mesh.material_slots:
+                if slot.material:
+                    slot.material = slot.material.copy()
+            layers = mesh.data.uv_layers
+            if "BakedLight" in layers:
+                layers["BakedLight"].name = "SourceLight"
+            layers.active = layers.new(name="BakedLight")
+            targets.append((mesh, owner.get("finish", "original")))
+        if not targets:
             continue
-        mesh.name = key + " display"
-        # Work only on derived meshes. Isolate material bake targets per room.
-        for slot in mesh.material_slots:
-            if slot.material:
-                slot.material = slot.material.copy()
-        uv = mesh.data.uv_layers.new(name="BakedLight")
-        uv_name = uv.name
-        mesh.data.uv_layers.active = uv
-        select([mesh])
+        uv_name = "BakedLight"
+        select([obj for obj, _ in targets])
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.mesh.normals_make_consistent(inside=False)
         bpy.ops.uv.smart_project(island_margin=0.003)
         bpy.ops.object.mode_set(mode="OBJECT")
-        resolution = 384 if "itemId" in owner else (1024 if fixed_only else 1536)
+        resolution = 1024 if fixed_only else (2048 if len(targets) > 1 else 1536)
         image = bpy.data.images.new(
             "Light " + key, resolution, resolution, alpha=False, float_buffer=True
         )
-        for slot in mesh.material_slots:
+        for slot in (slot for obj, _ in targets for slot in obj.material_slots):
             if not slot.material:
                 continue
             mat = slot.material
@@ -200,33 +214,58 @@ def bake(scene, out, receivers, *, fixed_only=False):
             tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
             tex.image = image
             mat.node_tree.nodes.active = tex
+        # Cycles visits every selected object separately, even when they
+        # share an image. Bake a disposable joined copy once. The source
+        # meshes retain the same UVs and their individual transform nodes.
+        combined = None
+        if len(targets) > 1:
+            copies = []
+            for obj, _ in targets:
+                copy = obj.copy()
+                copy.data = obj.data.copy()
+                scene.collection.objects.link(copy)
+                copies.append(copy)
+                obj.hide_render = True
+            bpy.context.view_layer.update()
+            select(copies)
+            bpy.ops.object.join()
+            combined = bpy.context.object
+            combined.data.uv_layers.active = combined.data.uv_layers[uv_name]
         bpy.ops.object.bake(
             type="COMBINED",
-            pass_filter={"DIRECT", "INDIRECT", "DIFFUSE", "EMIT"},
-            margin=2 if fixed_only else (4 if resolution < 512 else 12),
+            pass_filter=passes,
+            margin=2 if fixed_only else 12,
             margin_type="ADJACENT_FACES" if fixed_only else "EXTEND",
             uv_layer=uv_name,
         )
+        if combined is not None:
+            bpy.data.objects.remove(combined, do_unlink=True)
+            for obj, _ in targets:
+                obj.hide_render = False
+            bpy.context.view_layer.update()
         completed += 1
         report()
         albedo = None
         if fixed_only:
             albedo = bpy.data.images.new(key + " surface colour", resolution, resolution, alpha=False)
-            for slot in mesh.material_slots:
+            for slot in targets[0][0].material_slots:
                 if slot.material:
                     slot.material.node_tree.nodes.active.image = albedo
             bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=2, uv_layer=uv_name)
             albedo.pack()
             completed += 1
             report()
-        outputs.append((mesh, image, albedo, uv_name, owner.get("finish", "original")))
+        outputs.extend((obj, image, albedo, uv_name, finish) for obj, finish in targets)
     # Preserve the original bounce lighting until every target has been baked.
+    atlases = {}
     for mesh, image, albedo, uv_name, finish in outputs:
         for name in list(mesh.data.uv_layers.keys()):
             if name != uv_name:
                 mesh.data.uv_layers.remove(mesh.data.uv_layers[name])
         mesh.data.uv_layers[uv_name].active_render = True
-        texture = display_texture(scene, image, out)
+        if image not in atlases:
+            atlases[image] = display_texture(scene, image, out)
+        texture = atlases[image]
         mat = bpy.data.materials.new(mesh.name + " baked")
         mat["riragiBaked"] = True
         mat["riragiFinish"] = finish

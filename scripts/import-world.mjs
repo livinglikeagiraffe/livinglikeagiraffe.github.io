@@ -1,5 +1,5 @@
 // Replace the local draft's world with a new artist file. The previous draft
-// stays in version history; characters and placed furniture start empty.
+// stays in version history; characters start empty and furniture follows the artist file.
 //
 //   node scripts/import-world.mjs <artist.blend> [rooms.json] [--publish]
 //   node scripts/import-world.mjs --publish
@@ -14,7 +14,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { blender } from '../server/blender.mjs'
 import { buildStudioAsset } from '../server/studio-asset.mjs'
-import { modelDir } from '../server/world-files.mjs'
+import { modelDir, catalog } from '../server/world-files.mjs'
 import { WorldStore } from '../server/store.mjs'
 import { Jobs } from '../server/jobs.mjs'
 
@@ -68,7 +68,7 @@ async function importWorld() {
     model,
     {
       ...(draft.layout.defaults && { defaults: draft.layout.defaults }),
-      items: [],
+      items: catalog(model).items,
       spots: [],
       pages: draft.layout.pages ?? [],
       characters: [],

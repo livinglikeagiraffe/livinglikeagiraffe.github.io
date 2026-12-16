@@ -63,7 +63,7 @@ const layout = validate(
     ...(remote.draft.layout.defaults && {
       defaults: remote.draft.layout.defaults,
     }),
-    items: [],
+    items: model_catalog.items,
     spots: [],
     pages: remote.draft.layout.pages ?? [],
     characters: [],

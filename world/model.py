@@ -115,7 +115,7 @@ def values(values):
 def transform(matrix):
     p, q, s = (AXIS @ matrix @ AXIS.inverted()).decompose()
     return dict(
-        position=values(p), rotation=values((q.x, q.y, q.z, q.w)), scale=values(s)
+        position=values(p), rotation=[round(v, 8) for v in (q.x, q.y, q.z, q.w)], scale=values(s)
     )
 
 
