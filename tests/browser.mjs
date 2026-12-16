@@ -1,3 +1,4 @@
+import { checkRoomDeck } from './room-deck-browser.mjs'
 import { checkVersionHistory } from './version-history-browser.mjs'
 import {
   checkCharacterRoute,
@@ -793,6 +794,8 @@ try {
     })
     await reader.goto(origin + '/events/sports-day')
     await checkArticleNavigation(reader)
+    await reader.goto(origin)
+    await checkRoomDeck(reader)
     await reader.close()
   }
   await checkVisitorCamera(browser, origin, errors)

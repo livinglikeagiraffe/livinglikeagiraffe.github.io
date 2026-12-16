@@ -196,6 +196,8 @@
     --duration-base: 180ms;
     --duration-slow: 280ms;
     --duration-reader: 240ms;
+    --reader-card-width: 536px;
+    --reader-bottom: clamp(var(--space-4), 4dvh, var(--space-10));
 
     /* ---- Layers ---- */
     --z-raised: 1;

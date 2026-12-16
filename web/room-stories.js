@@ -6,6 +6,7 @@ export const originals = [
     room: 'sauna',
     title: '멘탈 사우나',
     date: '2026.05.11',
+    venue: '연희예술극장',
     summary: '감각을 깨우고, 마음에 쌓인 것을 비우다.',
   },
   {
@@ -13,6 +14,7 @@ export const originals = [
     room: 'sports',
     title: 'ㅊㅊㅊ 운동회',
     date: '2026.08.22',
+    venue: '누부크',
     summary: '함께 움직이며, 새롭게 나를 찾는 시간.',
   },
 ]

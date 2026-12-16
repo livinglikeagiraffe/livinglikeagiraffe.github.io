@@ -59,7 +59,7 @@ export function renderArticle(project) {
     key = sauna ? 'sauna-intro' : 'sports-intro',
     extra = sauna ? 'sauna-bts' : 'sports-photos',
     extraTitle = sauna ? 'BTS' : '현장 사진'
-  return `<figure class="article-hero"><button class="hero-open" aria-label="${project.title} 포스터 크게 보기"><img class="hero-poster" fetchpriority="high" loading="eager" decoding="sync" src="${project.image}" alt="${project.title} 공식 포스터" width="1440" height="1800"></button><figcaption class="poster-caption"><strong>${project.title}</strong><time datetime="${project.date.replaceAll('.', '-')}">${project.date}</time></figcaption></figure><div class="detail-body"><nav class="article-toc" aria-label="글 목차"><a href="#project-intro">프로젝트 소개</a><a href="#project-gallery">${extraTitle}</a><a href="#project-people">만든 사람들</a></nav><section id="project-intro"><h2>프로젝트 소개</h2>${gallery(key, '프로젝트 소개')}${originalCopy(key)}<p class="article-links">${external(posts[key].post, sauna ? '현장 영상과 후기' : '프로젝트 소개')}</p></section><section id="project-gallery"><h2>${extraTitle}</h2>${gallery(extra, extraTitle)}<p class="article-links">${external(posts[extra].post, extraTitle)}</p></section><section id="project-people"><h2>만든 사람들</h2>${credits(key)}</section><footer class="article-author"><a href="https://www.instagram.com/livinglikeagiraffe_/" target="_blank" rel="noopener" aria-label="Living Like a Giraffe Instagram"><img src="/assets/projects/team-profile.jpg" width="32" height="32" alt="Living Like a Giraffe 프로필"><span><span class="author-by">by </span>Living Like a Giraffe</span></a></footer></div>`
+  return `<figure class="article-hero"><button class="hero-open" aria-label="${project.title} 포스터 크게 보기"><img class="hero-poster" fetchpriority="high" loading="eager" decoding="sync" src="${project.image}" alt="${project.title} 공식 포스터" width="1440" height="1800"></button><figcaption class="poster-caption"><strong>${project.title}</strong><time datetime="${project.date.replaceAll('.', '-')}">${project.date}${project.venue ? ' · ' + escape(project.venue) : ''}</time></figcaption></figure><div class="detail-body"><nav class="article-toc" aria-label="글 목차"><a href="#project-intro">프로젝트 소개</a><a href="#project-gallery">${extraTitle}</a><a href="#project-people">만든 사람들</a></nav><section id="project-intro"><h2>프로젝트 소개</h2>${gallery(key, '프로젝트 소개')}${originalCopy(key)}<p class="article-links">${external(posts[key].post, sauna ? '현장 영상과 후기' : '프로젝트 소개')}</p></section><section id="project-gallery"><h2>${extraTitle}</h2>${gallery(extra, extraTitle)}<p class="article-links">${external(posts[extra].post, extraTitle)}</p></section><section id="project-people"><h2>만든 사람들</h2>${credits(key)}</section><footer class="article-author"><a href="https://www.instagram.com/livinglikeagiraffe_/" target="_blank" rel="noopener" aria-label="Living Like a Giraffe Instagram"><img src="/assets/projects/team-profile.jpg" width="32" height="32" alt="Living Like a Giraffe 프로필"><span><span class="author-by">by </span>Living Like a Giraffe</span></a></footer></div>`
 }
 export function mountArticle(root) {
   const disposers = []
@@ -251,7 +251,7 @@ export function mountArticle(root) {
   const measureToc = () => {
     root.style.setProperty(
       '--toc-height',
-      `${toc.getBoundingClientRect().height}px`,
+      `${toc.offsetHeight}px`,
     )
     scheduleToc()
   }
@@ -299,7 +299,7 @@ export function mountArticle(root) {
 
 // The intermediary sheet uses photographs from the same posts as the text.
 // Keep videos and their poster frames in the original article galleries.
-export function mountPhotos(host, page) {
+export function mountPhotos(host, page, nav) {
   const keys =
     (page.sourceRoom || page.room) === 'sauna'
       ? ['sauna-bts', 'sauna-intro']
@@ -313,18 +313,44 @@ export function mountPhotos(host, page) {
   track.setAttribute('aria-label', page.title + ' 사진')
   const count = document.createElement('output')
   const viewer = createMediaViewer({ onOpen() {}, onClose() {} })
-  const update = () => {
-    const x = track.scrollLeft + 1 + (track.firstElementChild?.offsetLeft ?? 0)
-    let i = Array.from(track.children).findIndex(
-      (node) => node.offsetLeft + node.offsetWidth > x,
+  const [prev, next] = nav.querySelectorAll('button')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const positions = () => {
+    const left = track.firstElementChild?.offsetLeft ?? 0
+    const max = track.scrollWidth - track.clientWidth
+    return [...track.children].map((node) =>
+      Math.min(max, node.offsetLeft - left),
     )
-    if (
-      track.scrollWidth > track.clientWidth &&
-      track.scrollLeft + track.clientWidth >= track.scrollWidth - 2
-    )
-      i = photos.length - 1
+  }
+  function select(i) {
+    const left = positions()[i]
+    if (left !== undefined)
+      track.scrollTo({ left, behavior: reduced.matches ? 'instant' : 'smooth' })
+  }
+  function step(direction) {
+    const stops = positions()
+    const i =
+      direction > 0
+        ? stops.findIndex((x) => x > track.scrollLeft + 2)
+        : stops.findLastIndex((x) => x < track.scrollLeft - 2)
+    if (i >= 0) select(i)
+  }
+  function update() {
+    const x = track.scrollLeft
+    if (!track.clientWidth) return
+    const stops = positions()
+    const end = stops.at(-1) ?? 0
+    prev.disabled = x <= 2
+    next.disabled = x >= end - 2
+    const i =
+      end > 0 && next.disabled
+        ? photos.length - 1
+        : Math.max(
+            0,
+            stops.findLastIndex((left) => left <= x + 2),
+          )
     count.textContent =
-      String(Math.max(0, i) + 1).padStart(2, '0') +
+      String(i + 1).padStart(2, '0') +
       ' / ' +
       String(photos.length).padStart(2, '0')
   }
@@ -348,9 +374,16 @@ export function mountPhotos(host, page) {
   })
   track.onscroll = update
   host.replaceChildren(track, count)
+  const unbind = bindGalleryDrag(track, [...track.children], select)
+  const size = new ResizeObserver(update)
+  size.observe(track)
   update()
-  return () => {
+  function dispose() {
+    size.disconnect()
+    unbind()
     viewer.destroy()
     host.replaceChildren()
   }
+  dispose.step = step
+  return dispose
 }

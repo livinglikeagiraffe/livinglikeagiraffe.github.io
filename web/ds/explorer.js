@@ -1,12 +1,26 @@
 import { el } from './dom.js'
 import { Icon } from './icon.js'
-import { IconButton } from './button.js'
+import { Button, IconButton } from './button.js'
 
 const phone = matchMedia('(max-width: 760px)')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const control = (name, icon, click) =>
   IconButton({ label: name, icon, variant: 'ghost', onClick: click })
 const pad = (n) => String(n).padStart(2, '0')
+
+function eventMeta(page) {
+  if (!page?.date) return null
+  return el(
+    'span',
+    { class: 'tour-meta' },
+    el('time', { datetime: page.date.replaceAll('.', '-') }, page.date),
+    page.venue && el('span', {}, page.venue),
+  )
+}
+
+function shortcut() {
+  return el('kbd', { 'aria-hidden': 'true' }, 'E')
+}
 
 // A single selected room drives the pager and the scene. Native scroll
 // snapping handles touch momentum. A camera request happens after settling.
@@ -31,6 +45,12 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   }
   function choose(i) {
     select(rooms[i].id)
+  }
+  function advance(i = index) {
+    const page = rooms[i]?.pages[0]
+    if (!page) return false
+    open(page, reader && page.date ? 1 : 2)
+    return true
   }
   function align(instant) {
     const slide = rail.children[index]
@@ -84,25 +104,55 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   rooms.forEach((room, i) => {
     const page = room.pages[0]
     const title = room.title || page?.title || room.label
-    const card = el('article', { class: 'tour-card' })
+    const preview = Boolean(reader && page?.date)
+    const card = el('article', { class: 'tour-card', 'data-room': room.id })
+    const action = preview ? '사진 보기' : page ? '글 읽기' : '공간 확대'
     const copy = el(
       'button',
       {
         type: 'button',
         class: 'tour-info',
-        'aria-label': page ? '글 읽기 · ' + title : '공간 확대 · ' + title,
-        onclick: () => {
-          if (page) open(page, reader && phone.matches ? 1 : 2)
-          else choose(i)
-        },
+        'aria-label': action + ' · ' + title,
+        onclick: () => (page ? advance(i) : choose(i)),
       },
       el('span', { class: 'tour-handle' }),
       el('strong', {}, title),
-      el('span', {}, room.summary || page?.summary || '공간 둘러보기'),
-      Icon(page ? 'arrow-right' : 'fit', 'sm'),
+      el(
+        'span',
+        { class: 'tour-description' },
+        room.summary || page?.summary || '공간 둘러보기',
+      ),
+      eventMeta(page),
+      !preview && Icon(page ? 'arrow-right' : 'fit', 'sm'),
     )
-    card.dataset.room = room.id
     card.append(copy)
+    if (preview) {
+      card.append(
+        el(
+          'div',
+          { class: 'tour-actions' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'tour-photos',
+              'aria-keyshortcuts': 'E',
+              onclick: () => advance(i),
+            },
+            action,
+            shortcut(),
+          ),
+          Button({
+            label: '글 바로가기',
+            iconEnd: 'external',
+            size: 'sm',
+            variant: 'ghost',
+            className: 'tour-skip',
+            onClick: () => open(page, 2),
+          }),
+        ),
+      )
+    }
     for (const item of room.pages.slice(1))
       card.append(
         el(
@@ -185,6 +235,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     deck,
     sync,
     step,
+    advance,
     destroy() {
       observer.disconnect()
       clearTimeout(timer)
@@ -200,21 +251,42 @@ export function StoryPanel({ dismiss, insets }) {
       class: 'reader-handle',
       type: 'button',
       'aria-label': '패널 높이 변경',
-      onclick: () =>
-        currentPage?.date ? snap(level === 1 ? 2 : 1) : dismiss(),
+      onclick: (e) => {
+        if (e.detail && performance.now() < suppressHandleUntil) return
+        if (currentPage?.date) snap(level === 1 ? 2 : 1)
+        else dismiss()
+      },
     },
     el('span'),
   )
   const close = control('글 닫기', 'close', dismiss)
   const summary = el('div', { class: 'reader-summary' })
   const photos = el('div', { class: 'reader-photos' })
+  const photoNav = el(
+    'div',
+    { class: 'reader-photo-nav' },
+    control('이전 사진', 'arrow-left', () => gallery?.step(-1)),
+    control('다음 사진', 'arrow-right', () => gallery?.step(1)),
+  )
   const more = el(
     'button',
-    { type: 'button', class: 'reader-more', onclick: () => snap(2) },
+    {
+      type: 'button',
+      class: 'reader-more',
+      'aria-keyshortcuts': 'E',
+      onclick: () => snap(2),
+    },
     '글 읽기',
+    shortcut(),
     Icon('arrow-right', 'sm'),
   )
-  const intro = el('div', { class: 'reader-intro' }, summary, photos, more)
+  const intro = el(
+    'div',
+    { class: 'reader-intro' },
+    summary,
+    photos,
+    el('div', { class: 'reader-footer' }, photoNav, more),
+  )
   const panel = el(
     'dialog',
     { id: 'detail' },
@@ -222,7 +294,10 @@ export function StoryPanel({ dismiss, insets }) {
     content,
   )
   document.body.append(panel)
-  let level = 0,
+  let suppressHandleUntil = 0,
+    visitedPhotos = false,
+    animation,
+    level = 0,
     dispose,
     gesture,
     revision = 0
@@ -231,6 +306,9 @@ export function StoryPanel({ dismiss, insets }) {
   let card, slot, opening, closing, gallery, restoreFocus, currentPage
   function dock() {
     if (!slot) return
+    const button = card.querySelector('.tour-info')
+    button.setAttribute('aria-label', button.dataset.action)
+    delete button.dataset.action
     slot.replaceWith(card)
     card = slot = null
   }
@@ -246,13 +324,18 @@ export function StoryPanel({ dismiss, insets }) {
           'div',
           { class: 'tour-info' },
           el('strong', {}, page.title),
-          el('span', {}, page.summary),
+          el('span', { class: 'tour-description' }, page.summary),
+          eventMeta(page),
         ),
       )
       return
     }
+    const button = card.querySelector('.tour-info')
+    button.dataset.action = button.getAttribute('aria-label')
+    button.setAttribute('aria-label', '글 읽기 · ' + page.title)
     const rect = card.getBoundingClientRect()
     slot = el('div', { class: 'tour-card', 'aria-hidden': 'true' })
+    slot.dataset.room = page.room
     slot.style.height = rect.height + 'px'
     card.replaceWith(slot)
     summary.append(card)
@@ -302,19 +385,67 @@ export function StoryPanel({ dismiss, insets }) {
   }
   function syncBody() {
     for (const node of content.children)
-      if (node !== intro) node.inert = phone.matches && level === 1
+      if (node !== intro) node.inert = level === 1
+  }
+  // Animate the dialog's visual bounds without reflowing the 3D scene.
+  function morph(from, to, reverse = false) {
+    animation?.cancel()
+    if (reduced.matches || !from?.width || !to.width) return
+    const style = getComputedStyle(panel)
+    animation = panel.animate(
+      [
+        {
+          transform: `translate(${from.left - to.left}px,${from.top - to.top}px)`,
+          clipPath: `inset(0 ${Math.max(0, to.width - from.width)}px ${Math.max(0, to.height - from.height)}px 0 round var(--radius-2xl))`,
+          opacity: from.height > to.height ? 0.3 : 1,
+        },
+        {
+          transform: 'translate(0,0)',
+          clipPath: 'inset(0 round 0px)',
+          opacity: 1,
+        },
+      ],
+      {
+        duration: parseFloat(style.getPropertyValue('--duration-reader')),
+        easing: style.getPropertyValue('--ease-out').trim(),
+        direction: reverse ? 'reverse' : 'normal',
+        fill: reverse ? 'forwards' : 'none',
+      },
+    )
+    return animation
   }
   function snap(n, instant = false) {
+    const desktop = !phone.matches
+    const previous = level
+    const source = previous ? panel : n === 1 && slot?.closest('.tour-deck')
+    const from =
+      desktop && !instant && previous !== n && source
+        ? source.getBoundingClientRect()
+        : null
+    animation?.cancel()
+    if (n === 1) visitedPhotos = true
     level = n
-    if (n === 1) content.scrollTop = 0
+    if (previous !== n || n === 1) content.scrollTop = 0
     const ratio = position(n)
     place(ratio)
     more.hidden = n === 2
     syncBody()
     panel.dataset.level = n
-    if (!phone.matches || !n)
-      insets(n ? panel.offsetWidth / innerWidth : 0, 0, instant)
+    close.setAttribute('aria-label', n === 1 ? '사진 닫기' : '글 닫기')
+    panel.classList.toggle('direct', desktop && !visitedPhotos && n === 2)
+    if (desktop && n === 1) {
+      const box = panel.getBoundingClientRect()
+      insets(
+        0,
+        Math.min(0.72, (innerHeight - box.top) / innerHeight),
+        instant,
+        true,
+      )
+    } else if (desktop) insets(panel.offsetWidth / innerWidth, 0, instant)
     else insets(0, n === 1 ? ratio : 0.16, instant)
+    if (from) morph(from, panel.getBoundingClientRect())
+    if (desktop && !instant) close.focus({ preventScroll: true })
+    if (n === 2) dispose?.startMedia()
   }
   function begin(y, x, top = content.scrollTop) {
     gesture = { x, y, time: performance.now(), top }
@@ -368,8 +499,8 @@ export function StoryPanel({ dismiss, insets }) {
   handle.onpointermove = (e) => move(e.clientY, e.clientX)
   handle.onpointerup = (e) => {
     if (gesture?.moving) {
-      handle.onclick = null
-      setTimeout(() => (handle.onclick = () => snap(level === 1 ? 2 : 1)), 350)
+      // Suppress only the synthesized tap following a drag.
+      suppressHandleUntil = performance.now() + 350
     }
     end(e.clientY)
   }
@@ -396,36 +527,69 @@ export function StoryPanel({ dismiss, insets }) {
   )
   content.addEventListener('touchend', (e) => end(e.changedTouches[0].clientY))
   content.addEventListener('touchcancel', () => end(0, true))
+  panel.onkeydown = (e) => {
+    if (
+      closing ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      level !== 1 ||
+      e.target.isContentEditable ||
+      e.target.closest('input, textarea, select')
+    )
+      return
+    if (e.code === 'KeyE' && !e.repeat) snap(2)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      gallery?.step(e.key === 'ArrowLeft' ? -1 : 1)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   panel.oncancel = (e) => {
     e.preventDefault()
-    dismiss()
+    if (level === 2 && visitedPhotos) snap(1)
+    else dismiss()
   }
   panel.onclick = (e) => {
     const box = panel.getBoundingClientRect()
-    if (e.target === panel && (e.clientX < box.left || e.clientY < box.top))
+    if (
+      e.target === panel &&
+      (e.clientX < box.left ||
+        e.clientY < box.top ||
+        e.clientX > box.right ||
+        e.clientY > box.bottom)
+    )
       dismiss()
   }
   window.addEventListener('resize', () => {
     if (panel.open && !closing) {
-      if (!phone.matches) dock()
-      else if (!slot && currentPage) lift(currentPage)
-      snap(phone.matches ? level : 2, true)
+      snap(level, true)
     }
   })
   async function show(page, n, dragging = false) {
     if (closing) finishClose()
     cancelAnimationFrame(opening)
+    level = 0
+    visitedPhotos = false
     restoreFocus = document.activeElement
     gallery?.()
+    gallery = null
     photos.replaceChildren()
     const ticket = ++revision
     dispose?.()
+    dispose = null
     content.replaceChildren(el('h1', { class: 'sr-only' }, page.title))
     panel.setAttribute('aria-label', page.title)
     const first = !panel.open
+    panel.classList.remove('direct')
+    panel.dataset.level = n
     panel.classList.toggle('has-photos', Boolean(page.date))
     currentPage = page
-    if (phone.matches) lift(page)
+    if (page.date) lift(page)
+    else dock()
     if (!page.date) n = 2
     content.prepend(intro)
     panel.classList.toggle('dragging', dragging)
@@ -436,6 +600,8 @@ export function StoryPanel({ dismiss, insets }) {
     if (phone.matches) content.focus({ preventScroll: true })
     else close.focus({ preventScroll: true })
     if (dragging) {
+      visitedPhotos = true
+      close.setAttribute('aria-label', '사진 닫기')
       level = 1
       panel.dataset.level = '1'
       more.hidden = false
@@ -455,10 +621,10 @@ export function StoryPanel({ dismiss, insets }) {
           image: '/assets/projects/' + (page.sourceRoom || page.room) + '.jpg',
         }),
       )
-      gallery = mountPhotos(photos, page)
+      gallery = mountPhotos(photos, page, photoNav)
       dispose = mountArticle(content)
       syncBody()
-      dispose.startMedia()
+      if (level === 2) dispose.startMedia()
     } else {
       content.append(
         el('h2', {}, page.title),
@@ -477,6 +643,8 @@ export function StoryPanel({ dismiss, insets }) {
   }
   function finishClose() {
     clearTimeout(closing)
+    animation?.cancel()
+    animation = null
     closing = null
     gallery?.()
     gallery = null
@@ -495,12 +663,24 @@ export function StoryPanel({ dismiss, insets }) {
     gesture = null
     panel.classList.remove('dragging')
     insets(0, 0, false)
+    const collapse = !phone.matches && level === 1 && slot && !reduced.matches
     level = 0
+    if (collapse) {
+      const end = slot.closest('.tour-deck').getBoundingClientRect()
+      const anim = morph(end, panel.getBoundingClientRect(), true)
+      if (anim) {
+        closing = setTimeout(finishClose, anim.effect.getTiming().duration + 20)
+        return
+      }
+    }
     if (!phone.matches || reduced.matches || !slot) return finishClose()
     panel.dataset.level = '0'
     content.scrollTop = 0
     pull(0)
-    closing = setTimeout(finishClose, 260)
+    const duration = parseFloat(
+      getComputedStyle(panel).getPropertyValue('--duration-reader'),
+    )
+    closing = setTimeout(finishClose, duration + 20)
   }
   return {
     show,

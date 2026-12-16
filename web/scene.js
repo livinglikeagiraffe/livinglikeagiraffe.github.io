@@ -429,6 +429,8 @@ async function openScene(
       }
   }
   let readerInset = 0,
+    photoInset = 0,
+    photoWeight = 0,
     rightInset = 0,
     bottomInset = 0,
     flight = 0,
@@ -493,28 +495,37 @@ async function openScene(
     const height = !tour && focus ? 33 : baseHeight
     const visibleWidth = 1 - rightInset,
       visibleHeight = 1 - bottomInset
-    const room = rightInset > 0 && destinations.get(focus)
+    const room = (rightInset > 0 || photoWeight > 0) && destinations.get(focus)
     const normalHeight =
       Math.max(
         width / (aspect * (room ? 1 : visibleWidth)),
-        height / visibleHeight,
+        height / (room ? 1 : visibleHeight),
       ) / zoom
-    let half = normalHeight / 2
+    let scale = 1 / normalHeight
     if (room) {
-      // Interpolate screen scale, not the world bounds. Opening the article
-      // must never first shrink the entire world to fit the remaining strip.
-      const framed = readerHeight(
-        room.size,
-        camera.alpha,
-        camera.beta,
-        aspect * (1 - readerInset),
-        room.factor,
-      )
-      if (Number.isFinite(framed) && framed > 0) {
-        const mix = Math.min(1, rightInset / readerInset)
-        half = 0.5 / ((1 - mix) / normalHeight + mix / framed)
+      // Blend projected scales so that a change of panel position never
+      // zooms out to the whole world in the middle of the transition.
+      function fit(w, h) {
+        const framed = readerHeight(
+          room.size,
+          camera.alpha,
+          camera.beta,
+          (aspect * w) / h,
+          room.factor,
+        )
+        return Number.isFinite(framed) && framed > 0
+          ? h / framed
+          : 1 / normalHeight
       }
+      const articleWeight = readerInset
+        ? Math.min(1, rightInset / readerInset)
+        : 0
+      scale =
+        (1 - photoWeight - articleWeight) / normalHeight +
+        photoWeight * fit(1, 1 - photoInset) +
+        articleWeight * fit(1 - readerInset, 1)
     }
+    const half = 0.5 / scale
     camera.orthoTop = half * visibleHeight
     camera.orthoBottom = camera.orthoTop - 2 * half
     camera.orthoLeft = -half * aspect * visibleWidth
@@ -538,16 +549,19 @@ async function openScene(
     step(start)
     return () => cancelAnimationFrame(frame)
   }
-  function setViewportInsets(right, bottom, instant = false) {
+  function setViewportInsets(right, bottom, instant = false, preview = false) {
     if (!tour) return
     if (insetFlight) insetFlight()
     // Retain the full panel width throughout the closing animation.
     if (right) readerInset = right
+    if (preview) photoInset = bottom
+    const weight = photoWeight
     const x = rightInset,
       y = bottomInset
     if (instant) {
       rightInset = right
       bottomInset = bottom
+      photoWeight = Number(preview)
       resize()
       wake()
       return
@@ -555,6 +569,7 @@ async function openScene(
     insetFlight = tween((t) => {
       rightInset = x + (right - x) * t
       bottomInset = y + (bottom - y) * t
+      photoWeight = weight + (Number(preview) - weight) * t
     }, readerMs)
   }
   function cancelFlight() {
@@ -692,19 +707,29 @@ async function openScene(
       { passive: false, signal: gestures.signal },
     )
   }
+  const deck = explore && view.host.querySelector('.tour-deck')
+  let cardBounds
   // Pin metrics change when crossing the desktop breakpoint.
   const obs = new ResizeObserver(() => {
-    if (tour) for (const m of marks) {
-      const hidden = m.node.hidden
-      m.node.hidden = false
-      m.width = m.node.offsetWidth
-      m.height = m.node.offsetHeight
-      m.node.hidden = hidden
-    }
+    if (deck)
+      cardBounds = {
+        left: deck.offsetLeft,
+        top: deck.offsetTop,
+        right: deck.offsetLeft + deck.offsetWidth,
+      }
+    if (tour)
+      for (const m of marks) {
+        const hidden = m.node.hidden
+        m.node.hidden = false
+        m.width = m.node.offsetWidth
+        m.height = m.node.offsetHeight
+        m.node.hidden = hidden
+      }
     resize()
     wake()
   })
   obs.observe(view.host)
+  if (deck) obs.observe(deck)
   const previous = { x: 0, y: 0 }
   // The primary pointer's last place while it may pan; null otherwise.
   let drag = null
@@ -986,12 +1011,16 @@ async function openScene(
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
         if (focus && width<=760 && y<70 && (x<128 || x>width-110))y=74
+        const overCard = cardBounds && x + m.width / 2 > cardBounds.left &&
+          x - m.width / 2 < cardBounds.right
+        const ceiling = overCard ? cardBounds.top - m.height / 2 - 10 : height - m.height/2
+        y = Math.min(y, ceiling)
         const spacing=m.height+5
         const overlap=cy=>placed.some(b=>Math.abs(x-b.x)<(m.width+b.width)/2+2&&Math.abs(cy-b.y)<spacing)
         if(overlap(y)){
           for(let d=1;d<=spacing*3;d++){
             if(!overlap(y-d)&&y-d>m.height/2){y-=d;break}
-            if(!overlap(y+d)&&y+d<height-m.height/2){y+=d;break}
+            if(!overlap(y+d)&&y+d<ceiling){y+=d;break}
           }
         }
         placed.push({x,y,width:m.width})

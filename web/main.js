@@ -235,7 +235,7 @@ async function visit(data, sceneModule) {
         reframe()
       }
     },
-    insets: (right, bottom, instant) =>
+    insets: (right, bottom, instant, preview) =>
       world?.setViewportInsets(
         right,
         bottom ||
@@ -243,6 +243,7 @@ async function visit(data, sceneModule) {
             ? Math.min(0.35, deck.offsetHeight / innerHeight)
             : 0),
         instant,
+        preview,
       ),
   })
   const select = (id, options) => {
@@ -265,7 +266,7 @@ async function visit(data, sceneModule) {
       )
     })
   }
-  const { deck, sync, step } = RoomDeck({
+  const { deck, sync, step, advance } = RoomDeck({
     rooms,
     select,
     open: read,
@@ -298,14 +299,31 @@ async function visit(data, sceneModule) {
     placeCard.hidden = true
     if (!keepCard) sync(id)
   }
-  window.addEventListener('keydown', (e) => {
-    if (reader.visible || e.metaKey || e.ctrlKey || e.altKey) return
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault()
-      step(e.key === 'ArrowRight' ? 1 : -1)
-    }
-    if (e.key === 'Escape') select(null)
-  })
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        reader.visible ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.target.isContentEditable ||
+        e.target.closest?.('input, textarea, select, dialog')
+      )
+        return
+      if (e.code === 'KeyE' && !e.repeat && advance()) e.preventDefault()
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        e.stopPropagation()
+        step(e.key === 'ArrowRight' ? 1 : -1)
+      }
+      if (e.key === 'Escape') select(null)
+    },
+    { capture: true },
+  )
   window.addEventListener('resize', () => reframe(true))
   function navigate() {
     const page = pages.find((p) => location.pathname === '/events/' + p.id)

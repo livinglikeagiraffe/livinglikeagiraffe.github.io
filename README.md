@@ -32,7 +32,9 @@
 
 ![전체 공간, 멘탈 사우나 방, 행사 표식, 행사 본문 순서로 이동하는 실제 관람 시연](docs/portfolio-readme/assets/visitor-event-journey.gif)
 
-전체 공간에서 ‘멘탈 사우나’를 선택한 뒤 방 안의 표식을 누르면 행사 카드가 열린다. ‘행사 자세히 보기’에서 사진과 본문까지 읽을 수 있다.
+방을 선택하면 하단 카드에 행사 소개와 날짜, 장소가 표시된다. 데스크톱에서는 `←`·`→`로 방을 바꾸고 `E`로 사진을 연다. 사진을 보는 중에는 같은 방향키로 사진을 넘기고 `E`를 한 번 더 눌러 글을 읽는다. `Esc`는 이전 단계로 돌아간다.
+
+모바일에서는 카드를 좌우로 넘겨 방을 고르고 위로 당겨 사진과 글을 차례로 연다. 두 화면 모두 ‘글 바로가기’로 본문을 바로 열 수 있다.
 
 [전체 공간](docs/portfolio-readme/assets/visitor-world.png) · [멘탈 사우나 방](docs/portfolio-readme/assets/visitor-sauna.png) · [행사 본문](docs/portfolio-readme/assets/visitor-event-detail.png)
 

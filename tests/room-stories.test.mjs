@@ -18,6 +18,10 @@ test('두 기록과 글 없는 방, 배율과 순서는 조명과 독립적이�
     ['sauna', 'sports', 'other'],
   )
   assert.equal(rooms(base)[2].pages.length, 0)
+  assert.deepEqual(
+    rooms(base).slice(0, 2).map(({ pages: [page] }) => [page.date, page.venue]),
+    [['2026.05.11', '연희예술극장'], ['2026.08.22', '누부크']],
+  )
   const draft = validate(
     {
       ...base,
