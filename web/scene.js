@@ -181,7 +181,7 @@ async function openScene(
   const overviewHeight =
     overviewWidth * Math.sin(elevation) + worldSize.y * Math.cos(elevation)
   try {
-    const floor = await addStudioFloor(scene, rooms)
+    const floor = await addStudioFloor(scene, rooms, state)
     if (studioCamera && floor)
       scene.onBeforeRenderObservable.add(() => {
         floor.isVisible = camera.position.y >= floor.position.y
