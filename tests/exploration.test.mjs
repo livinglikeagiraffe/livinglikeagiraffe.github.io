@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Navigation, explorationPose } from '../web/exploration.js'
+import {
+  Navigation,
+  explorationPose,
+  roomPan,
+  easeCamera,
+} from '../web/exploration.js'
 
 test('a release coasts at the same rate at 60 and 120 Hz', () => {
   function coast(hz) {
@@ -40,4 +45,39 @@ test('the legacy bounds and projection hold at both pan limits', () => {
     nav.reset()
     assert.deepEqual(pose(), start)
   }
+})
+
+test('room framing uses the world pan axes and zooming out restores the overview', () => {
+  for (const alpha of [0, Math.PI / 3, -1.2]) {
+    const nav = new Navigation(0.5)
+    const shot = () => explorationPose(alpha, 0.5, 80, nav)
+    const overview = shot()
+    nav.pan = roomPan(alpha, 80, 19, -12)
+    nav.target = [...nav.pan]
+    nav.zoom = nav.targetZoom = nav.roomZoom = 0.7
+    nav.lift = nav.targetLift = 3
+    assert.ok(Math.abs(shot().dx - 19) < 1e-8)
+    assert.ok(Math.abs(shot().dz + 12) < 1e-8)
+    nav.zoomBy(0.3)
+    nav.zoomBy(-0.3)
+    assert.deepEqual(nav.target, nav.pan)
+    nav.drag(0.04, 0.1, 0.02)
+    nav.zoomBy(-2)
+    nav.step(0.016, true)
+    assert.equal(nav.lift, 0)
+    assert.deepEqual(shot(), overview)
+    nav.move(-1, 1)
+    nav.step(0.016, true)
+    assert.deepEqual(nav.pan, [-0.5, 0.5])
+  }
+})
+
+test('the reader camera eases at both ends without overshooting', () => {
+  assert.equal(easeCamera(0), 0)
+  assert.equal(easeCamera(0.5), 0.5)
+  assert.equal(easeCamera(1), 1)
+  assert.ok(easeCamera(0.01) < 0.001)
+  assert.ok(easeCamera(0.99) > 0.999)
+  for (let i = 1; i <= 100; i++)
+    assert.ok(easeCamera(i / 100) > easeCamera((i - 1) / 100))
 })

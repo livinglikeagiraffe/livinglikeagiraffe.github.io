@@ -6,6 +6,7 @@ import {
 } from './character-route-browser.mjs'
 import { checkLightHandles, turnLightHandle } from './light-handles.mjs'
 import {
+  checkArticleNavigation,
   checkPanAndYaw,
   checkTouchPan,
   checkVisitorCamera,
@@ -771,11 +772,28 @@ try {
     await mobile.setViewportSize({ width: height, height: width })
     await mobile.getByRole('button', { name: '닫기', exact: true }).tap()
     await mobile.getByRole('button', { name: '확대', exact: true }).tap()
-    await mobile.getByRole('button', { name: '전체 공간', exact: false }).tap()
+    assert.equal(await mobile.getByRole('button', { name: '전체 공간' }).count(), 0)
+    await mobile.getByRole('button', { name: '축소', exact: true }).tap()
     await mobile.route('**/api/world/*', (r) => r.abort())
     await mobile.goto(origin + '/events')
     assert.equal(await mobile.locator('.event-card').count(), 2)
     await mobile.close()
+  }
+  // The Studio seed overrides the two rich articles with editable text.
+  // Exercise the public reader with the originals, leaving Studio untouched.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 820 }]) {
+    const reader = await browser.newPage({ viewport, hasTouch: viewport.width < 760 })
+    reader.on('pageerror', (e) => errors.push(e.message))
+    await reader.route('**/api/world', async (route) => {
+      const response = await route.fetch()
+      const json = await response.json()
+      json.layout.pages = []
+      json.layout.spots = []
+      await route.fulfill({ response, json })
+    })
+    await reader.goto(origin + '/events/sports-day')
+    await checkArticleNavigation(reader)
+    await reader.close()
   }
   await checkVisitorCamera(browser, origin, errors)
   await checkPublishedRoute(browser, origin, errors)

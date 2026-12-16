@@ -215,27 +215,29 @@ export function mountArticle(root) {
       '프로젝트 포스터',
       hero,
     )
-  // One set of section destinations, presented beside the article or as a sticky mobile bar.
-  const dialog = root,
-    toc = root.querySelector('.article-toc')
+  // The reader scrolls independently of the page and the photo strips.
+  const toc = root.querySelector('.article-toc')
   const links = [...toc.querySelectorAll('a')]
-  const sections = [...root.querySelectorAll('.detail-body section[id]')]
+  const sections = links.map((a) => root.querySelector(a.hash))
   let tocFrame = 0
-  function updateToc() {
-    const tocRect = toc.getBoundingClientRect()
-    toc.classList.toggle(
-      'is-stuck',
-      tocRect.top <= root.getBoundingClientRect().top + 1,
+  function destination(section) {
+    const margin = parseFloat(getComputedStyle(section).scrollMarginTop)
+    return (
+      root.scrollTop +
+      section.getBoundingClientRect().top -
+      root.getBoundingClientRect().top -
+      margin
     )
-    const inset = root.getBoundingClientRect().top + tocRect.height + 16
-    let current = null
+  }
+  function updateToc() {
+    tocFrame = 0
+    let current = sections[0].id
     for (const section of sections) {
-      if (section.getBoundingClientRect().top <= inset + 2) current = section.id
+      if (destination(section) <= root.scrollTop + 2) current = section.id
     }
-    const scroller = root
     if (
-      scroller.scrollTop > 0 &&
-      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+      root.scrollTop > 0 &&
+      root.scrollTop + root.clientHeight >= root.scrollHeight - 2
     )
       current = sections.at(-1).id
     links.forEach((a) => {
@@ -244,8 +246,7 @@ export function mountArticle(root) {
     })
   }
   const scheduleToc = () => {
-    cancelAnimationFrame(tocFrame)
-    tocFrame = requestAnimationFrame(updateToc)
+    if (!tocFrame) tocFrame = requestAnimationFrame(updateToc)
   }
   const measureToc = () => {
     root.style.setProperty(
@@ -256,23 +257,24 @@ export function mountArticle(root) {
   }
   const tocSize = new ResizeObserver(measureToc)
   tocSize.observe(toc)
+  tocSize.observe(root)
   links.forEach(
     (a) =>
       (a.onclick = (e) => {
         e.preventDefault()
-        root.querySelector(a.hash)?.scrollIntoView({
+        root.scrollTo({
+          top: destination(root.querySelector(a.hash)),
           behavior: reduced ? 'instant' : 'smooth',
-          block: 'start',
         })
       }),
   )
-  dialog.addEventListener('scroll', scheduleToc, true)
+  root.addEventListener('scroll', scheduleToc, { passive: true })
   window.addEventListener('resize', measureToc)
   measureToc()
   disposers.push(() => {
     cancelAnimationFrame(tocFrame)
     tocSize.disconnect()
-    dialog.removeEventListener('scroll', scheduleToc, true)
+    root.removeEventListener('scroll', scheduleToc)
     window.removeEventListener('resize', measureToc)
   })
   const dispose = () => {

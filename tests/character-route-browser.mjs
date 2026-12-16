@@ -203,10 +203,10 @@ export async function checkPublishedRoute(browser, origin, errors) {
   }
   await room('운동회')
   await until(true, '공개한 캐릭터가 자기 방에서 경로를 걷지 않습니다')
-  await page.getByRole('button', { name: '전체 공간' }).click()
+  await canvas.press('Home')
   await room('멘탈 사우나')
   await until(false, '캐릭터가 화면 밖인데도 장면을 계속 그립니다')
-  await page.getByRole('button', { name: '전체 공간' }).click()
+  await canvas.press('Home')
   await room('운동회')
   await until(true, '방으로 돌아와도 캐릭터가 다시 걷지 않습니다')
   assert.equal(requests.length, files.size, '방 전환이 모델·동작 파일을 다시 요청했습니다')

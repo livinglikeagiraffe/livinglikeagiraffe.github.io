@@ -22,7 +22,7 @@ import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
 import { installSurfaceLight } from './surface-light.js'
-import { Navigation, explorationPose, bindExploration } from './exploration.js'
+import { Navigation, explorationPose, bindExploration, roomPan, easeCamera } from './exploration.js'
 import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
 const v = (arr) => Vector3.FromArray(arr)
@@ -421,83 +421,138 @@ async function openScene(
         )
       }
   }
-  let framing=0, rightInset=0, bottomInset=0, flight=0, insetFlight=0
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
-  const nav = new Navigation()
+  let rightInset = 0,
+    bottomInset = 0,
+    flight = 0,
+    insetFlight = 0
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   let control
-  const rig = [...rooms.values()].map(n=>extras(n).exploration).find(r=>Array.isArray(r)&&r.length===7&&r.every(Number.isFinite)&&r.slice(3).every(n=>n>0))
-  const origin=rig?v(rig.slice(0,3)):center.clone()
-  const anchor=origin.clone()
-  const panSpan=rig?.[3]??Math.max(worldSize.x,worldSize.z,1)
-  const radius=rig?.[4]??150
-  let framingZoom=1
-  function pose(){
-    const p=explorationPose(alpha,elevation,panSpan,nav)
-    camera.alpha=p.alpha
-    camera.beta=p.beta
-    camera.radius=radius*p.distance
-    camera.target.copyFromFloats(anchor.x+p.dx,anchor.y,anchor.z+p.dz)
-    zoom=framingZoom*p.zoom
+  const rig = [...rooms.values()]
+    .map((n) => extras(n).exploration)
+    .find(
+      (r) =>
+        Array.isArray(r) &&
+        r.length === 7 &&
+        r.every(Number.isFinite) &&
+        r.slice(3).every((n) => n > 0),
+    )
+  const origin = rig ? v(rig.slice(0, 3)) : center.clone()
+  const panSpan = rig?.[3] ?? Math.max(worldSize.x, worldSize.z, 1)
+  const radius = rig?.[4] ?? 150
+  const baseWidth =
+    explore && rig ? rig[5] : tour ? overviewWidth * 0.87 : overviewWidth
+  const baseHeight = explore && rig ? rig[6] : overviewHeight
+  const destinations = new Map()
+  let panLimit = 0.22,
+    zoomLimit = 1
+  if (tour)
+    for (const id of rooms.keys()) {
+      const delta = roomCenter(id).subtract(origin)
+      const pan = roomPan(alpha, panSpan, delta.x, delta.z)
+      panLimit = Math.max(panLimit, ...pan.map((v) => Math.abs(v) + 0.06))
+      const factor =
+        state.layout.roomTours?.find((r) => r.room === id)?.zoom ?? 1
+      zoomLimit = Math.max(
+        zoomLimit,
+        (Math.max(baseWidth / 34, baseHeight / 28) * factor - 1) / 1.2,
+      )
+      destinations.set(id, { pan, lift: delta.y, factor })
+    }
+  const nav = new Navigation(panLimit, zoomLimit)
+  function pose() {
+    const p = explorationPose(alpha, elevation, panSpan, nav)
+    camera.alpha = p.alpha
+    camera.beta = p.beta
+    camera.radius = radius * p.distance
+    camera.target.copyFromFloats(
+      origin.x + p.dx,
+      origin.y + nav.lift,
+      origin.z + p.dz,
+    )
+    zoom = p.zoom
   }
-  function resize(skipEngine=false) {
-    if(skipEngine!==true)engine.resize()
+  function resize(skipEngine = false) {
+    if (skipEngine !== true) engine.resize()
     const aspect =
       view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
-    const mix=tour?framing:focus?1:0
-    const baseWidth=explore&&rig?rig[5]:tour?overviewWidth*.87:overviewWidth
-    const width=baseWidth+((tour?34:45)-baseWidth)*mix
-    const baseHeight=explore&&rig?rig[6]:overviewHeight
-    const height=baseHeight+((tour?28:33)-baseHeight)*mix
-    const visibleWidth=1-rightInset, visibleHeight=1-bottomInset
-    const half=Math.max(width/(aspect*visibleWidth),height/visibleHeight)/(2*zoom)
-    camera.orthoTop=half*visibleHeight
-    camera.orthoBottom=camera.orthoTop-2*half
-    camera.orthoLeft=-half*aspect*visibleWidth
-    camera.orthoRight=camera.orthoLeft+2*half*aspect
+    const width = !tour && focus ? 45 : baseWidth
+    const height = !tour && focus ? 33 : baseHeight
+    const visibleWidth = 1 - rightInset,
+      visibleHeight = 1 - bottomInset
+    const half =
+      Math.max(width / (aspect * visibleWidth), height / visibleHeight) /
+      (2 * zoom)
+    camera.orthoTop = half * visibleHeight
+    camera.orthoBottom = camera.orthoTop - 2 * half
+    camera.orthoLeft = -half * aspect * visibleWidth
+    camera.orthoRight = camera.orthoLeft + 2 * half * aspect
   }
-  function tween(ms,update){
-    const start=performance.now()
-    let frame=0
-    function step(time){
-      const t=reduce.matches?1:Math.min(1,Math.max(0,(time-start)/ms))
-      update(1-(1-t)**3)
-      resize()
+  // Keep room framing and the reader inset on the same clock as --duration-reader.
+  function tween(update) {
+    const ms = 540
+    const start = performance.now()
+    let frame = 0
+    function step(time) {
+      const t = reduce.matches
+        ? 1
+        : Math.min(1, Math.max(0, (time - start) / ms))
+      update(easeCamera(t))
+      resize(true)
       wake()
-      if(t<1)frame=requestAnimationFrame(step)
+      if (t < 1) frame = requestAnimationFrame(step)
     }
     step(start)
-    return ()=>cancelAnimationFrame(frame)
+    return () => cancelAnimationFrame(frame)
   }
-  function setViewportInsets(right,bottom,instant=false){
-    if(!tour)return
-    if(insetFlight)insetFlight()
-    const x=rightInset,y=bottomInset
-    if(instant){rightInset=right;bottomInset=bottom;resize();wake();return}
-    insetFlight=tween(330,t=>{rightInset=x+(right-x)*t;bottomInset=y+(bottom-y)*t})
+  function setViewportInsets(right, bottom, instant = false) {
+    if (!tour) return
+    if (insetFlight) insetFlight()
+    const x = rightInset,
+      y = bottomInset
+    if (instant) {
+      rightInset = right
+      bottomInset = bottom
+      resize()
+      wake()
+      return
+    }
+    insetFlight = tween((t) => {
+      rightInset = x + (right - x) * t
+      bottomInset = y + (bottom - y) * t
+    })
   }
-  function cancelFlight(){
-    if(flight)flight()
-    flight=null
+  function cancelFlight() {
+    if (flight) flight()
+    flight = null
   }
   function selectRoom(id) {
     cancelFlight()
     focus = id
-    const target=roomCenter(id)||(explore?origin:center).clone()
-    if(tour){
+    if (tour) {
       control?.stop()
-      const start=anchor.clone(), z=framingZoom, m=framing, [x,y]=nav.pan, level=nav.zoom
-      const endZoom=state.layout.roomTours?.find(r=>r.room===id)?.zoom??1
-      flight=tween(540,t=>{
-        framing=m+((id?1:0)-m)*t
-        framingZoom=z+(endZoom-z)*t
-        Vector3.LerpToRef(start,target,t,anchor)
-        nav.pan=[x*(1-t),y*(1-t)]
-        nav.target=[...nav.pan]
-        nav.zoom=nav.targetZoom=level*(1-t)
+      const [x, y] = nav.pan
+      const level = nav.zoom,
+        lift = nav.lift
+      const destination = destinations.get(id)
+      const [toX, toY] = destination?.pan ?? [0, 0]
+      const aspect =
+        view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
+      const fit =
+        Math.max(baseWidth / aspect, baseHeight) / Math.max(34 / aspect, 28)
+      const toZoom = destination
+        ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
+        : 0
+      nav.roomZoom = toZoom
+      flight = tween((t) => {
+        nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
+        nav.target = [...nav.pan]
+        nav.zoom = nav.targetZoom = level + (toZoom - level) * t
+        nav.lift = nav.targetLift = lift + ((destination?.lift ?? 0) - lift) * t
         pose()
       })
-    }else{
-      zoom=1
+    } else {
+      const target = roomCenter(id) || center.clone()
+      zoom = 1
       camera.setTarget(target)
       keepInWorld()
       resize()
@@ -597,7 +652,18 @@ async function openScene(
       { passive: false, signal: gestures.signal },
     )
   }
-  const obs = new ResizeObserver(resize)
+  // Pin metrics change when crossing the desktop breakpoint.
+  const obs = new ResizeObserver(() => {
+    if (tour) for (const m of marks) {
+      const hidden = m.node.hidden
+      m.node.hidden = false
+      m.width = m.node.offsetWidth
+      m.height = m.node.offsetHeight
+      m.node.hidden = hidden
+    }
+    resize()
+    wake()
+  })
   obs.observe(view.host)
   const previous = { x: 0, y: 0 }
   // The primary pointer's last place while it may pan; null otherwise.
@@ -683,15 +749,13 @@ async function openScene(
     pose()
     navigationCursor(view.canvas,gestures.signal)
     control=bindExploration(view.canvas,gestures.signal,nav,{
+      overlay: view.overlay,
       pose:()=>{pose();resize(true);wake()},
       interrupt:cancelFlight,
       reset:()=>{
         control.stop()
         cancelFlight()
         focus=null
-        framing=0
-        framingZoom=1
-        anchor.copyFrom(origin)
         nav.reset()
         pose()
         resize(true)
@@ -718,8 +782,6 @@ async function openScene(
   }
   for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
     view.host.addEventListener(event, wake, { passive: true })
-  const redraw = new ResizeObserver(wake)
-  redraw.observe(view.host)
   engine.onContextRestoredObservable.add(() => {
     roomAppearance++
     illumination?.invalidateShadows()
@@ -968,7 +1030,6 @@ async function openScene(
       cancelFlight()
       if(insetFlight)insetFlight()
       gestures.abort()
-      redraw.disconnect()
       obs.disconnect()
       scene.dispose()
       engine.dispose()

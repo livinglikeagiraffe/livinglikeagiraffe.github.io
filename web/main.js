@@ -250,7 +250,7 @@ async function visit(data, sceneModule) {
     else update(id)
   }
   function read(page, n = 2, push = true, dragging = false) {
-    if (page.room && active !== page.room) select(page.room)
+    if (page.room) select(page.room)
     if (push)
       history.pushState({ story: true, room: active }, '', '/events/' + page.id)
     reader.show(page, n, dragging).catch((error) => {
@@ -272,13 +272,6 @@ async function visit(data, sceneModule) {
     reader,
     reset: () => select(null),
   })
-  const back = Button({
-    label: '전체 공간',
-    icon: 'arrow-left',
-    className: 'tour-back',
-    onClick: () => select(null),
-  })
-  back.hidden = true
   const brand = el(
     'a',
     { class: 'tour-brand', href: '/' },
@@ -295,7 +288,6 @@ async function visit(data, sceneModule) {
   view.host.append(
     brand,
     links,
-    back,
     zoomControls((factor) => world?.zoom(factor), { className: 'tour-zoom' }),
     deck,
     placeCard,
@@ -304,7 +296,6 @@ async function visit(data, sceneModule) {
   function update(id) {
     active = id
     placeCard.hidden = true
-    back.hidden = !id
     sync(id)
   }
   window.addEventListener('keydown', (e) => {

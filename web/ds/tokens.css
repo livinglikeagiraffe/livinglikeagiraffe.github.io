@@ -196,6 +196,8 @@
     --duration-base: 180ms;
     --duration-slow: 280ms;
     --duration-sheet: 320ms;
+    --duration-reader: 540ms;
+    --ease-reader: cubic-bezier(0.333333, 0, 0.666667, 1);
 
     /* ---- Layers ---- */
     --z-raised: 1;
@@ -211,6 +213,7 @@
       --duration-base: 0ms;
       --duration-slow: 0ms;
       --duration-sheet: 0ms;
+      --duration-reader: 0ms;
     }
   }
 }

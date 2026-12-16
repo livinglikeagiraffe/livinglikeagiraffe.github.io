@@ -1,7 +1,6 @@
 @layer components {
   .tour-brand,
   .tour-links,
-  .tour-back,
   .tour-zoom,
   .tour-deck {
     position: absolute;
@@ -27,10 +26,6 @@
   }
   .tour-links a:hover {
     text-decoration: underline;
-  }
-  .tour-back {
-    left: var(--gutter);
-    top: calc(var(--gutter) + 84px);
   }
   .tour-zoom {
     right: var(--gutter);
@@ -120,10 +115,11 @@
   }
   [data-surface='explore'] .ui-pin--place {
     transform: translate(-50%, -50%);
+    font: var(--text-title);
     font-weight: 500;
-    height: 30px;
+    height: var(--control-lg);
     gap: var(--space-1);
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-4);
     background: var(--color-surface-glass);
     backdrop-filter: blur(10px);
   }
@@ -168,7 +164,7 @@
     overflow: hidden;
   }
   #detail[open] {
-    animation: reveal 0.33s var(--ease-out);
+    animation: reveal var(--duration-reader) var(--ease-reader);
   }
   #detail::backdrop {
     background: color-mix(
@@ -186,8 +182,14 @@
     height: 100%;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 54px clamp(24px, 4vw, 90px) 100px;
+    padding: 0 clamp(24px, 4vw, 90px) 100px;
     outline: none;
+  }
+  /* Keep the initial breathing room outside the sticky scrollport. */
+  #detail-content::before {
+    content: '';
+    display: block;
+    height: var(--space-12);
   }
   #detail-content .article-toc {
     padding-right: var(--space-10);
@@ -205,10 +207,6 @@
     .tour-links {
       top: calc(26px + env(safe-area-inset-top));
       right: var(--space-5);
-    }
-    .tour-back {
-      top: calc(98px + env(safe-area-inset-top));
-      left: var(--space-5);
     }
     .tour-zoom {
       right: var(--space-4);
@@ -278,11 +276,6 @@
       background: var(--color-surface-inverse);
       width: 16px;
     }
-    [data-surface='explore'] .ui-pin--place {
-      padding: 0 var(--space-2);
-      font-size: 12px;
-      height: 27px;
-    }
     #detail {
       --lift: 1;
       --gap-x: calc((1 - var(--lift)) * var(--dock-x, 0px));
@@ -292,7 +285,7 @@
       height: calc(var(--open) * 100dvh - var(--gap-y));
       transition-property: height, bottom, left, right, border-radius;
       transition-duration: var(--duration-sheet);
-      transition-timing-function: var(--ease-out);
+      transition-timing-function: var(--ease-reader);
       border-radius: var(--radius-2xl) var(--radius-2xl) var(--gap-y)
         var(--gap-y);
       background: var(--color-surface);
@@ -320,8 +313,8 @@
     #detail:not(.has-photos) .reader-intro {
       display: none;
     }
-    #detail:not(.has-photos) #detail-content {
-      padding-top: var(--space-10);
+    #detail.has-photos #detail-content::before {
+      display: none;
     }
     .reader-summary .tour-card {
       box-shadow: none;
@@ -419,7 +412,8 @@
       opacity: 0;
     }
     .reader-head {
-      inset: 0 var(--space-2) auto;
+      inset: 0 0 auto;
+      padding-inline: var(--space-2);
       background: var(--color-surface);
       height: var(--space-6);
       align-items: center;
@@ -446,8 +440,10 @@
       background: var(--color-surface);
     }
     #detail-content .article-toc {
-      padding-right: 0;
-      font-size: 13px;
+      background: var(--color-surface);
+      padding: var(--space-6) var(--space-8) var(--space-2) 0;
+      column-gap: var(--space-3);
+      font: var(--text-ui);
     }
     #detail[data-level='1'] #detail-content {
       overflow: hidden;
@@ -495,7 +491,6 @@
       .tour-deck,
       .tour-links,
       .tour-zoom,
-      .tour-back,
       .stage__markers,
       .place-card
     ) {
@@ -517,23 +512,5 @@
     left: var(--space-4);
     bottom: var(--space-4);
     width: min(300px, 50%);
-  }
-}
-@layer components {
-  @media (max-width: 760px) {
-    .stage:has(.tour-back:not([hidden])) .tour-brand {
-      display: none;
-    }
-    .tour-back {
-      top: calc(16px + env(safe-area-inset-top));
-    }
-    .stage:has(.tour-back:not([hidden])) .tour-links {
-      background: var(--color-surface);
-      border-radius: var(--radius-lg);
-      padding: var(--space-2) var(--space-3);
-      mix-blend-mode: normal;
-      color: var(--color-text);
-      top: calc(16px + env(safe-area-inset-top));
-    }
   }
 }

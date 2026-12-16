@@ -6,8 +6,9 @@ export const EXPLORATION = {
 
 // Seconds, not frames: a drag has the same coast on 60 Hz and 120 Hz screens.
 export class Navigation {
-  constructor(limit = 0.22) {
+  constructor(limit = 0.22, zoomLimit = 1) {
     this.limit = limit
+    this.zoomLimit = zoomLimit
     this.reset()
   }
   reset() {
@@ -15,6 +16,8 @@ export class Navigation {
     this.target = [0, 0]
     this.velocity = [0, 0]
     this.zoom = this.targetZoom = 0
+    this.lift = this.targetLift = 0
+    this.roomZoom = 0
     this.dragging = false
   }
   begin() {
@@ -43,7 +46,18 @@ export class Navigation {
     ]
   }
   zoomBy(delta) {
-    this.targetZoom = clamp(this.targetZoom + delta, 0, 1)
+    const before = this.targetZoom
+    this.targetZoom = clamp(before + delta, 0, this.zoomLimit)
+    // Undo the automatic framing as the visitor widens the shot. This
+    // also works when a wheel or pinch interrupts the flight halfway.
+    const threshold = Math.min(before, this.roomZoom)
+    if (this.targetZoom < threshold) {
+      const fraction = this.targetZoom / threshold
+      this.target = fraction ? this.target.map((v) => v * fraction) : [0, 0]
+      this.targetLift = fraction ? this.targetLift * fraction : 0
+      this.velocity = [0, 0]
+      if (!this.targetZoom) this.roomZoom = 0
+    }
   }
   step(seconds, reduced = false) {
     const dt = Math.min(Math.max(seconds, 0), 0.05),
@@ -60,25 +74,40 @@ export class Navigation {
       : 1 - Math.exp(-dt / (this.dragging ? 0.055 : 0.065))
     for (let i = 0; i < 2; i++)
       this.pan[i] += (this.target[i] - this.pan[i]) * alpha
-    this.zoom +=
-      (this.targetZoom - this.zoom) * (reduced ? 1 : 1 - Math.exp(-dt / 0.12))
+    const zoomAlpha = reduced ? 1 : 1 - Math.exp(-dt / 0.12)
+    this.zoom += (this.targetZoom - this.zoom) * zoomAlpha
+    this.lift += (this.targetLift - this.lift) * zoomAlpha
     if (reduced) this.velocity = [0, 0]
     const active =
       Math.abs(this.targetZoom - this.zoom) > 1e-5 ||
+      Math.abs(this.targetLift - this.lift) > 1e-5 ||
       this.pan.some((v, i) => Math.abs(v - this.target[i]) > 1e-5) ||
       (!this.dragging && this.velocity.some((v) => Math.abs(v) > 1e-4))
     if (!active) {
       this.pan = [...this.target]
       this.zoom = this.targetZoom
+      this.lift = this.targetLift
       this.velocity = [0, 0]
     }
     return active
   }
 }
 
+// Inverse of explorationPose's horizontal plane. Pins and manual input
+// share one coordinate system and one set of world limits.
+export function roomPan(alpha, span, dx, dz) {
+  return [
+    (Math.sin(alpha) * dx - Math.cos(alpha) * dz) / span,
+    (-Math.cos(alpha) * dx - Math.sin(alpha) * dz) / span,
+  ]
+}
+
+// Match the reader's CSS cubic-bezier(1/3, 0, 2/3, 1).
+export const easeCamera = (t) => t * t * (3 - 2 * t)
+
 // Babylon measures alpha from +X. The legacy camera's azimuth is from +Z.
 export function explorationPose(alpha, elevation, span, navigation) {
-  const t = navigation.zoom
+  const t = Math.min(1, navigation.zoom)
   const [x, y] = navigation.pan.map((v) => v * span)
   return {
     dx: Math.sin(alpha) * x - Math.cos(alpha) * y,
@@ -91,7 +120,7 @@ export function explorationPose(alpha, elevation, span, navigation) {
       Math.min(1.4, elevation + EXPLORATION.elevationLift) +
       Math.min(Math.PI / 18, Math.max(0, elevation - 0.08)) * t,
     distance: 1 - 0.08 * t,
-    zoom: 1 + 1.2 * t,
+    zoom: 1 + 1.2 * navigation.zoom,
   }
 }
 
@@ -99,7 +128,7 @@ export function bindExploration(
   canvas,
   signal,
   nav,
-  { interrupt, pose, reset, tap },
+  { interrupt, pose, reset, tap, overlay },
 ) {
   canvas.style.touchAction = 'none'
   const opts = { signal },
@@ -130,6 +159,7 @@ export function bindExploration(
     nav.end(false)
     nav.target = [...nav.pan]
     nav.targetZoom = nav.zoom
+    nav.targetLift = nav.lift
   }
   function zoomBy(delta) {
     interrupt()
@@ -196,14 +226,13 @@ export function bindExploration(
       opts,
     )
   }
-  canvas.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault()
-      zoomBy(-e.deltaY * (e.deltaMode === 1 ? 0.025 : 0.0015))
-    },
-    { ...opts, passive: false },
-  )
+  function wheel(e) {
+    e.preventDefault()
+    zoomBy(-e.deltaY * (e.deltaMode === 1 ? 0.025 : 0.0015))
+  }
+  // The cursor can be directly over a pin after selecting a room.
+  canvas.addEventListener('wheel', wheel, { ...opts, passive: false })
+  overlay?.addEventListener('wheel', wheel, { ...opts, passive: false })
   canvas.addEventListener(
     'keydown',
     (e) => {

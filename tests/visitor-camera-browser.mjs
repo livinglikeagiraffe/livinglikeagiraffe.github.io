@@ -23,7 +23,7 @@ async function pins(scope) {
 /** Reads the pins until `check(pins)` holds; fails with `what` otherwise. */
 async function settled(scope, check, what) {
   let last
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 100; i++) {
     last = await pins(scope)
     if (check(last)) return last
     await scope.page().waitForTimeout(50)
@@ -107,7 +107,8 @@ export async function checkVisitorCamera(browser, origin, errors) {
   await page.goto(origin)
   const stage = page.locator('.stage').first()
   const canvas = stage.locator('canvas').first()
-  const back = page.getByRole('button', { name: '전체 공간' })
+  const selected = stage.locator('.ui-pin--place.ui-pin--selected')
+  assert.equal(await page.getByRole('button', { name: '전체 공간' }).count(), 0)
   const home = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
   await page.waitForTimeout(300)
   await checkPanAndYaw(stage)
@@ -126,20 +127,23 @@ export async function checkVisitorCamera(browser, origin, errors) {
   await page.mouse.down()
   await page.mouse.move(onRoom.x + 3, onRoom.y + 2)
   await page.mouse.up()
-  await back.waitFor()
+  await selected.waitFor()
+  await page.waitForTimeout(650)
 
   // Back in the overview the world is seen from the same direction.
-  await back.click()
+  await page.mouse.wheel(0, 3200)
   await settled(
     stage,
     shifted(home, 0, 0),
     '방을 다녀온 뒤 보는 방향이나 자리가 달라졌습니다',
   )
 
+  await canvas.press('Home')
+
   // The same press dragged past the threshold pans and opens nothing.
   await mouseDrag(page, onRoom, 40, 0)
   await settled(stage, turned(home), '방 위에서 끌어도 이동하지 않음')
-  assert.ok(await back.isHidden(), '끌었는데 방이 열렸습니다')
+  assert.ok(await selected.isHidden(), '끌었는데 방이 열렸습니다')
   await canvas.press('Home')
   await settled(stage, shifted(home, 0, 0), '처음 구도로 돌아오지 않음')
 
@@ -199,4 +203,39 @@ export async function checkTouchPan(page) {
     '한 손가락으로 끌어도 화면이 이동하지 않았습니다',
   )
   await session.detach()
+}
+
+/** The reader owns the scroll position. Check the heading and hit target
+ * together so a sticky bar underneath the sheet handle cannot pass. */
+export async function checkArticleNavigation(page) {
+  const reader = page.locator('#detail-content')
+  const toc = reader.locator('.article-toc')
+  await toc.waitFor()
+  await reader.evaluate((el) => {
+    el.scrollTop = el.querySelector('#project-intro').offsetTop + 100
+  })
+  for (const index of [1, 2, 0]) {
+    const link = toc.locator('a').nth(index)
+    await link.click()
+    await page.waitForFunction(
+      (i) => {
+        const nav = document.querySelector('#detail-content .article-toc')
+        const active = nav?.querySelectorAll('a')[i]
+        if (active?.getAttribute('aria-current') !== 'location') return false
+        const root = document.querySelector('#detail-content')
+        const header = nav.getBoundingClientRect()
+        const section = root.querySelector(active.hash).getBoundingClientRect()
+        const last = root.scrollHeight - root.clientHeight - root.scrollTop < 2
+        const gap = section.top - header.bottom
+        return (
+          Math.abs(header.top - root.getBoundingClientRect().top) < 1 &&
+          gap >= 0 &&
+          (gap < 20 ||
+            (last && section.top < root.getBoundingClientRect().bottom))
+        )
+      },
+      index,
+      { timeout: 10000 },
+    )
+  }
 }
