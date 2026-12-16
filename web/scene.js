@@ -578,7 +578,7 @@ async function openScene(
       const toZoom = destination
         ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
         : 0
-      nav.roomZoom = toZoom
+      nav.frameRoom(toZoom)
       flight = tween(
         (t) => {
           nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
@@ -746,8 +746,9 @@ async function openScene(
           break
         }
       for (let n = mesh; n; n = n.parent) {
-        if (extras(n).roomId && !focus) {
-          selectRoom(extras(n).roomId)
+        const id = extras(n).roomId
+        if (id && (!focus || (explore && id !== focus))) {
+          selectRoom(id)
           return
         }
       }
@@ -788,14 +789,41 @@ async function openScene(
   if(explore){
     pose()
     navigationCursor(view.canvas,gestures.signal)
-    control=bindExploration(view.canvas,gestures.signal,nav,{
+    control = bindExploration(view.canvas, gestures.signal, nav, {
       overlay: view.overlay,
-      pose:()=>{pose();resize(true);wake()},
-      interrupt:cancelFlight,
-      reset:()=>{
+      dragScale: () => {
+        // Use the live orthographic span. A portrait phone fits the world
+        // across its width, so dividing by screen height alone under-pans.
+        const unit =
+          (camera.orthoTop - camera.orthoBottom) /
+          (Math.max(1, view.canvas.clientHeight) * panSpan)
+        return [unit, unit / Math.max(0.35, Math.cos(camera.beta))]
+      },
+      pose: (moving) => {
+        pose()
+        resize(true)
+        // Leave the last card in reach without keeping the old room active.
+        // Do not rebuild the marker layer while a pointer is captured.
+        if (focus && !moving && !nav.dragging && !flight) {
+          const room = destinations.get(focus)
+          const away =
+            room &&
+            Math.hypot(nav.pan[0] - room.pan[0], nav.pan[1] - room.pan[1]) *
+              panSpan >
+              Math.min(room.size.x, room.size.z) / 2
+          if (!nav.roomZoom || (away && !nav.returnFrom)) {
+            focus = null
+            markers()
+            onRoom?.(null, { keepCard: true })
+          }
+        }
+        wake()
+      },
+      interrupt: cancelFlight,
+      reset: () => {
         control.stop()
         cancelFlight()
-        focus=null
+        focus = null
         nav.reset()
         pose()
         resize(true)
@@ -803,7 +831,7 @@ async function openScene(
         wake()
         onRoom?.(null)
       },
-      tap:pickAtPointer
+      tap: pickAtPointer,
     })
   } else if(!studioCamera){
     view.canvas.onpointerup=e=>{

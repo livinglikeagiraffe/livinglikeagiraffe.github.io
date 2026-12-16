@@ -293,10 +293,10 @@ async function visit(data, sceneModule) {
     placeCard,
   )
   app.replaceChildren(view.host)
-  function update(id) {
+  function update(id, { keepCard = false } = {}) {
     active = id
     placeCard.hidden = true
-    sync(id)
+    if (!keepCard) sync(id)
   }
   window.addEventListener('keydown', (e) => {
     if (reader.visible || e.metaKey || e.ctrlKey || e.altKey) return

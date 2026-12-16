@@ -17,14 +17,19 @@ export class Navigation {
     this.velocity = [0, 0]
     this.zoom = this.targetZoom = 0
     this.lift = this.targetLift = 0
-    this.roomZoom = 0
+    this.frameRoom(0)
     this.dragging = false
+  }
+  frameRoom(zoom) {
+    this.roomZoom = zoom
+    this.returnFrom = null
   }
   begin() {
     this.dragging = true
     this.velocity = [0, 0]
   }
   drag(dx, dy, seconds) {
+    this.returnFrom = null
     for (const [i, d] of [
       [0, dx],
       [1, dy],
@@ -39,6 +44,7 @@ export class Navigation {
     if (!coast) this.velocity = [0, 0]
   }
   move(x, y) {
+    this.returnFrom = null
     this.velocity = [0, 0]
     this.target = [
       clamp(this.target[0] + x, -this.limit, this.limit),
@@ -47,17 +53,32 @@ export class Navigation {
   }
   zoomBy(delta) {
     const before = this.targetZoom
-    this.targetZoom = clamp(before + delta, 0, this.zoomLimit)
-    // Undo the automatic framing as the visitor widens the shot. This
-    // also works when a wheel or pinch interrupts the flight halfway.
+    // The selected shot still has close-up headroom. Its limits never
+    // constrain panning. The overview keeps its original zoom range.
+    const limit =
+      this.roomZoom > 0
+        ? Math.max(this.zoomLimit, 1 + 2.2 * this.roomZoom)
+        : this.zoomLimit
+    this.targetZoom = clamp(before + delta, 0, limit)
+    if (!this.roomZoom) return
+
+    // Remember the start of a pullback so reversing a wheel or pinch
+    // follows the same path. A manual pan establishes a new starting point.
     const threshold = Math.min(before, this.roomZoom)
-    if (this.targetZoom < threshold) {
-      const fraction = this.targetZoom / threshold
-      this.target = fraction ? this.target.map((v) => v * fraction) : [0, 0]
-      this.targetLift = fraction ? this.targetLift * fraction : 0
+    if (!this.returnFrom && this.targetZoom < threshold) {
+      this.returnFrom = {
+        pan: [...this.target],
+        lift: this.targetLift,
+        zoom: threshold,
+      }
       this.velocity = [0, 0]
-      if (!this.targetZoom) this.roomZoom = 0
     }
+    if (!this.returnFrom) return
+    const { pan, lift, zoom } = this.returnFrom
+    const weight = easeCamera(Math.min(1, this.targetZoom / zoom))
+    this.target = weight ? pan.map((v) => v * weight) : [0, 0]
+    this.targetLift = weight ? lift * weight : 0
+    if (this.targetZoom >= zoom) this.returnFrom = null
   }
   step(seconds, reduced = false) {
     const dt = Math.min(Math.max(seconds, 0), 0.05),
@@ -72,9 +93,12 @@ export class Navigation {
     const alpha = reduced
       ? 1
       : 1 - Math.exp(-dt / (this.dragging ? 0.055 : 0.065))
-    for (let i = 0; i < 2; i++)
-      this.pan[i] += (this.target[i] - this.pan[i]) * alpha
     const zoomAlpha = reduced ? 1 : 1 - Math.exp(-dt / 0.12)
+    // Match zoom damping during a pullback so the room does not slide
+    // away before it shrinks.
+    const panAlpha = this.returnFrom ? zoomAlpha : alpha
+    for (let i = 0; i < 2; i++)
+      this.pan[i] += (this.target[i] - this.pan[i]) * panAlpha
     this.zoom += (this.targetZoom - this.zoom) * zoomAlpha
     this.lift += (this.targetLift - this.lift) * zoomAlpha
     if (reduced) this.velocity = [0, 0]
@@ -87,6 +111,7 @@ export class Navigation {
       this.pan = [...this.target]
       this.zoom = this.targetZoom
       this.lift = this.targetLift
+      if (!this.zoom) this.frameRoom(0)
       this.velocity = [0, 0]
     }
     return active
@@ -140,15 +165,17 @@ export function bindExploration(
   canvas,
   signal,
   nav,
-  { interrupt, pose, reset, tap, overlay },
+  { interrupt, pose, reset, tap, overlay, dragScale },
 ) {
   canvas.style.touchAction = 'none'
+  if (overlay) overlay.style.touchAction = 'none'
   const opts = { signal },
     pointers = new Map()
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let lastInput = 0,
     frame = 0,
     previousFrame = 0,
+    suppressPinClick = false,
     start = null
   const distance = ([a, b]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
   function animate() {
@@ -158,7 +185,7 @@ export function bindExploration(
       frame = 0
       const active = nav.step((now - previousFrame) / 1000, reduced.matches)
       previousFrame = now
-      pose()
+      pose(active)
       if (active) frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
@@ -172,72 +199,86 @@ export function bindExploration(
     nav.target = [...nav.pan]
     nav.targetZoom = nav.zoom
     nav.targetLift = nav.lift
+    nav.returnFrom = null
   }
   function zoomBy(delta) {
     interrupt()
     nav.zoomBy(delta)
     animate()
   }
-  canvas.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      interrupt()
-      canvas.focus({ preventScroll: true })
-      canvas.setPointerCapture(e.pointerId)
-      const pt = { x: e.clientX, y: e.clientY }
-      pointers.set(e.pointerId, pt)
-      start = pointers.size === 1 ? pt : null
-      nav.begin()
-      lastInput = e.timeStamp
-    },
-    opts,
-  )
-  canvas.addEventListener(
-    'pointermove',
-    (e) => {
-      const prev = pointers.get(e.pointerId)
-      if (!prev) return
-      const next = { x: e.clientX, y: e.clientY }
-      if (start && Math.hypot(next.x - start.x, next.y - start.y) > 6)
-        start = null
-      const old = [...pointers.values()]
-      const scale = 1 / (Math.max(canvas.clientHeight, 1) * (1 + nav.zoom))
-      const divisor = pointers.size === 2 ? 2 : 1
+  // Keep native pin clicks (including keyboard activation), but route
+  // a drag or a two-finger pinch that starts over a label to the camera.
+  function down(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const pin = e.target.closest('.ui-pin')
+    if (!pin && e.target !== canvas) return
+    interrupt()
+    const surface = pin || canvas
+    surface.focus({ preventScroll: true })
+    surface.setPointerCapture(e.pointerId)
+    const pt = { x: e.clientX, y: e.clientY, pin }
+    pointers.set(e.pointerId, pt)
+    suppressPinClick = pointers.size > 1
+    start = pointers.size === 1 ? pt : null
+    nav.begin()
+    lastInput = e.timeStamp
+  }
+  function move(e) {
+    const prev = pointers.get(e.pointerId)
+    if (!prev) return
+    const next = { x: e.clientX, y: e.clientY }
+    if (start) {
+      if (Math.hypot(next.x - start.x, next.y - start.y) <= 6) return
+      start = null
+      suppressPinClick = true
+    }
+    const old = [...pointers.values()]
+    pointers.set(e.pointerId, next)
+    if (pointers.size === 2) {
+      // Fingers report separately. Treating either as a drag would move
+      // the camera while the other finger is still at its previous point.
+      nav.zoomBy(Math.log(distance([...pointers.values()]) / distance(old)))
+      nav.velocity = [0, 0]
+    } else if (pointers.size === 1) {
+      const [scaleX, scaleY] = dragScale()
       nav.drag(
-        (-(next.x - prev.x) * scale) / divisor,
-        ((next.y - prev.y) * scale) / divisor,
+        -(next.x - prev.x) * scaleX,
+        (next.y - prev.y) * scaleY,
         (e.timeStamp - lastInput) / 1000,
       )
-      lastInput = e.timeStamp
-      pointers.set(e.pointerId, next)
-      if (pointers.size === 2) {
-        nav.zoomBy(Math.log(distance([...pointers.values()]) / distance(old)))
-        nav.velocity = [0, 0]
-      }
-      animate()
-    },
-    opts,
-  )
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(
-      type,
-      (e) => {
-        if (!pointers.delete(e.pointerId)) return
-        if (!pointers.size)
-          nav.end(type === 'pointerup' && e.timeStamp - lastInput < 80)
-        else nav.velocity = [0, 0]
-        const click =
-          start &&
-          type === 'pointerup' &&
-          Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 6
-        start = null
-        animate()
-        if (click) tap(e)
-      },
-      opts,
-    )
+    }
+    lastInput = e.timeStamp
+    animate()
   }
+  function up(e) {
+    if (!pointers.delete(e.pointerId)) return
+    if (!pointers.size)
+      nav.end(e.type === 'pointerup' && e.timeStamp - lastInput < 80)
+    else nav.velocity = [0, 0]
+    const click =
+      start &&
+      !start.pin &&
+      e.type === 'pointerup' &&
+      Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 6
+    start = null
+    animate()
+    if (click) tap(e)
+  }
+  for (const surface of [canvas, overlay].filter(Boolean)) {
+    surface.addEventListener('pointerdown', down, opts)
+    surface.addEventListener('pointermove', move, opts)
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      surface.addEventListener(type, up, opts)
+  }
+  overlay?.addEventListener(
+    'click',
+    (e) => {
+      if (!suppressPinClick || !e.detail) return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    { ...opts, capture: true },
+  )
   function wheel(e) {
     e.preventDefault()
     zoomBy(-e.deltaY * (e.deltaMode === 1 ? 0.025 : 0.0015))

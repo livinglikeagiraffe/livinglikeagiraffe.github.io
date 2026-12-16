@@ -55,7 +55,8 @@ test('room framing uses the world pan axes and zooming out restores the overview
     const overview = shot()
     nav.pan = roomPan(alpha, 80, 19, -12)
     nav.target = [...nav.pan]
-    nav.zoom = nav.targetZoom = nav.roomZoom = 0.7
+    nav.zoom = nav.targetZoom = 0.7
+    nav.frameRoom(nav.zoom)
     nav.lift = nav.targetLift = 3
     assert.ok(Math.abs(shot().dx - 19) < 1e-8)
     assert.ok(Math.abs(shot().dz + 12) < 1e-8)
@@ -107,4 +108,44 @@ test('reader fits each rotated room inside the desktop space left by the article
       assert.equal(readerHeight(room, alpha, beta, aspect, 2), height / 2)
     }
   }
+})
+
+test('room close-ups and reversed zoom keep the selected center until a drag', () => {
+  const nav = new Navigation(0.5)
+  nav.pan = [0.22, -0.16]
+  nav.target = [...nav.pan]
+  nav.zoom = nav.targetZoom = 0.75
+  nav.lift = nav.targetLift = 4
+  nav.frameRoom(nav.zoom)
+  nav.zoomBy(0.5)
+  nav.step(0.016, true)
+  assert.equal(nav.zoom, 1.25)
+  assert.deepEqual(nav.pan, [0.22, -0.16])
+  nav.zoomBy(-0.875)
+  nav.step(0.016, true)
+  assert.deepEqual(nav.pan, [0.11, -0.08])
+  nav.zoomBy(0.375)
+  nav.step(0.016, true)
+  assert.deepEqual(nav.pan, [0.22, -0.16])
+  assert.equal(nav.lift, 4)
+  nav.zoomBy(-0.375)
+  nav.step(0.016, true)
+  nav.begin()
+  nav.drag(-0.31, 0.3, 0.1)
+  nav.end(false)
+  nav.step(0.016, true)
+  const dragged = [...nav.pan]
+  nav.zoomBy(0.5)
+  nav.step(0.016, true)
+  assert.deepEqual(nav.pan, dragged)
+  nav.zoomBy(-3)
+  nav.step(0.016)
+  assert.ok(Math.abs(nav.pan[0] / dragged[0] - nav.zoom / 0.875) < 1e-8)
+  for (let i = 0; i < 160; ++i) nav.step(0.016)
+  assert.deepEqual(nav.pan, [0, 0])
+  assert.equal(nav.roomZoom, 0)
+  assert.equal(nav.lift, 0)
+  assert.equal(nav.returnFrom, null)
+  nav.zoomBy(4)
+  assert.equal(nav.targetZoom, 1)
 })

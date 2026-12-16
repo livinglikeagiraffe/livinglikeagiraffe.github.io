@@ -130,6 +130,24 @@ export async function checkVisitorCamera(browser, origin, errors) {
   await selected.waitFor()
   await page.waitForTimeout(650)
 
+  // Starting directly on a label should also drag instead of re-selecting.
+  const label = (await selected.textContent()).trim()
+  const center = await selected.boundingBox()
+  await mouseDrag(
+    page,
+    {
+      x: center.x + center.width / 2,
+      y: center.y + center.height / 2,
+    },
+    -90,
+    0,
+  )
+  await settled(
+    stage,
+    (now) => now.get(label)?.x < box.width / 2 - 20,
+    '선택한 라벨에서 시작한 드래그가 방을 다시 선택했습니다',
+  )
+
   // Back in the overview the world is seen from the same direction.
   await page.mouse.wheel(0, 3200)
   await settled(
@@ -138,7 +156,7 @@ export async function checkVisitorCamera(browser, origin, errors) {
     '방을 다녀온 뒤 보는 방향이나 자리가 달라졌습니다',
   )
 
-  await canvas.press('Home')
+  await selected.waitFor({ state: 'detached' })
 
   // The same press dragged past the threshold pans and opens nothing.
   await mouseDrag(page, onRoom, 40, 0)
