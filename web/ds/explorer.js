@@ -500,7 +500,7 @@ export function StoryPanel({ dismiss, insets }) {
     panel.dataset.level = '0'
     content.scrollTop = 0
     pull(0)
-    closing = setTimeout(finishClose, 340)
+    closing = setTimeout(finishClose, 260)
   }
   return {
     show,

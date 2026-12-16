@@ -22,7 +22,14 @@ import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
 import { installSurfaceLight } from './surface-light.js'
-import { Navigation, explorationPose, bindExploration, roomPan, easeCamera } from './exploration.js'
+import {
+  Navigation,
+  explorationPose,
+  bindExploration,
+  roomPan,
+  easeCamera,
+  readerHeight,
+} from './exploration.js'
 import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
 const v = (arr) => Vector3.FromArray(arr)
@@ -421,7 +428,8 @@ async function openScene(
         )
       }
   }
-  let rightInset = 0,
+  let readerInset = 0,
+    rightInset = 0,
     bottomInset = 0,
     flight = 0,
     insetFlight = 0
@@ -456,7 +464,13 @@ async function openScene(
         zoomLimit,
         (Math.max(baseWidth / 34, baseHeight / 28) * factor - 1) / 1.2,
       )
-      destinations.set(id, { pan, lift: delta.y, factor })
+      const { min, max } = roomBounds.get(id)
+      destinations.set(id, {
+        pan,
+        lift: delta.y,
+        factor,
+        size: max.subtract(min),
+      })
     }
   const nav = new Navigation(panLimit, zoomLimit)
   function pose() {
@@ -479,23 +493,43 @@ async function openScene(
     const height = !tour && focus ? 33 : baseHeight
     const visibleWidth = 1 - rightInset,
       visibleHeight = 1 - bottomInset
-    const half =
-      Math.max(width / (aspect * visibleWidth), height / visibleHeight) /
-      (2 * zoom)
+    const room = rightInset > 0 && destinations.get(focus)
+    const normalHeight =
+      Math.max(
+        width / (aspect * (room ? 1 : visibleWidth)),
+        height / visibleHeight,
+      ) / zoom
+    let half = normalHeight / 2
+    if (room) {
+      // Interpolate screen scale, not the world bounds. Opening the article
+      // must never first shrink the entire world to fit the remaining strip.
+      const framed = readerHeight(
+        room.size,
+        camera.alpha,
+        camera.beta,
+        aspect * (1 - readerInset),
+        room.factor,
+      )
+      if (Number.isFinite(framed) && framed > 0) {
+        const mix = Math.min(1, rightInset / readerInset)
+        half = 0.5 / ((1 - mix) / normalHeight + mix / framed)
+      }
+    }
     camera.orthoTop = half * visibleHeight
     camera.orthoBottom = camera.orthoTop - 2 * half
     camera.orthoLeft = -half * aspect * visibleWidth
     camera.orthoRight = camera.orthoLeft + 2 * half * aspect
   }
-  // Keep room framing and the reader inset on the same clock as --duration-reader.
-  function tween(update) {
-    const ms = 540
+  // The panel arrives first. Let the camera settle a little later.
+  const readerMs = 400
+  function tween(update, ms) {
     const start = performance.now()
     let frame = 0
     function step(time) {
-      const t = reduce.matches
-        ? 1
-        : Math.min(1, Math.max(0, (time - start) / ms))
+      const t =
+        reduce.matches || !ms
+          ? 1
+          : Math.min(1, Math.max(0, (time - start) / ms))
       update(easeCamera(t))
       resize(true)
       wake()
@@ -507,6 +541,8 @@ async function openScene(
   function setViewportInsets(right, bottom, instant = false) {
     if (!tour) return
     if (insetFlight) insetFlight()
+    // Retain the full panel width throughout the closing animation.
+    if (right) readerInset = right
     const x = rightInset,
       y = bottomInset
     if (instant) {
@@ -519,13 +555,13 @@ async function openScene(
     insetFlight = tween((t) => {
       rightInset = x + (right - x) * t
       bottomInset = y + (bottom - y) * t
-    })
+    }, readerMs)
   }
   function cancelFlight() {
     if (flight) flight()
     flight = null
   }
-  function selectRoom(id) {
+  function selectRoom(id, { reading = false, instant = false } = {}) {
     cancelFlight()
     focus = id
     if (tour) {
@@ -543,13 +579,17 @@ async function openScene(
         ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
         : 0
       nav.roomZoom = toZoom
-      flight = tween((t) => {
-        nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
-        nav.target = [...nav.pan]
-        nav.zoom = nav.targetZoom = level + (toZoom - level) * t
-        nav.lift = nav.targetLift = lift + ((destination?.lift ?? 0) - lift) * t
-        pose()
-      })
+      flight = tween(
+        (t) => {
+          nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
+          nav.target = [...nav.pan]
+          nav.zoom = nav.targetZoom = level + (toZoom - level) * t
+          nav.lift = nav.targetLift =
+            lift + ((destination?.lift ?? 0) - lift) * t
+          pose()
+        },
+        instant ? 0 : reading ? readerMs : 540,
+      )
     } else {
       const target = roomCenter(id) || center.clone()
       zoom = 1

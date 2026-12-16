@@ -245,12 +245,12 @@ async function visit(data, sceneModule) {
         instant,
       ),
   })
-  const select = (id) => {
-    if (world) world.selectRoom(id)
+  const select = (id, options) => {
+    if (world) world.selectRoom(id, options)
     else update(id)
   }
   function read(page, n = 2, push = true, dragging = false) {
-    if (page.room) select(page.room)
+    if (page.room) select(page.room, { reading: true })
     if (push)
       history.pushState({ story: true, room: active }, '', '/events/' + page.id)
     reader.show(page, n, dragging).catch((error) => {
@@ -388,7 +388,7 @@ async function visit(data, sceneModule) {
         onSpot: open,
       },
     )
-    if (active) world.selectRoom(active)
+    if (active) world.selectRoom(active, { instant: reader.visible })
     if (reader.visible) window.dispatchEvent(new Event('resize'))
     else reframe(true)
     if (data.characters)

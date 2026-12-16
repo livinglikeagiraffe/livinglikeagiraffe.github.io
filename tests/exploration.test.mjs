@@ -4,6 +4,7 @@ import {
   Navigation,
   explorationPose,
   roomPan,
+  readerHeight,
   easeCamera,
 } from '../web/exploration.js'
 
@@ -80,4 +81,30 @@ test('the reader camera eases at both ends without overshooting', () => {
   assert.ok(easeCamera(0.99) > 0.999)
   for (let i = 1; i <= 100; i++)
     assert.ok(easeCamera(i / 100) > easeCamera((i - 1) / 100))
+})
+
+test('reader fits each rotated room inside the desktop space left by the article', () => {
+  const room = { x: 18, y: 6, z: 12 }
+  for (const aspect of [357 / 780, 683 / 840, 1.6]) {
+    for (const alpha of [0, 1.2, -2.1]) {
+      const beta = 0.74
+      const height = readerHeight(room, alpha, beta, aspect)
+      // Project the eight corners independently of the span calculation.
+      let fill = 0
+      for (const x of [-9, 9])
+        for (const y of [-3, 3])
+          for (const z of [-6, 6]) {
+            const horizontal = Math.sin(alpha) * x - Math.cos(alpha) * z
+            const depth = Math.cos(alpha) * x + Math.sin(alpha) * z
+            const vertical = Math.sin(beta) * y - Math.cos(beta) * depth
+            fill = Math.max(
+              fill,
+              (2 * Math.abs(horizontal)) / (height * aspect),
+              (2 * Math.abs(vertical)) / height,
+            )
+          }
+      assert.ok(Math.abs(fill - 0.84) < 1e-8)
+      assert.equal(readerHeight(room, alpha, beta, aspect, 2), height / 2)
+    }
+  }
 })

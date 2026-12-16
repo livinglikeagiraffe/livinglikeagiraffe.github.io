@@ -102,7 +102,19 @@ export function roomPan(alpha, span, dx, dz) {
   ]
 }
 
-// Match the reader's CSS cubic-bezier(1/3, 0, 2/3, 1).
+// Screen spans of a room's world-space bounds in the orthographic view.
+// Fit the longer projected dimension with space around the room on both sides.
+export function readerHeight(size, alpha, beta, aspect, factor = 1) {
+  const x = Math.abs(Math.sin(alpha))
+  const z = Math.abs(Math.cos(alpha))
+  const width = size.x * x + size.z * z
+  const height =
+    size.y * Math.abs(Math.sin(beta)) +
+    (size.x * z + size.z * x) * Math.abs(Math.cos(beta))
+  return Math.max(width / aspect, height) / (0.84 * factor)
+}
+
+// Smooth acceleration and deceleration, independent of the panel's timing.
 export const easeCamera = (t) => t * t * (3 - 2 * t)
 
 // Babylon measures alpha from +X. The legacy camera's azimuth is from +Z.

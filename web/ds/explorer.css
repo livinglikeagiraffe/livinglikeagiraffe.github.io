@@ -164,12 +164,12 @@
     overflow: hidden;
   }
   #detail[open] {
-    animation: reveal var(--duration-reader) var(--ease-reader);
+    animation: reveal var(--duration-reader) var(--ease-out);
   }
   #detail::backdrop {
     background: color-mix(
       in srgb,
-      var(--color-surface-inverse) 38%,
+      var(--color-surface-inverse) 16%,
       transparent
     );
   }
@@ -284,8 +284,8 @@
       width: auto;
       height: calc(var(--open) * 100dvh - var(--gap-y));
       transition-property: height, bottom, left, right, border-radius;
-      transition-duration: var(--duration-sheet);
-      transition-timing-function: var(--ease-reader);
+      transition-duration: var(--duration-reader);
+      transition-timing-function: var(--ease-out);
       border-radius: var(--radius-2xl) var(--radius-2xl) var(--gap-y)
         var(--gap-y);
       background: var(--color-surface);
@@ -300,7 +300,7 @@
         transparent
       );
       opacity: var(--lift);
-      transition: opacity var(--duration-sheet) var(--ease-out);
+      transition: opacity var(--duration-reader) var(--ease-out);
     }
     #detail.dragging,
     #detail.dragging::backdrop {
