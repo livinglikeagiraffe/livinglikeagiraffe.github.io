@@ -503,12 +503,14 @@ async function openScene(
     const visibleWidth = 1-rightInset, visibleHeight = 1-bottomInset
     const width = focus ? 45 : overviewWidth
     const height = focus ? 33 : overviewHeight
-    let half = tour
-      ? viewHeight(w,h,roomSize*(w<=760 ? 1.05 : 1.42),span)/2
-      : Math.max(width/aspect,height)/(2*zoom)
-    half = backdrop.snap(half, h)
-    // Widen the normal framing consistently, including pixel-snapped devices.
-    if (tour) half *= 1.1
+    // A room keeps a tenth of the view as margin around it. Snap last, so
+    // that the size on screen is the one that lands on whole pixels.
+    let half = backdrop.snap(
+      tour
+        ? (1.1 * viewHeight(w, h, roomSize * (w <= 760 ? 1.05 : 1.42), span)) / 2
+        : Math.max(width / aspect, height) / (2 * zoom),
+      h,
+    )
     roomHalf = half
     let top = visibleHeight
     if (mapAmount) {
