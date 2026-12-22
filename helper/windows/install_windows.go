@@ -166,11 +166,19 @@ func dependencies(dir, node string) error {
 	return os.WriteFile(filepath.Join(dir, "ready"), nil, 0600)
 }
 
+// Windows passes the clicked link after --url. Only this exact link changes what
+// the launcher does, and nothing from it is ever used as an argument.
+func startOnly(args []string) bool {
+	return len(args) == 2 && args[0] == "--url" &&
+		strings.TrimSuffix(args[1], "/") == "giraffe-studio://start"
+}
+
 func launch() error {
 	if len(os.Args) > 1 && os.Args[1] == "--worker" {
 		return worker(os.Args[2:])
 	}
-	background := len(os.Args) > 1 && os.Args[1] == "--login"
+	// A paired studio tab only needs the helper running; it finds it by itself.
+	background := len(os.Args) > 1 && (os.Args[1] == "--login" || startOnly(os.Args[1:]))
 	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "Living Like A Giraffe")
 	hash := sha256.Sum256(payload)
 	dir := filepath.Join(root, fmt.Sprintf("%x", hash[:10]))
@@ -218,8 +226,7 @@ func launch() error {
 	if err = setRegistry(scheme, "URL Protocol", ""); err != nil {
 		return err
 	}
-	// The scheme always opens the same studio. Never pass URI-supplied arguments.
-	if err = setRegistry(scheme+`\shell\open\command`, "", windows.ComposeCommandLine([]string{installed})); err != nil {
+	if err = setRegistry(scheme+`\shell\open\command`, "", windows.ComposeCommandLine([]string{installed, "--url"})+` "%1"`); err != nil {
 		return err
 	}
 	bridge := hidden(node, "helper/bridge.mjs", root)

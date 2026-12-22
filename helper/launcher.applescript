@@ -1,19 +1,25 @@
 -- install.sh runs in the background so this window keeps drawing. Its stdout
 -- carries one line per stage for the user; stderr is kept for the failure alert.
-on startHelper()
+-- mode "open" finishes by opening the studio with the pairing key. "start" comes
+-- from a studio tab that is already paired, so it only turns the helper on.
+on startHelper(mode)
   set resources to (POSIX path of (path to me)) & "Contents/Resources/"
   set work to ""
   set job to ""
   try
     set progress total steps to -1
-    set progress description to "도우미를 준비하는 중입니다"
+    if mode is "start" then
+      set progress description to "도우미를 켜는 중입니다"
+    else
+      set progress description to "도우미를 준비하는 중입니다"
+    end if
     set progress additional description to "처음에는 Blender 실행 환경을 내려받아 몇 분 걸릴 수 있어요."
     set work to do shell script "mktemp -d \"${TMPDIR:-/tmp}/giraffe-studio.XXXXXXXX\""
     set stageFile to quoted form of (work & "/stage")
     set errorFile to quoted form of (work & "/error")
     set exitFile to quoted form of (work & "/exit")
     -- Job control gives the install its own process group, so Stop ends all of it.
-    set job to do shell script "set -m; (" & quoted form of (resources & "install.sh") & " >" & stageFile & " 2>" & errorFile & "; echo $? >" & exitFile & ") </dev/null >/dev/null 2>&1 & echo $!"
+    set job to do shell script "set -m; (" & quoted form of (resources & "install.sh") & " " & mode & " >" & stageFile & " 2>" & errorFile & "; echo $? >" & exitFile & ") </dev/null >/dev/null 2>&1 & echo $!"
     set finished to ""
     repeat 3600 times
       delay 0.5
@@ -36,9 +42,10 @@ on startHelper()
 end startHelper
 
 on run
-  startHelper()
+  startHelper("open")
 end run
 
 on open location requestedURL
-  if requestedURL is "giraffe-studio://open" or requestedURL is "giraffe-studio://open/" then startHelper()
+  if requestedURL is "giraffe-studio://open" or requestedURL is "giraffe-studio://open/" then startHelper("open")
+  if requestedURL is "giraffe-studio://start" or requestedURL is "giraffe-studio://start/" then startHelper("start")
 end open location

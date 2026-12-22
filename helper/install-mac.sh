@@ -1,13 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+mode="${1:-open}"
 cd "$(dirname "$0")"
 app="$(cd ../.. && pwd)"
 installed="$HOME/Applications/Giraffe Studio.app"
 if [[ "$app" != "$installed" ]]; then
   mkdir -p "$HOME/Applications"
   /usr/bin/ditto "$app" "$installed"
-  exec "$installed/Contents/Resources/install.sh"
+  exec "$installed/Contents/Resources/install.sh" "$mode"
 fi
 if [[ "$(uname -sm)" != 'Darwin arm64' ]]; then
   echo '이 도우미는 Apple Silicon 맥용입니다.'
@@ -24,6 +25,8 @@ cd "$runtime"
 echo '도우미를 켜는 중'
 nohup "$runtime/node/bin/node" helper/bridge.mjs "$cache" </dev/null >>"$cache/helper.log" 2>&1 &
 studio="$("$runtime/node/bin/node" helper/connect.mjs "$cache")"
+# The studio tab that asked for this is already paired and finds the helper itself.
+if [[ "$mode" == start ]]; then exit 0; fi
 if [[ ! -e "$cache/login-choice" ]]; then
   choice="$(osascript -e 'button returned of (display dialog "맥에 로그인할 때 도우미를 자동으로 켤까요?" buttons {"직접 켜기", "자동으로 켜기"} default button "자동으로 켜기" with title "Giraffe Studio")')"
   if [[ "$choice" == '자동으로 켜기' ]]; then
