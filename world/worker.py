@@ -89,6 +89,10 @@ def run(command, source, out, request=None):
             save(out / "world.blend")
         from reference import capture, exploration_rig
         exploration_rig(scene)
+        if command != 'studio' and scene.camera and scene.camera.data.type == 'ORTHO':
+            from plate import publish_plate
+            publish_plate(scene, out, manifest['view']['direction'])
+            return
         reference = None if command == "studio" else capture(scene, out)
         receivers = prepare_surfaces(scene, adaptive=command != "studio")
         from lighten import drop_unseen, face_away
@@ -111,7 +115,9 @@ def run(command, source, out, request=None):
 if __name__ == "__main__":
     if os.name != "nt":
         import resource
-        resource.setrlimit(resource.RLIMIT_CPU, (900, 910))
+        # Full-frame Cycles consumes CPU time on all cores concurrently.
+        limit = 7200 if sys.argv[1] in {'publish', 'publish-handoff'} else 900
+        resource.setrlimit(resource.RLIMIT_CPU, (limit, limit + 10))
     cmd, source, out, *extra = sys.argv[1:]
     run(cmd, Path(source), Path(out), Path(extra[0]) if extra else None)
     # bpy embeds native render threads. Exit only after all synchronous writes succeed.

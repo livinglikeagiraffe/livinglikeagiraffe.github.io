@@ -324,7 +324,6 @@ function roomInspector(r, editor) {
       field('행사',Select({label:'카드 행사',value:config.page??'',options:[{value:'',label:'자동'},...stories(layout).map(p=>({value:p.id,label:p.title}))],onChange:v=>set('page',v)})),
       ...[['title','제목',100],['summary','한 줄 소개',200]].map(([key,label,max])=>field(label,TextInput({label:'카드 '+label,value:config[key]??'',placeholder:'기본값',validate:v=>v.length>max?max+'자 이내':'',onCommit:v=>set(key,v.trim())}))),
       field('순서',NumberInput({label:'카드 순서',min:1,max:500,step:1,value:config.order??(r.id==='sauna'?1:r.id==='sports'?2:100),onCommit:v=>set('order',Math.round(v))})),
-      field('확대 배율',NumberInput({label:'방 확대 배율',min:.5,max:3,step:.1,value:config.zoom??1,onCommit:v=>set('zoom',v)}))
     ]}),
     PanelSection({
       title: '가구',

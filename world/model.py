@@ -403,7 +403,7 @@ def select(objects):
         bpy.context.view_layer.objects.active = objects[0]
 
 
-def export_glb(scene, path):
+def export_glb(scene, path, *, proxy=False):
     rooms = tagged(scene, "roomId")
     objects = [o for r in rooms.values() for o in [r, *r.children_recursive]]
     select([o for o in objects if not o.hide_render or o.type == "EMPTY"])
@@ -411,7 +411,10 @@ def export_glb(scene, path):
         filepath=str(path),
         use_selection=True,
         export_extras=True,
-        export_lights=True,
+        export_lights=not proxy,
+        export_materials="NONE" if proxy else "EXPORT",
+        export_normals=not proxy,
+        export_texcoords=not proxy,
         export_animations=False,
         export_apply=True,
     )

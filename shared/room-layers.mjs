@@ -1,6 +1,6 @@
 // Keep the reviewed GLB self-contained. Standard viewers ignore the tail
 // of buffer zero. Public clients receive a complete, shorter GLB and fetch
-// just the active room's WebP by its immutable revision and room ID.
+// individual WebP tiles (or older room layers) by immutable revision.
 import { Buffer } from 'node:buffer'
 
 function unpack(bytes) {
@@ -25,16 +25,21 @@ function pack(doc, bin) {
   return Buffer.concat([header, bin])
 }
 
-export function withRoomLayers(bytes, layers) {
+export function withRoomLayers(bytes, layers, plate) {
   if (!layers.length) return bytes
   const { doc, bin } = unpack(bytes)
   doc.asset.extras = { ...doc.asset.extras, roomLayerStart: bin.length }
+  if (plate) {
+    doc.nodes.find((n) => n.extras?.roomId).extras.plate = plate
+    doc.asset.extras.tiles = []
+  }
   const chunks = [bin]
   let offset = bin.length
   for (const { id, frame, image } of layers) {
     const room = doc.nodes.find((n) => n.extras?.roomId === id)
     const length = image.length
-    room.extras.roomLight = { frame, offset, length }
+    if (plate) doc.asset.extras.tiles.push({ offset, length })
+    else room.extras.roomLight = { frame, offset, length }
     const padding = (4 - (length % 4)) % 4
     chunks.push(image, Buffer.alloc(padding))
     offset += length + padding
@@ -55,13 +60,18 @@ export function roomLayer(bytes, id) {
     return null
   if (id == null) {
     delete doc.asset.extras.roomLayerStart
+    delete doc.asset.extras.tiles
     for (const node of doc.nodes) {
       const light = node.extras?.roomLight
       if (light) node.extras.roomLight = { frame: light.frame }
     }
     return pack(doc, bin.subarray(0, start))
   }
-  const light = doc.nodes.find((n) => n.extras?.roomId === id)?.extras.roomLight
+  const tiles = doc.asset.extras.tiles
+  const light =
+    tiles && /^tile-(0|[1-9][0-9]*)$/.test(id)
+      ? tiles[Number(id.slice(5))]
+      : doc.nodes.find((n) => n.extras?.roomId === id)?.extras.roomLight
   if (!light) return null
   const { offset, length } = light
   if (

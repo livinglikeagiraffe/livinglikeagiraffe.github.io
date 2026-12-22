@@ -67,9 +67,8 @@ async function mouseDrag(page, from, dx, dy) {
   await page.mouse.up()
 }
 
-// The bounded legacy camera also yaws on horizontal drags. Room pins
-// at different depths should travel in the drag direction by different amounts.
-const turned = (before) => (now) => {
+// A single translation keeps the relative separation of interior pins.
+const translated = (before) => (now) => {
   const dx = [...before].flatMap(([key, a]) => {
     const b = now.get(key)
     return !b || a.edge || b.edge ? [] : [b.x - a.x]
@@ -77,10 +76,10 @@ const turned = (before) => (now) => {
   return (
     dx.length >= 2 &&
     Math.min(...dx) > 3 &&
-    Math.max(...dx) - Math.min(...dx) > 0.3
+    Math.max(...dx) - Math.min(...dx) < 0.25
   )
 }
-export async function checkPanAndYaw(scope) {
+export async function checkPan(scope) {
   const page = scope.page()
   const canvas = scope.locator('canvas').first()
   const start = await openPoint(canvas, [
@@ -90,7 +89,7 @@ export async function checkPanAndYaw(scope) {
   ])
   const before = await settled(scope, (now) => now.size >= 2, '방 표시가 없음')
   await mouseDrag(page, start, 70, -40)
-  await settled(scope, turned(before), '끌어도 시점이 바뀌지 않았습니다')
+  await settled(scope, translated(before), '끌어도 시점이 바뀌지 않았습니다')
   await canvas.press('Home')
   await settled(
     scope,
@@ -110,11 +109,11 @@ export async function checkVisitorCamera(browser, origin, errors) {
   const selected = stage.locator('.ui-pin--place.ui-pin--selected')
   assert.equal(await page.getByRole('button', { name: '전체 공간' }).count(), 0)
   await selected.waitFor()
-  await page.getByRole('button', { name: '전체 보기', exact: true }).click()
+  await page.getByRole('button', { name: '중앙으로', exact: true }).click()
   await selected.waitFor({ state: 'detached' })
   await page.waitForTimeout(650)
   const home = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
-  await checkPanAndYaw(stage)
+  await checkPan(stage)
 
   // A press under the tap threshold still opens the room.
   const box = await canvas.boundingBox()
@@ -151,8 +150,13 @@ export async function checkVisitorCamera(browser, origin, errors) {
     '선택한 라벨에서 시작한 드래그가 방을 다시 선택했습니다',
   )
 
-  // Back in the overview the world is seen from the same direction.
+  await page.waitForTimeout(850)
+  const dragged = await pins(stage)
   await page.mouse.wheel(0, 12000)
+  await canvas.press('+')
+  await page.waitForTimeout(250)
+  assert.deepEqual(await pins(stage), dragged)
+  await canvas.press('Home')
   await settled(
     stage,
     shifted(home, 0, 0),
@@ -163,65 +167,14 @@ export async function checkVisitorCamera(browser, origin, errors) {
 
   // The same press dragged past the threshold pans and opens nothing.
   await mouseDrag(page, onRoom, 40, 0)
-  await settled(stage, turned(home), '방 위에서 끌어도 이동하지 않음')
+  await settled(stage, translated(home), '방 위에서 끌어도 이동하지 않음')
   assert.ok(await selected.isHidden(), '끌었는데 방이 열렸습니다')
   await canvas.press('Home')
   await settled(stage, shifted(home, 0, 0), '처음 구도로 돌아오지 않음')
 
-  // Dragging one way stops when the edge of the world reaches the middle
-  // of the screen, and the same limit holds after zooming.
-  const from = { x: box.x + box.width / 2, y: box.y + box.height * 0.25 }
-  const travel = box.height * 0.5
-  const moves = []
-  for (let i = 0; i < 10; i++) {
-    const a = await pins(stage)
-    await mouseDrag(page, from, 0, travel)
-    await page.waitForTimeout(900)
-    const b = await pins(stage)
-    // The original tap target can leave the viewport on a long drag.
-    // Measure the remaining landmarks instead of assuming one stays visible.
-    const deltas = [...a].flatMap(([id, pin]) =>
-      b.has(id) ? [b.get(id).y - pin.y] : [],
-    )
-    assert.ok(deltas.length, '이동 전후에 공통으로 보이는 방이 없습니다')
-    moves.push(
-      deltas.reduce((max, dy) => (Math.abs(dy) > Math.abs(max) ? dy : max)),
-    )
-    if (Math.abs(moves.at(-1)) < 1) break
-  }
-  assert.ok(moves[0] > 50, '끌어도 화면이 이동하지 않았습니다 ' + moves)
-  assert.ok(
-    Math.abs(moves.at(-1)) < 1,
-    '한 방향으로 계속 끌면 월드가 화면 밖으로 나갑니다 ' + moves,
-  )
-  // Low-frame-rate software renderers can still be zooming after 900 ms.
-  const limit = await pins(stage)
-  await canvas.press('=')
-  let last = limit,
-    unchanged = 0
-  const zoomed = await settled(
-    stage,
-    (now) => {
-      unchanged =
-        !shifted(limit, 0, 0)(now) && shifted(last, 0, 0)(now)
-          ? unchanged + 1
-          : 0
-      last = now
-      return unchanged >= 6
-    },
-    '확대 후 카메라가 멈추지 않았습니다',
-  )
-  await mouseDrag(page, from, 0, travel)
-  await page.waitForTimeout(900)
-  const after = await pins(stage)
-  assert.ok(
-    shifted(zoomed, 0, 0)(after),
-    '확대한 뒤에는 이동 범위를 넘어갑니다',
-  )
   await page.close()
 }
 
-/** One finger dragged across a phone's screen moves the view with it. */
 export async function checkTouchPan(page) {
   const stage = page.locator('.stage').first()
   const canvas = stage.locator('canvas').first()

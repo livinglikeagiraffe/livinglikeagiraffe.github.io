@@ -10,34 +10,27 @@ The visitor MUST be able to select rooms from pins and cards and read available 
 - **WHEN** a room has no article
 - **THEN** navigation is available without a broken link
 
-### Requirement: Publication quality
-The visitor bake MUST preserve height-faded transparent emission when the source matches the supported Blender shader graph.
+### Requirement: 고정 시점 탐색
+관람 화면은 배율과 각도를 고정하고 드래그 관성, 방향키와 방 선택으로 평행 이동해야 한다(MUST).
 
-#### Scenario: Supported beam
-- **WHEN** a transparent and emission shader is mixed using the supported height and angle factors
-- **THEN** the derived asset carries the numeric parameters and the visitor viewer blends the light over the room
-
-#### Scenario: Other materials
-- **WHEN** a material has an unrelated graph
-- **THEN** its original rendering policy remains unchanged
-
-### Requirement: 레거시 탐색
-관람 화면은 기존 관성 이동, 확대 범위, 시점 변화와 포인터를 유지하고 방으로 바로 이동할 수 있어야 한다(MUST).
-
-#### Scenario: 첫 방과 전체 보기
+#### Scenario: 첫 방과 중앙 이동
 - **WHEN** 공개 첫 화면을 열면
-- **THEN** 첫 카드의 방을 확대하고, ‘전체 보기’를 누르면 최대 축소 구도로 돌아가며, 방 라벨이나 방에 속한 3D 요소를 선택하면 그 방을 다시 확대한다.
+- **THEN** 첫 카드의 방으로 이동하며 ‘중앙으로’를 누르면 중앙으로 돌아가고 방 라벨이나 물체를 누르면 해당 방으로 이동한다.
 
 #### Scenario: 자유 이동
-- **WHEN** 사용자가 수평으로 끌고 확대하면
-- **THEN** 좌우로 최대 10도 회전하며 고도각은 최대 10도 내려가고 현재 구도에서 최대 2.2배 확대된다.
+- **WHEN** 끌기, 핀치, 휠, 글 읽기가 이어진다
+- **THEN** 시점 방향과 배율이 유지된다.
 
 ### Requirement: 가림을 고려한 베이크
-발행기는 가구별 식별자를 유지하며 보이는 표면에 Cycles 조명을 반영해야 한다(MUST).
+발행기는 가구별 식별자를 유지하며 정사영 배경에 제작자의 조명과 반사, 투명 발광을 포함해야 한다(MUST).
 
 #### Scenario: 정사영 장면 발행
-- **WHEN** 정사영 카메라가 포함된 장면을 베이크하면
-- **THEN** 보이는 표면은 원본 조명을 사용하고 가려진 면은 자체 조명을 유지한다.
+- **WHEN** 정사영 카메라가 포함된 장면을 베이크한다
+- **THEN** 원본의 최종 렌더에 빛줄기가 포함되고 웹에서 중복 합성하지 않는다.
+
+#### Scenario: 이전 발행본
+- **WHEN** 배경 없이 지원하는 빛줄기 매개변수가 있는 발행본을 연다
+- **THEN** 웹에서 그 매개변수로 빛줄기를 합성한다.
 
 ### Requirement: 카드에서 사진과 글로 이동
 모바일에서는 선택한 카드를 끌어 사진과 본문을 연속으로 볼 수 있어야 한다(MUST).

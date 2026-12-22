@@ -259,7 +259,7 @@ const bundledBakes = new Map([
   ['659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6',
    'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'],
   ['d4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765',
-   '509cd24027339c08d9bc810aadcf6b34b37a23e04b33a5d3a98f52bad6b123a3'],
+   '42ce52e17b0d48bdeaf30123cbeb76de33dce351b4141ccbfbbd4cdc59dcf906'],
 ])
 const displayKey = (key) => bundledBakes.get(key) ?? key
 
@@ -331,7 +331,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       const suffix = room === undefined ? '.glb' : room === null ? '.base.glb' : '.' + room + '.webp'
       const file = await env.ASSETS.fetch(new Request(new URL('/data/' + key + suffix, url)))
       if (!file.ok || file.headers.get('content-type')?.includes('text/html')) {
-        if (room) reject(404, '확대 조명이 없습니다.')
+        if (room) reject(404, '배경 이미지를 찾을 수 없습니다.')
         reject(503, '관람용 모델을 불러오지 못했습니다.')
       }
       return new Response(file.body, {

@@ -1,5 +1,5 @@
 import { characterSheet, displayLibrary } from '../shared/character-sheet.mjs'
-import { api, stage, zoomControls } from './ui.js'
+import { api, stage } from './ui.js'
 import { stories, tourRooms } from './room-stories.js'
 import { el, Button, Dialog, Badge, RoomDeck } from './ds/index.js'
 import { openLayoutPreview, openVisitorScene } from './scene.js'
@@ -81,7 +81,7 @@ async function showPreview(state, { title, description, open, approve }) {
     children: [target.host, note],
     footer: [
       Button({
-        label: '전체 공간',
+        label: '중앙으로',
         icon: 'fit',
         variant: 'ghost',
         onClick: () => viewer?.selectRoom(null),
@@ -95,10 +95,7 @@ async function showPreview(state, { title, description, open, approve }) {
       viewer = undefined
     },
   })
-  target.host.append(
-    deck,
-    zoomControls((f) => viewer?.zoom(f), { className: 'preview-zoom' }),
-  )
+  target.host.append(deck)
   dialog.open()
   // Characters of the reviewed world, drawn from the library as it is now.
   let cast = null

@@ -33,45 +33,58 @@ try {
     { timeout: 60000 },
   )
   const buttons = page.locator('.tour-dots button')
-  const first = await buttons.first().getAttribute('aria-label')
-  const ordered = await buttons.evaluateAll((nodes) =>
-    nodes.map((n) => n.ariaLabel),
-  )
-  const id = (label) => data.rooms.find((r) => label === r.label + ' 선택').id
-  async function ready(key) {
-    await page.waitForFunction(
-      (key) => performance.getEntriesByName('riragi-room-ready-' + key).length,
-      key,
-      { timeout: 30000 },
-    )
-  }
-  await ready(id(first))
-  await page.waitForTimeout(500)
-  await page.evaluate(() => {
-    const deltas = (window.frameGaps = [])
-    let last
-    requestAnimationFrame(function tick(t) {
-      if (last) deltas.push(t - last)
-      last = t
-      requestAnimationFrame(tick)
+  const plate = page.locator('.world-plate')
+  const matrix = () =>
+    plate.evaluate((n) => {
+      const m = new DOMMatrix(getComputedStyle(n).transform)
+      return [m.a, m.b, m.c, m.d, m.e, m.f]
     })
-  })
-  for (let i = 1; i < ordered.length; i++) {
-    await buttons.nth(i).tap()
-    await ready(id(ordered[i]))
-    await page.waitForTimeout(390)
-  }
-  const metrics = await page.evaluate(() => {
-    const d = window.frameGaps.sort((a, b) => a - b)
-    return {
-      frames: d.length,
-      p95: d[Math.floor(d.length * 0.95)],
-      max: d.at(-1),
-      over50: d.filter((v) => v > 50).length,
+  const ready = () =>
+    page.waitForSelector('.world-plate[data-ready="true"]', {
+      state: 'attached',
+      timeout: 20000,
+    })
+  const count = await buttons.count()
+  assert.equal(count, data.rooms.length)
+  await ready()
+  await page.waitForTimeout(400)
+  const initial = await matrix()
+  const frames = await page.evaluate(async (count) => {
+    const gaps = [],
+      transforms = [],
+      dots = document.querySelectorAll('.tour-dots button')
+    for (let i = 1; i <= count; i++) {
+      const start = performance.now()
+      dots[i % count].click()
+      let last = start
+      await new Promise((resolve) =>
+        requestAnimationFrame(function frame(t) {
+          if (t > last) gaps.push(t - last)
+          last = t
+          transforms.push(
+            document.querySelector('.world-plate').style.transform,
+          )
+          if (t - start < 400) requestAnimationFrame(frame)
+          else resolve()
+        }),
+      )
+      await new Promise((r) => setTimeout(r, 400))
     }
-  })
-  console.log(origin, ordered.length, 'rooms', metrics)
-  // Pinch twice at the centre, with a missing layer on the way back.
+    gaps.sort((a, b) => a - b)
+    return {
+      n: gaps.length,
+      p95: gaps[Math.floor(gaps.length * 0.95)],
+      max: gaps.at(-1),
+      slow: gaps.filter((n) => n > 50).length,
+      steps: new Set(transforms).size,
+      scales: new Set(transforms.map((t) => t.split('scale')[1])).size,
+    }
+  }, count)
+  console.log(origin, count, frames)
+  assert.ok(frames.steps > count * 2)
+  assert.equal(frames.scales, 1)
+  await ready()
+  assert.deepEqual(await matrix(), initial)
   const touch = (type, r) =>
     cdp.send('Input.dispatchTouchEvent', {
       type,
@@ -92,38 +105,45 @@ try {
     await page.waitForTimeout(700)
   }
   const canvas = page.locator('.stage canvas').first()
-  const before = await canvas.screenshot()
   await pinch()
-  const after = await canvas.screenshot()
-  assert.ok(!before.equals(after))
-  const failed = id(first)
+  await page.mouse.wheel(0, 700)
+  await canvas.press('+')
+  await page.waitForTimeout(400)
+  assert.deepEqual(await matrix(), initial)
+  for (let i = 0; i <= 12; i++)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: i ? 'touchMove' : 'touchStart',
+      touchPoints: [{ x: 120 + 9 * i, y: 300, id: 1 }],
+    })
+  await touch('touchEnd')
+  await page.waitForTimeout(700)
+  assert.notEqual((await matrix())[4], initial[4])
+  assert.deepEqual((await matrix()).slice(0, 4), initial.slice(0, 4))
   let intercepted = false
-  await page.route(model.href + '?room=' + failed, (route) => {
+  await page.route(model.href + '?room=tile-*', (route) => {
     intercepted = true
     return route.abort()
   })
-  await buttons.first().tap()
-  await page.waitForTimeout(980)
+  await buttons.last().tap()
+  await page.waitForTimeout(800)
   assert.ok(intercepted)
-  await pinch()
-  const card = page.locator('.tour-card:not([inert])').first()
   assert.ok(
-    (await card.innerText()).includes(
-      data.rooms.find((r) => r.id === failed).label,
-    ),
+    await plate
+      .locator('img:not([data-tile])')
+      .evaluate((n) => n.naturalWidth > 0),
   )
-  await buttons.nth(1).tap()
-  await page.waitForTimeout(900)
-  assert.ok(
-    (await card.innerText()).includes(
-      data.rooms.find((r) => r.id === id(ordered[1])).label,
-    ),
-  )
+  await page.unroute(model.href + '?room=tile-*')
+  await buttons.first().tap()
+  await page.waitForTimeout(800)
+  await ready()
+  assert.deepEqual(await matrix(), initial)
   assert.ok(
     await canvas.evaluate((e) => !e.getContext('webgl2').isContextLost()),
   )
   assert.deepEqual(errors, [])
-  console.log('pinch, failed layer, next room, WebGL context OK')
+  console.log(
+    'fixed scale, touch pan, failed tile, next room, WebGL context OK',
+  )
 } finally {
   await browser.close()
 }

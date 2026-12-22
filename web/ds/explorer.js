@@ -122,7 +122,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     const title = room.title || page?.title || room.label
     const preview = Boolean(reader && page?.date)
     const card = el('article', { class: 'tour-card', 'data-room': room.id })
-    const action = preview ? '사진 보기' : page ? '글 읽기' : '공간 확대'
+    const action = preview ? '사진 보기' : page ? '글 읽기' : '공간으로 이동'
     const copy = el(
       'button',
       {

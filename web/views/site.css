@@ -36,6 +36,16 @@
     min-height: 420px;
     background: var(--color-scene);
   }
+  .world-plate {
+    position: absolute;
+    pointer-events: none;
+    transform-origin: 0 0;
+  }
+  .world-plate img {
+    position: absolute;
+    max-width: none;
+    max-height: none;
+  }
   .stage canvas,
   .stage__markers {
     position: absolute;

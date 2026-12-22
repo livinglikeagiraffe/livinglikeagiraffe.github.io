@@ -8,7 +8,7 @@ import {
 import { checkLightHandles, turnLightHandle } from './light-handles.mjs'
 import {
   checkArticleNavigation,
-  checkPanAndYaw,
+  checkPan,
   checkTouchPan,
   checkVisitorCamera,
 } from './visitor-camera-browser.mjs'
@@ -623,7 +623,7 @@ try {
   await page.getByRole('button', { name: '미리보기', exact: true }).click()
   const preview = page.getByRole('dialog', { name: '배치 미리보기' })
   // The preview shows the layout from the visitor's fixed direction.
-  await checkPanAndYaw(preview)
+  await checkPan(preview)
   await preview
     .getByRole('button', { name: '멘탈 사우나', exact: true })
     .click()
@@ -761,7 +761,7 @@ try {
     assert.ok(!scripts.some((u) => /\/assets\/studio-(?!characters-)/.test(u)))
     await mobile.goto(origin)
     await mobile.locator('.ui-pin--place.ui-pin--selected').waitFor()
-    await mobile.getByRole('button', { name: '전체 보기', exact: true }).tap()
+    await mobile.getByRole('button', { name: '중앙으로', exact: true }).tap()
     await mobile.waitForTimeout(650)
     await checkTouchPan(mobile)
     await mobile.getByRole('button', { name: '운동회', exact: true }).tap()
@@ -775,7 +775,7 @@ try {
     const { width, height } = mobile.viewportSize()
     await mobile.setViewportSize({ width: height, height: width })
     await mobile.getByRole('button', { name: '닫기', exact: true }).tap()
-    await mobile.getByRole('button', { name: '전체 보기', exact: true }).tap()
+    await mobile.getByRole('button', { name: '중앙으로', exact: true }).tap()
     assert.equal(await mobile.getByRole('button', { name: '전체 공간' }).count(), 0)
     assert.equal(await mobile.getByRole('button', { name: /^(확대|축소)$/ }).count(), 0)
     await mobile.route('**/api/world/*', (r) => r.abort())

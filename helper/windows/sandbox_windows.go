@@ -107,6 +107,9 @@ func isolated(root, work string, scriptArgs []string) error {
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{JobMemoryLimit: 6 << 30}
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_JOB_MEMORY | windows.JOB_OBJECT_LIMIT_JOB_TIME | windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	limits.BasicLimitInformation.PerJobUserTimeLimit = 900 * 10000000
+	if len(scriptArgs) > 1 && (scriptArgs[1] == "publish" || scriptArgs[1] == "publish-handoff") {
+		limits.BasicLimitInformation.PerJobUserTimeLimit = 7200 * 10000000
+	}
 	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
 	if err != nil {
 		return err

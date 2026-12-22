@@ -21,15 +21,14 @@ import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
+import { mountPlate } from './plate.js'
 import { detailTexture } from './detail-texture.js'
 import { installSurfaceLight } from './surface-light.js'
 import {
   Navigation,
-  explorationPose,
   bindExploration,
-  roomPan,
   easeCamera,
-  readerHeight,
+  viewHeight,
 } from './exploration.js'
 import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
@@ -145,17 +144,40 @@ async function openScene(
   }
   const motion = clayMotion(scene, camera)
   motion.set(state.layout.defaults?.clayMotion)
-  for (const mesh of imported.meshes) motion.include(mesh)
+
   const nodes = [...imported.meshes, ...imported.transformNodes]
   const extras = (n) => n?.metadata?.gltf?.extras || {}
   const rooms = new Map(
     nodes.filter((n) => extras(n).roomId).map((n) => [extras(n).roomId, n]),
   )
-  const detail = !draft && detailTexture(scene,rooms,state.layerURL,() => {
+  const plate = !draft && [...rooms.values()].map(n => extras(n).plate).find(Boolean)
+  const backdrop = plate ? mountPlate(view.canvas, plate, state.layerURL) : null
+  const staticOnly = backdrop && !state.layout.characters?.length
+  if (backdrop) {
+    scene.clearColor = floorBackground.clone()
+    scene.clearColor.set(0, 0, 0, 0)
+    scene.skipPointerMovePicking = true
+    // Keep proxies pickable. Only a moving foreground needs their depth.
+    if (staticOnly) {
+      view.canvas.style.opacity = '0'
+      const empty = { data: [], length: 0 }
+      scene.getActiveMeshCandidates = () => empty
+    } else {
+      const mask = new StandardMaterial('배경 가림', scene)
+      mask.disableLighting = true
+      mask.disableColorWrite = true
+      mask.backFaceCulling = false
+      for (const m of imported.meshes)
+        if (!m.sourceMesh && m.getTotalVertices()) m.material = mask
+    }
+  } else {
+    for (const mesh of imported.meshes) motion.include(mesh)
+  }
+  const detail = draft || plate ? null : detailTexture(scene,rooms,state.layerURL,() => {
     roomAppearance++
     wake()
   })
-  if (!draft) installSurfaceLight(imported.meshes, detail?.state)
+  if (!draft && !plate) installSurfaceLight(imported.meshes, detail?.state)
   // Floor footprints are measured once, before any furniture is added.
   const roomBounds = new Map(
     [...rooms].map(([id, n]) => {
@@ -434,10 +456,7 @@ async function openScene(
         )
       }
   }
-  let readerInset = 0,
-    photoInset = 0,
-    photoWeight = 0,
-    rightInset = 0,
+  let rightInset = 0,
     bottomInset = 0,
     flight = 0,
     insetFlight = 0
@@ -454,92 +473,50 @@ async function openScene(
     )
   const origin = rig ? v(rig.slice(0, 3)) : center.clone()
   const panSpan = rig?.[3] ?? Math.max(worldSize.x, worldSize.z, 1)
-  const radius = rig?.[4] ?? 150
-  const baseWidth =
-    explore && rig ? rig[5] : tour ? overviewWidth * 0.87 : overviewWidth
-  const baseHeight = explore && rig ? rig[6] : overviewHeight
+  const span = plate ? plate.span : [rig?.[5] ?? overviewWidth, rig?.[6] ?? overviewHeight]
+  const right = plate ? v(plate.right) : new Vector3(Math.sin(alpha), 0, -Math.cos(alpha))
+  const up = plate ? v(plate.up) : new Vector3(-Math.cos(alpha)*Math.cos(beta), Math.sin(beta), -Math.sin(alpha)*Math.cos(beta))
+  const normal = Vector3.Cross(right, up).normalize()
+  if (tour) {
+    camera.setTarget(origin.clone())
+    camera.upVector = up.clone()
+    camera.setPosition(origin.add(normal.scale(rig?.[4] ?? 150)))
+    camera.rebuildAnglesAndRadius()
+  }
   const destinations = new Map()
-  let panLimit = 0.22,
-    zoomLimit = 1
-  if (tour)
-    for (const id of rooms.keys()) {
-      const delta = roomCenter(id).subtract(origin)
-      const pan = roomPan(alpha, panSpan, delta.x, delta.z)
-      panLimit = Math.max(panLimit, ...pan.map((v) => Math.abs(v) + 0.06))
-      const factor =
-        state.layout.roomTours?.find((r) => r.room === id)?.zoom ?? 1
-      zoomLimit = Math.max(
-        zoomLimit,
-        (Math.max(baseWidth / 34, baseHeight / 28) * factor - 1) / 1.2,
-      )
-      const { min, max } = roomBounds.get(id)
-      destinations.set(id, {
-        pan,
-        lift: delta.y,
-        factor,
-        size: max.subtract(min),
-      })
-    }
-  const nav = new Navigation(panLimit, zoomLimit)
+  const sizes = []
+  if (tour) for (const [id,{min,max}] of roomBounds) {
+    const delta = roomCenter(id).subtract(origin)
+    const size = max.subtract(min)
+    sizes.push(Math.max(size.x,size.z))
+    const pan = [right,up].map(axis => Vector3.Dot(axis,delta)/panSpan)
+    destinations.set(id, { pan, size })
+  }
+  // Choose a representative room once. Neither the selected room nor the
+  // article sheet can change this scale.
+  sizes.sort((a,b)=>a-b)
+  const roomSize = sizes[Math.floor(sizes.length/2)] || panSpan
+  const nav = new Navigation(Math.max(...span)/(2*panSpan))
   function pose() {
-    const p = explorationPose(alpha, elevation, panSpan, nav)
-    camera.alpha = p.alpha
-    camera.beta = p.beta
-    camera.radius = radius * p.distance
-    camera.target.copyFromFloats(
-      origin.x + p.dx,
-      origin.y + nav.lift,
-      origin.z + p.dz,
-    )
-    zoom = p.zoom
+    camera.target.copyFrom(origin)
+      .addInPlace(right.scale(nav.pan[0]*panSpan))
+      .addInPlace(up.scale(nav.pan[1]*panSpan))
   }
   function resize(skipEngine = false) {
     if (skipEngine !== true) engine.resize()
-    const aspect =
-      view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
-    const width = !tour && focus ? 45 : baseWidth
-    const height = !tour && focus ? 33 : baseHeight
-    // Reserve the desktop card's footprint only at the wide end of the
-    // zoom range. Phones already reserve the deck through bottomInset.
-    const overviewInset =
-      closeUp && cardBounds && view.canvas.clientWidth > 760
-        ? Math.min(0.4, 1 - cardBounds.top / Math.max(1, view.canvas.clientHeight)) *
-          easeCamera(Math.max(0, 2 - zoom))
-        : 0
-    const visibleWidth = 1 - rightInset,
-      visibleHeight = 1 - Math.max(bottomInset, overviewInset)
-    const room = (rightInset > 0 || photoWeight > 0) && destinations.get(focus)
-    const normalHeight =
-      Math.max(
-        width / (aspect * (room ? 1 : visibleWidth)),
-        height / (room ? 1 : visibleHeight),
-      ) / zoom
-    let scale = 1 / normalHeight
-    if (room) {
-      // Blend projected scales so that a change of panel position never
-      // zooms out to the whole world in the middle of the transition.
-      function fit(w, h, factor = room.factor) {
-        const framed = readerHeight(
-          room.size,
-          camera.alpha,
-          camera.beta,
-          (aspect * w) / h,
-          factor,
-        )
-        return Number.isFinite(framed) && framed > 0
-          ? h / framed
-          : 1 / normalHeight
-      }
-      const articleWeight = readerInset
-        ? Math.min(1, rightInset / readerInset)
-        : 0
-      scale =
-        (1 - photoWeight - articleWeight) / normalHeight +
-        // Leave space at the sheet edge and cap custom room zoom in the preview.
-        photoWeight * fit(1, (1 - photoInset) * 0.94, Math.min(room.factor, 1)) +
-        articleWeight * fit(1 - readerInset, 1)
+    const w = Math.max(1,view.canvas.clientWidth), h = Math.max(1,view.canvas.clientHeight)
+    const aspect = w/h
+    const visibleWidth = 1-rightInset, visibleHeight = 1-bottomInset
+    const width = focus ? 45 : overviewWidth
+    const height = focus ? 33 : overviewHeight
+    let half = tour
+      ? viewHeight(w,h,roomSize*(w<=760 ? 1.05 : 1.42),span)/2
+      : Math.max(width/aspect,height)/(2*zoom)
+    // Snap near-native displays to one physical pixel per source pixel.
+    if (backdrop) {
+      const native = h * span[1] * window.devicePixelRatio / (2 * plate.height)
+      if (Math.abs(native / half - 1) < .08) half = native
     }
-    const half = 0.5 / scale
     camera.orthoTop = half * visibleHeight
     camera.orthoBottom = camera.orthoTop - 2 * half
     camera.orthoLeft = -half * aspect * visibleWidth
@@ -563,19 +540,14 @@ async function openScene(
     step(start)
     return () => cancelAnimationFrame(frame)
   }
-  function setViewportInsets(right, bottom, instant = false, preview = false) {
+  function setViewportInsets(right, bottom, instant = false) {
     if (!tour) return
     if (insetFlight) insetFlight()
-    // Retain the full panel width throughout the closing animation.
-    if (right) readerInset = right
-    if (preview) photoInset = bottom
-    const weight = photoWeight
     const x = rightInset,
       y = bottomInset
     if (instant) {
       rightInset = right
       bottomInset = bottom
-      photoWeight = Number(preview)
       resize()
       wake()
       return
@@ -583,10 +555,11 @@ async function openScene(
     insetFlight = tween((t) => {
       rightInset = x + (right - x) * t
       bottomInset = y + (bottom - y) * t
-      photoWeight = weight + (Number(preview) - weight) * t
     }, readerMs)
   }
+  let flyingTo = null
   function cancelFlight() {
+    flyingTo = null
     if (flight) flight()
     flight = null
   }
@@ -597,40 +570,15 @@ async function openScene(
     if (tour) {
       control?.stop()
       const [x, y] = nav.pan
-      const level = nav.zoom,
-        lift = nav.lift
       const destination = destinations.get(id)
-      const [toX, toY] = destination?.pan ?? [0, 0]
-      const aspect =
-        view.canvas.clientWidth / Math.max(1, view.canvas.clientHeight)
-      let fit =
-        Math.max(baseWidth / aspect, baseHeight) / Math.max(34 / aspect, 28)
-      if (closeUp && destination) {
-        // Match the projected room at the final yaw and pitch, including
-        // the space taken by the mobile deck. Preserve Studio zoom overrides.
-        const poseAtRoom = explorationPose(alpha, elevation, panSpan, {
-          pan: destination.pan, limit: nav.limit, zoom: 1,
-        })
-        const available = 1 - bottomInset
-        const framed = readerHeight(
-          destination.size, poseAtRoom.alpha, poseAtRoom.beta,
-          aspect / available, 1.12,
-        )
-        if (Number.isFinite(framed) && framed > 0)
-          fit = Math.max(baseWidth / aspect, baseHeight / available) * available / framed
-      }
-      const toZoom = destination
-        ? Math.max(0.1, (fit * destination.factor - 1) / 1.2)
-        : 0
-      nav.frameRoom(toZoom)
+      const [toX,toY] = destination?.pan ?? [0,0]
+      flyingTo = [toX, toY]
       const quick = closeUp && destination && !reading && view.canvas.clientWidth <= 760
       flight = tween(
         (t) => {
           nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
+          if (t === 1) flyingTo = null
           nav.target = [...nav.pan]
-          nav.zoom = nav.targetZoom = level + (toZoom - level) * t
-          nav.lift = nav.targetLift =
-            lift + ((destination?.lift ?? 0) - lift) * t
           pose()
         },
         instant ? 0 : quick ? 260 : closeUp && !destination ? 300 : reading ? readerMs : 540,
@@ -656,7 +604,7 @@ async function openScene(
   }
   function magnify(factor, point) {
     cancelFlight()
-    if(control)return control.zoomBy(factor>1?.1:-.1)
+    if (tour) return
     const next = Math.min(10, Math.max(0.5, zoom * factor))
     if (point && next !== zoom) {
       // Keep the point under the pointer stationary as the orthographic window shrinks.
@@ -709,7 +657,7 @@ async function openScene(
   )
   let pinchDistance = 0,
     multiTouch = false
-  function span(touches) {
+  function touchSpan(touches) {
     return Math.hypot(
       touches[0].clientX - touches[1].clientX,
       touches[0].clientY - touches[1].clientY,
@@ -725,7 +673,7 @@ async function openScene(
           return
         }
         multiTouch = true
-        const distance = span(t)
+        const distance = touchSpan(t)
         if (type === 'touchmove' && pinchDistance > 0 && distance > 0) {
           event.preventDefault()
           magnify(distance / pinchDistance, {
@@ -739,9 +687,14 @@ async function openScene(
     )
   }
   const deck = explore && view.host.querySelector('.tour-deck')
+  const controls = tour ? [...view.host.querySelectorAll('.tour-overview,.tour-links,.tour-brand')] : []
+  let occupied = []
   let cardBounds
   // Pin metrics change when crossing the desktop breakpoint.
   const obs = new ResizeObserver(() => {
+    occupied = controls.map(n=>({
+      left:n.offsetLeft, top:n.offsetTop, right:n.offsetLeft+n.offsetWidth, bottom:n.offsetTop+n.offsetHeight
+    }))
     if (deck)
       cardBounds = {
         left: deck.offsetLeft,
@@ -760,6 +713,7 @@ async function openScene(
     wake()
   })
   obs.observe(view.host)
+  for(const n of controls) obs.observe(n)
   if (deck) obs.observe(deck)
   const previous = { x: 0, y: 0 }
   // The primary pointer's last place while it may pan; null otherwise.
@@ -856,7 +810,7 @@ async function openScene(
         const unit =
           (camera.orthoTop - camera.orthoBottom) /
           (Math.max(1, view.canvas.clientHeight) * panSpan)
-        return [unit, unit / Math.max(0.35, Math.cos(camera.beta))]
+        return [unit, unit]
       },
       pose: (moving) => {
         pose()
@@ -870,7 +824,7 @@ async function openScene(
             Math.hypot(nav.pan[0] - room.pan[0], nav.pan[1] - room.pan[1]) *
               panSpan >
               Math.min(room.size.x, room.size.z) / 2
-          if (!nav.roomZoom || (away && !nav.returnFrom)) {
+          if (away) {
             focus = null
             markers()
             onRoom?.(null, { keepCard: true })
@@ -902,14 +856,16 @@ async function openScene(
   markers()
   resize()
   view.loading.hidden = true
-  let drawUntil = performance.now() + 1200,
+  let dirty = true, drawUntil = performance.now() + 1200,
     ready = false
   const wake = () => {
+    dirty = true
     drawUntil = performance.now() + 1250
   }
   for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
-    view.host.addEventListener(event, wake, { passive: true })
+    view.host.addEventListener(event, wake, { passive: true, signal: gestures.signal })
   engine.onContextRestoredObservable.add(() => {
+    firstRender = true
     detail?.reset()
     roomAppearance++
     illumination?.invalidateShadows()
@@ -978,7 +934,7 @@ async function openScene(
     window.devicePixelRatio,
   )
   resolution.start()
-  let stageRenderer = null
+  let stageRenderer = null, firstRender = true
   engine.runRenderLoop(() => {
     if (view.host.inert || document.hidden) return resolution.pause()
     if (resolution.density(window.devicePixelRatio)) wake()
@@ -991,29 +947,22 @@ async function openScene(
       ready &&
       !motionFrame &&
       !animating() &&
-      performance.now() > drawUntil &&
+      (backdrop ? !dirty : performance.now() > drawUntil) &&
       !camera.inertialAlphaOffset &&
       !camera.inertialBetaOffset
     if (idle && !resolution.settle()) return
     if (stageRenderer) return stageRenderer()
-    if (ready && !idle) resolution.frame(performance.now())
+    if (!staticOnly && ready && !idle) resolution.frame(performance.now())
+    dirty = false
     if (detail && ready) {
-      let selected = focus
-      if (!focus && nav.zoom > .65 && !nav.dragging && !nav.returnFrom) {
-        // Free pinch/pan may centre a room without selecting its card.
-        let nearest = Infinity
-        for (const [id, dest] of destinations) {
-          const d = Math.hypot(nav.pan[0]-dest.pan[0],nav.pan[1]-dest.pan[1])*panSpan
-          if (d < nearest && d < Math.max(dest.size.x,dest.size.z) * .55) {
-            nearest = d
-            selected = id
-          }
-        }
-      }
-      detail.select(selected)
-      detail.tick(performance.now(), [nav.zoom,...nav.pan,nav.lift].join(),nav.dragging)
+      detail.select(focus)
+      detail.tick(performance.now(), nav.pan.join(), nav.dragging)
     }
-    scene.render()
+    if (staticOnly && ready && !firstRender) scene.updateTransformMatrix(true)
+    else {
+      scene.render()
+      if (ready) firstRender = false
+    }
     const width = view.canvas.clientWidth,
       height = view.canvas.clientHeight
     const port = camera.viewport.toGlobal(width, height)
@@ -1024,6 +973,12 @@ async function openScene(
         scene.getTransformMatrix(),
         port,
       )
+    if (backdrop) {
+      const p = project(v(plate.eye))
+      const px = height / (camera.orthoTop - camera.orthoBottom)
+      const target = flyingTo?.map((n,i) => (n-nav.pan[i])*panSpan*px)
+      backdrop.draw(p.x, p.y, px*span[0]/plate.width, px*span[1]/plate.height, width, height, target)
+    }
     const activePin =
       selectedLight && marks.find((m) => m.light === selectedLight)
     const anchor = activePin?.pos()
@@ -1066,12 +1021,18 @@ async function openScene(
       if (tour && m.node.classList.contains('ui-pin--place')) {
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
-        const belowHeader = width <= 760 && (x < 128 || x > width - 110)
-        y = Math.max(y, belowHeader ? 96 : m.height / 2 + 8)
+        const headerBottom = occupied.reduce((edge, r) => r.top < height/2 ? Math.max(edge,r.bottom) : edge,0)
+        y = Math.max(y, (width <= 760 ? headerBottom : 0) + m.height/2+8)
         const overCard = cardBounds && x + m.width / 2 > cardBounds.left &&
           x - m.width / 2 < cardBounds.right
         const ceiling = overCard ? cardBounds.top - m.height / 2 - 10 : height - m.height/2
         y = Math.min(y, ceiling)
+        for (const rect of occupied) {
+          const gap = m.height/2 + 8
+          if(x+m.width/2>rect.left && x-m.width/2<rect.right &&
+             y>rect.top-gap && y<rect.bottom+gap)
+            y = rect.top < height/2 ? rect.bottom+gap : rect.top-gap
+        }
         const spacing=m.height+5
         const overlap=cy=>placed.some(b=>Math.abs(x-b.x)<(m.width+b.width)/2+2&&Math.abs(cy-b.y)<spacing)
         if(overlap(y)){
@@ -1184,6 +1145,8 @@ async function openScene(
       cancelFlight()
       if(insetFlight)insetFlight()
       detail?.dispose()
+      if (staticOnly) view.canvas.style.removeProperty('opacity')
+      backdrop?.dispose()
       gestures.abort()
       obs.disconnect()
       scene.dispose()

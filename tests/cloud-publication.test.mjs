@@ -962,7 +962,7 @@ test('corrected v25 is only available while its source publication is accessible
 
 test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디오 발행은 그대로 제공한다', async () => {
   const original = 'd4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765'
-  const updated = '509cd24027339c08d9bc810aadcf6b34b37a23e04b33a5d3a98f52bad6b123a3'
+  const updated = '42ce52e17b0d48bdeaf30123cbeb76de33dce351b4141ccbfbbd4cdc59dcf906'
   const file = fs.readFileSync(new URL('../web/public/data/' + updated + '.glb', import.meta.url))
   assert.equal(createHash('sha256').update(file).digest('hex'), updated)
   const gltf = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)))
@@ -990,7 +990,7 @@ test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디
   assert.equal((await read(original, updated)).status, 200)
   const base = await read(original, updated, null, '?base=1', '.base.glb')
   assert.equal(base.headers.get('content-type'), 'model/gltf-binary')
-  const layer = await read(original, updated, null, '?room=plaza', '.plaza.webp')
+  const layer = await read(original, updated, null, '?room=tile-0', '.tile-0.webp')
   assert.equal(layer.headers.get('content-type'), 'image/webp')
   assert.equal((await read('next', updated, null, '?room=plaza')).status, 404)
   assert.equal((await (await read('next', null, original)).json()).asset, '/api/world/next')

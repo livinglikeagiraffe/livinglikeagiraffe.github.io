@@ -116,11 +116,11 @@ async function optimize(input, output, expectedRooms, visitor) {
       level: 'medium',
       // At 12 bits the UV rounding error alone reaches half a 4K texel.
       // Preserve thin edges and keep adjacent triangles on the same chart.
-      ...(visitor && baked ? { quantizePosition: 16, quantizeTexcoord: 16 } : {}),
+      ...(visitor ? { quantizePosition: 16, quantizeTexcoord: 16 } : {}),
     }),
   )
   let bytes = Buffer.from(await io.writeBinary(doc))
-  if (visitor && baked) bytes = await addRoomLayers(bytes, path.dirname(input), expectedRooms)
+  if (visitor) bytes = await addRoomLayers(bytes, path.dirname(input), expectedRooms)
   const reopened = await io.readBinary(bytes)
   const after = identities(reopened)
   if (

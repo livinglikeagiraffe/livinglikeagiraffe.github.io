@@ -290,7 +290,7 @@ async function visit(data, sceneModule) {
     brand,
     links,
     Button({
-      label: '전체 보기',
+      label: '중앙으로',
       icon: 'fit',
       className: 'tour-overview',
       onClick: () => select(null),

@@ -26,7 +26,10 @@ export async function renderVisitor(
   signal?.throwIfAborted()
   // One isolated worker per window keeps allocations and the CPU timeout
   // bounded independently of the room count. Never render from reduced meshes.
-  if (fs.existsSync(path.join(work, 'surface.depth'))) {
+  if (
+    !fs.existsSync(path.join(work, 'plate.json')) &&
+    fs.existsSync(path.join(work, 'surface.depth'))
+  ) {
     for (const [index, id] of rooms.entries()) {
       signal?.throwIfAborted()
       await blender('detail-' + id, source, work, input, signal)
@@ -34,6 +37,7 @@ export async function renderVisitor(
     }
   }
   signal?.throwIfAborted()
+  onStage('베이크', 100)
   onStage('최적화')
   const candidate = path.join(work, 'world.glb')
   await optimizeVisitor(path.join(work, 'raw.glb'), candidate, rooms)

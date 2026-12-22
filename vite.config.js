@@ -22,6 +22,9 @@ export default defineConfig({
               source,
             })
           emit('.base.glb', roomLayer(bytes, null))
+          for (const i of doc.asset.extras?.tiles?.keys() ?? []) {
+            emit('.tile-' + i + '.webp', roomLayer(bytes, 'tile-' + i))
+          }
           for (const node of doc.nodes) {
             if (!node.extras?.roomLight) continue
             const id = node.extras.roomId
