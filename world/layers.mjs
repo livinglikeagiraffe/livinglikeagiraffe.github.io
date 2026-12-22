@@ -17,6 +17,7 @@ const steps = [
   { lossless: true, effort: 4 },
   { nearLossless: true, quality: 80, effort: 4 },
   { nearLossless: true, quality: 60, effort: 4 },
+  { nearLossless: true, quality: 40, effort: 4 },
   { quality: 98, smartSubsample: true, effort: 4 },
   { quality: 94, smartSubsample: true, effort: 4 },
 ]
