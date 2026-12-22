@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { roomLayer } from '../shared/room-layers.mjs'
 import { addPlate } from '../world/layers.mjs'
 import { visibleTiles } from '../web/plate.js'
+import { spread } from '../web/plate-surround.js'
 import { validateResult } from '../cloud/glb.mjs'
 
 const bytes = fs.readFileSync(
@@ -68,4 +69,24 @@ test('경계와 마지막 불완전한 타일까지 원본과 같다', async () 
     .raw()
     .toBuffer()
   assert.deepEqual(await sharp(layer).raw().toBuffer(), crop)
+})
+
+test('그림 밖 여백은 가장자리 색에서 이어지고 멀어질수록 줄무늬가 없다', () => {
+  const width = 40,
+    height = 30,
+    margin = 40
+  // Every other column is bright: stretched outwards it would draw stripes.
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++)
+    pixels.set((i % width) % 2 ? [120, 160, 60, 255] : [80, 120, 20, 255], i * 4)
+  const out = spread(pixels, width, height, margin)
+  const outer = width + 2 * margin
+  const red = (x, y) => out[((y + margin) * outer + x + margin) * 4]
+  for (let x = 0; x < width; x++) {
+    assert.equal(red(x, 0), pixels[x * 4])
+    assert.ok(Math.abs(red(x, -10) - red(x + 1, -10)) <= 4)
+    assert.ok(Math.abs(red(x, -margin) - red(x + 1, -margin)) <= 2)
+    assert.ok(Math.abs(red(x, height + margin - 1) - 100) <= 12)
+  }
+  for (let i = 3; i < out.length; i += 4) assert.equal(out[i], 255)
 })

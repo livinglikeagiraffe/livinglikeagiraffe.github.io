@@ -1,3 +1,5 @@
+import { plateSurround } from './plate-surround.js'
+
 // Both renderers share tile selection. Tiles use the original raster
 // coordinates, including a shared border, regardless of the device density.
 export function visibleTiles(frame, left, top, right, bottom) {
@@ -27,6 +29,7 @@ export function visibleTiles(frame, left, top, right, bottom) {
 function viewportPainter(ctx, preview, frame) {
   const surface = ctx.canvas
   let view,
+    surround = null,
     pending = 0
 
   function paint() {
@@ -36,26 +39,21 @@ function viewportPainter(ctx, preview, frame) {
     const rx = surface.width / w,
       ry = surface.height / h
     ctx.setTransform(rx * sx, 0, 0, ry * sy, rx * x, ry * y)
-    const pw = preview.naturalWidth,
-      ph = preview.naturalHeight
-    if (pw && ph) {
-      // Repeat the outermost preview pixels into any exposed margin.
-      // Each axis has at most three segments (leading, image, trailing).
-      const segments = (length, pixels, offset, scale, size) => {
-        const pad = (length * frame.padding) / (pixels - 2 * frame.padding)
-        const start = -offset / scale,
-          end = (size - offset) / scale
-        const list = [[0, pixels, -pad, length + 2 * pad]]
-        if (start < -pad) list.push([0, 1, start, -pad - start + 1])
-        if (end > length + pad)
-          list.push([pixels - 1, 1, length + pad - 1, end - length - pad + 1])
-        return list
-      }
-      const cols = segments(frame.width, pw, x, sx, w)
-      const rows = segments(frame.height, ph, y, sy, h)
-      for (const [u, sw, left, dw] of cols)
-        for (const [v, sh, top, dh] of rows)
-          ctx.drawImage(preview, u, v, sw, sh, left, top, dw, dh)
+    if (surround) {
+      const { canvas, left, top, width, height } = surround
+      ctx.drawImage(canvas, left, top, width, height)
+      const p = frame.padding
+      ctx.drawImage(
+        preview,
+        p,
+        p,
+        preview.naturalWidth - 2 * p,
+        preview.naturalHeight - 2 * p,
+        0,
+        0,
+        frame.width,
+        frame.height,
+      )
     }
     // Canvas fallback children own the same decoded tile cache as desktop.
     for (const img of surface.children) {
@@ -97,6 +95,10 @@ function viewportPainter(ctx, preview, frame) {
       if (pending) cancelAnimationFrame(pending)
       paint()
     },
+    show(around) {
+      surround = around
+      this.refresh()
+    },
     refresh() {
       if (!pending) pending = requestAnimationFrame(paint)
     },
@@ -120,7 +122,8 @@ export function mountPlate(canvas, frame, url) {
   preview.src = 'data:image/webp;base64,' + frame.preview
   preview.onload = () => {
     root.prepend(preview)
-    if (painter) return painter.refresh()
+    const around = plateSurround(preview, frame)
+    if (painter) return painter.show(around)
     const x = (padding * width) / (preview.naturalWidth - 2 * padding)
     const y = (padding * height) / (preview.naturalHeight - 2 * padding)
     Object.assign(preview.style, {
@@ -128,20 +131,16 @@ export function mountPlate(canvas, frame, url) {
       top: -y + 'px',
       width: width + 2 * x + 'px',
       height: height + 2 * y + 'px',
+      clipPath: `inset(${y}px ${x}px)`,
     })
+    const outside = new Image()
+    outside.src = around.canvas.toDataURL()
+    for (const side of ['left', 'top', 'width', 'height'])
+      outside.style[side] = around[side] + 'px'
+    root.prepend(outside)
   }
-  // At overview scale the screen may extend far beyond the padded image.
-  // Stretch only the outermost preview pixels into the remaining margins.
-  const edges = painter ? null : document.createElement('div')
   if (painter) canvas.after(root)
-  else {
-    edges.className = 'world-edges'
-    edges.setAttribute('aria-hidden', 'true')
-    edges.style.borderImageSource = 'url("' + preview.src + '")'
-    edges.style.borderImageSlice = '1'
-    edges.hidden = true
-    canvas.before(edges, root)
-  }
+  else canvas.before(root)
   const cache = new Map()
   let wanted = [],
     last = '',
@@ -204,29 +203,6 @@ export function mountPlate(canvas, frame, url) {
       } else {
         root.style.transform =
           'translate3d(' + x + 'px,' + y + 'px,0) scale(' + sx + ',' + sy + ')'
-        if (preview.naturalWidth && (sx * width < w || sy * height < h)) {
-          const padX =
-            (padding * width * sx) / (preview.naturalWidth - 2 * padding)
-          const padY =
-            (padding * height * sy) / (preview.naturalHeight - 2 * padding)
-          const gaps = [
-            y - padY,
-            w - x - width * sx - padX,
-            h - y - height * sy - padY,
-            x - padX,
-          ]
-          edges.hidden = gaps.every((d) => d <= 0)
-          if (!edges.hidden) {
-            // Keep the strip aligned to the preview even if its other axis
-            // extends past the viewport (especially on a portrait screen).
-            edges.style.inset = gaps
-              .map((d) => Math.min(0, Math.round(d)) + 'px')
-              .join(' ')
-            edges.style.borderImageWidth = gaps
-              .map((d) => Math.max(0, Math.ceil(d) + 1) + 'px')
-              .join(' ')
-          }
-        } else edges.hidden = true
       }
       // Keep the departing detail briefly without requesting any new area.
       if (overview?.departing) return
@@ -291,7 +267,6 @@ export function mountPlate(canvas, frame, url) {
       for (const img of cache.values()) img?.removeAttribute('src')
       cache.clear()
       root.remove()
-      edges?.remove()
       if (painter) painter.dispose()
     },
   }

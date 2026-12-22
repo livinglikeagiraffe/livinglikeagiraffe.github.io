@@ -36,13 +36,6 @@
     min-height: 420px;
     background: var(--color-scene);
   }
-  .world-edges {
-    position: absolute;
-    inset: 0;
-    border-style: solid;
-    border-width: 0;
-    pointer-events: none;
-  }
   .world-plate {
     position: absolute;
     pointer-events: none;
