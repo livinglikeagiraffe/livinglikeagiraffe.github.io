@@ -19,6 +19,7 @@ function pipelineFingerprint() {
     new URL('./blender.mjs', import.meta.url),
     new URL('./render-visitor.mjs', import.meta.url),
     new URL('./blend-handoff.mjs', import.meta.url),
+    new URL('../shared/room-layers.mjs', import.meta.url),
     new URL('../package-lock.json', import.meta.url),
   )
   const hash = createHash('sha256')

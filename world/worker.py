@@ -76,7 +76,10 @@ def run(command, source, out, request=None):
         apply_web_lights(scene, data.get("lights", []))
         source_lights.apply(scene, data.get("sourceLights", []))
         scene["handoff"] = data["handoff"]
-    if command == "download":
+    if command.startswith("detail-"):
+        from detail import render_detail
+        render_detail(scene, out, command.removeprefix("detail-"))
+    elif command == "download":
         save(out / "world.blend")
         inventory(load(out / "world.blend"))
     elif command in {"studio", "publish", "publish-handoff"}:
@@ -87,7 +90,7 @@ def run(command, source, out, request=None):
         from reference import capture, exploration_rig
         exploration_rig(scene)
         reference = None if command == "studio" else capture(scene, out)
-        receivers = prepare_surfaces(scene)
+        receivers = prepare_surfaces(scene, adaptive=command != "studio")
         from lighten import drop_unseen, face_away
 
         if command == "studio":

@@ -26,7 +26,7 @@ export function previewCandidate(state) {
 
 export async function previewReview(id, afterPublication) {
   const state = await api('admin/reviews/' + id)
-  return showPreview(state, {
+  return showPreview({...state,layerURL:state.asset,asset:state.asset+'?base=1'}, {
     title: '구운 결과 · 비공개',
     description:
       '방문자에게 공개될 파일 그대로입니다. 방과 안내 표시를 눌러 확인하세요.',

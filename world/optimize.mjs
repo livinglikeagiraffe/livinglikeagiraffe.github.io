@@ -11,6 +11,7 @@ import { dedup, prune, meshopt, weld } from '@gltf-transform/functions'
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'
 import validator from 'gltf-validator'
 import sharp from 'sharp'
+import { addRoomLayers } from './layers.mjs'
 import { batchRoomCopies } from './instances.mjs'
 
 // All surfaces sharing a baked image already have their final diffuse colour.
@@ -118,7 +119,8 @@ async function optimize(input, output, expectedRooms, visitor) {
       ...(visitor && baked ? { quantizePosition: 16, quantizeTexcoord: 16 } : {}),
     }),
   )
-  const bytes = await io.writeBinary(doc)
+  let bytes = Buffer.from(await io.writeBinary(doc))
+  if (visitor && baked) bytes = await addRoomLayers(bytes, path.dirname(input), expectedRooms)
   const reopened = await io.readBinary(bytes)
   const after = identities(reopened)
   if (

@@ -52,7 +52,7 @@ def exploration_rig(scene):
     ]
 
 
-def capture(scene, out):
+def capture(scene, out, *, edge=4096, samples=8):
     camera = scene.camera
     if not camera or camera.data.type != 'ORTHO':
         return None
@@ -61,7 +61,6 @@ def capture(scene, out):
     aspect = render.resolution_x / render.resolution_y
     # The same chart covers the whole world and the close room view.
     # Bound the long edge and retain the camera aspect in either orientation.
-    edge = 4096
     width = round(edge * min(1, aspect))
     height = round(edge * min(1, 1 / aspect))
     if min(width, height) < 64:
@@ -75,7 +74,7 @@ def capture(scene, out):
     render.threads = 4
     scene.cycles.device = 'CPU'
     # Twice the pixels at roughly the same total ray budget as 2880 x 16.
-    scene.cycles.samples = 8
+    scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     layer.use_pass_position = True
     # Only use the disposable publication scene after saving the handoff.

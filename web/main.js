@@ -202,7 +202,7 @@ function events(pages, id) {
 // ---- World ----
 async function visit(data, sceneModule) {
   // Overlap the content-addressed model transfer with engine startup.
-  const model = fetch(data.asset).then(async (response) => {
+  const model = fetch(data.asset + '?base=1').then(async (response) => {
     if (!response.ok) throw Error('관람용 파일을 불러오지 못했습니다.')
     return new Uint8Array(await response.arrayBuffer())
   })
@@ -403,7 +403,7 @@ async function visit(data, sceneModule) {
     ])
     world = await openVisitorScene(
       view,
-      { ...data, asset },
+      { ...data, asset, layerURL: data.asset },
       {
         onPick: (owner) => !!cast?.pick(owner),
         tour: true,

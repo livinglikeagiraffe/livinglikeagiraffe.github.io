@@ -21,6 +21,7 @@ import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
+import { detailTexture } from './detail-texture.js'
 import { installSurfaceLight } from './surface-light.js'
 import {
   Navigation,
@@ -142,7 +143,6 @@ async function openScene(
     const {installBeams}=await import('./beam.js')
     installBeams(scene,imported.meshes)
   }
-  if (!draft) installSurfaceLight(imported.meshes)
   const motion = clayMotion(scene, camera)
   motion.set(state.layout.defaults?.clayMotion)
   for (const mesh of imported.meshes) motion.include(mesh)
@@ -151,6 +151,11 @@ async function openScene(
   const rooms = new Map(
     nodes.filter((n) => extras(n).roomId).map((n) => [extras(n).roomId, n]),
   )
+  const detail = !draft && detailTexture(scene,rooms,state.layerURL,() => {
+    roomAppearance++
+    wake()
+  })
+  if (!draft) installSurfaceLight(imported.meshes, detail?.state)
   // Floor footprints are measured once, before any furniture is added.
   const roomBounds = new Map(
     [...rooms].map(([id, n]) => {
@@ -588,6 +593,7 @@ async function openScene(
   function selectRoom(id, { reading = false, instant = false } = {}) {
     cancelFlight()
     focus = id
+    detail?.select(id)
     if (tour) {
       control?.stop()
       const [x, y] = nav.pan
@@ -904,6 +910,7 @@ async function openScene(
   for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
     view.host.addEventListener(event, wake, { passive: true })
   engine.onContextRestoredObservable.add(() => {
+    detail?.reset()
     roomAppearance++
     illumination?.invalidateShadows()
     wake()
@@ -926,6 +933,10 @@ async function openScene(
   // Meshes registered with hideFromGlass() stay out of that texture, and
   // the visitor scene, whose rooms never change, draws it again only when
   // the view or the clay motion changed.
+  // The full-resolution main view stays antialiased. Only live glass
+  // needs this second pass. Avoid its 4x multisample target on phones.
+  if (detail && matchMedia('(pointer: coarse)').matches)
+    scene._transmissionHelper?.updateOptions({samples: 1, renderSize: 768})
   const refraction = scene._transmissionHelper?.getOpaqueTarget() ?? null
   const unrefracted = new Set()
   let refracted = null,
@@ -986,6 +997,22 @@ async function openScene(
     if (idle && !resolution.settle()) return
     if (stageRenderer) return stageRenderer()
     if (ready && !idle) resolution.frame(performance.now())
+    if (detail && ready) {
+      let selected = focus
+      if (!focus && nav.zoom > .65 && !nav.dragging && !nav.returnFrom) {
+        // Free pinch/pan may centre a room without selecting its card.
+        let nearest = Infinity
+        for (const [id, dest] of destinations) {
+          const d = Math.hypot(nav.pan[0]-dest.pan[0],nav.pan[1]-dest.pan[1])*panSpan
+          if (d < nearest && d < Math.max(dest.size.x,dest.size.z) * .55) {
+            nearest = d
+            selected = id
+          }
+        }
+      }
+      detail.select(selected)
+      detail.tick(performance.now(), [nav.zoom,...nav.pan,nav.lift].join(),nav.dragging)
+    }
     scene.render()
     const width = view.canvas.clientWidth,
       height = view.canvas.clientHeight
@@ -1156,6 +1183,7 @@ async function openScene(
     dispose() {
       cancelFlight()
       if(insetFlight)insetFlight()
+      detail?.dispose()
       gestures.abort()
       obs.disconnect()
       scene.dispose()

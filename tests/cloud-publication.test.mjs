@@ -962,13 +962,13 @@ test('corrected v25 is only available while its source publication is accessible
 
 test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디오 발행은 그대로 제공한다', async () => {
   const original = 'd4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765'
-  const updated = 'c97f39d8861158d832f65f415dc71bcfbfaeeaae2e3173d055ddb32d70694044'
+  const updated = '509cd24027339c08d9bc810aadcf6b34b37a23e04b33a5d3a98f52bad6b123a3'
   const file = fs.readFileSync(new URL('../web/public/data/' + updated + '.glb', import.meta.url))
   assert.equal(createHash('sha256').update(file).digest('hex'), updated)
   const gltf = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)))
   const id = '25097507-7a60-4abd-ac87-3191d72356c2'
   assert.equal(gltf.scenes[0].extras.handoff, id)
-  const read = (asset, key, previous) => {
+  const read = (asset, key, previous, query = '', suffix = '.glb') => {
     const published = { id, model: 'scene', asset, layout: { items: [] } }
     const db = store({ draft: {}, published, previous: { asset: previous } })
     db.prepare('INSERT INTO settings VALUES (?,?)')
@@ -978,16 +978,21 @@ test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디
       env: {
         STUDIO: db,
         ASSETS: { fetch(request) {
-          assert.equal(new URL(request.url).pathname, '/data/' + updated + '.glb')
+          assert.equal(new URL(request.url).pathname, '/data/' + updated + suffix)
           return new Response(file)
         } },
       },
       params: { path },
-      request: new Request('https://studio.test/api/' + path.join('/')),
+      request: new Request('https://studio.test/api/' + path.join('/') + query),
     })
   }
   assert.equal((await (await read(original)).json()).asset, '/api/world/' + updated)
   assert.equal((await read(original, updated)).status, 200)
+  const base = await read(original, updated, null, '?base=1', '.base.glb')
+  assert.equal(base.headers.get('content-type'), 'model/gltf-binary')
+  const layer = await read(original, updated, null, '?room=plaza', '.plaza.webp')
+  assert.equal(layer.headers.get('content-type'), 'image/webp')
+  assert.equal((await read('next', updated, null, '?room=plaza')).status, 404)
   assert.equal((await (await read('next', null, original)).json()).asset, '/api/world/next')
   assert.equal((await read('next', updated, original)).status, 200)
   assert.equal((await read('next', updated, 'other')).status, 404)

@@ -1,3 +1,4 @@
+import { roomLayer } from '../shared/room-layers.mjs'
 import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -119,6 +120,14 @@ app.get('/api/world/characters/:file', (req, res) => {
     .type('model/gltf-binary')
     .sendFile(file, { dotfiles: 'allow' })
 })
+function sendWorld(req, res, file) {
+  const room = req.query.room
+  if (room === undefined && req.query.base === undefined)
+    return res.sendFile(file, { dotfiles: 'allow' })
+  const bytes = roomLayer(fs.readFileSync(file), room ?? null)
+  if (!bytes) return res.sendStatus(404)
+  res.type(room ? 'image/webp' : 'model/gltf-binary').send(bytes)
+}
 app.get('/api/world/:id', (req, res) => {
   // Only assets which have completed publication receive a public route.
   if (!/^(initial|[a-f0-9]{64})$/.test(req.params.id))
@@ -128,9 +137,8 @@ app.get('/api/world/:id', (req, res) => {
     return res.sendStatus(404)
   const file = path.join(buildDir(req.params.id), 'world.glb')
   if (!fs.existsSync(file)) return res.sendStatus(404)
-  res
-    .set('Cache-Control', 'public, max-age=31536000, immutable')
-    .sendFile(file, { dotfiles: 'allow' })
+  res.set('Cache-Control', 'public, max-age=31536000, immutable')
+  sendWorld(req,res,file)
 })
 app.get('/api/admin/draft', (req, res) =>
   res.json(editorView(store.state.draft)),
@@ -289,9 +297,7 @@ app.get('/api/admin/reviews/:id', async (req, res) => {
 })
 app.get('/api/admin/reviews/:id/asset', (req, res) => {
   const snapshot = store.reviewedSnapshot(req.params.id)
-  res.sendFile(path.join(buildDir(snapshot.asset), 'world.glb'), {
-    dotfiles: 'allow',
-  })
+  sendWorld(req,res,path.join(buildDir(snapshot.asset), 'world.glb'))
 })
 app.post('/api/admin/reviews/:id/publish', (req, res) => {
   store.approveReview(req.params.id)

@@ -1,3 +1,4 @@
+import { layerName, layerResponse } from '../../cloud/room-layers.mjs'
 import { lightingInput } from '../../shared/lighting-input.mjs'
 import { castKey } from '../../shared/character-delivery.mjs'
 import {
@@ -258,7 +259,7 @@ const bundledBakes = new Map([
   ['659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6',
    'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'],
   ['d4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765',
-   'c97f39d8861158d832f65f415dc71bcfbfaeeaae2e3173d055ddb32d70694044'],
+   '509cd24027339c08d9bc810aadcf6b34b37a23e04b33a5d3a98f52bad6b123a3'],
 ])
 const displayKey = (key) => bundledBakes.get(key) ?? key
 
@@ -322,14 +323,20 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     return visitor(published, '/api/world/' + displayKey(published.asset))
   if (method === 'GET' && route.startsWith('world/')) {
     const key = route.slice(6)
+    const room = layerName(url)
+    if (room === '') reject(404, '방을 찾을 수 없습니다.')
     const allowed = [published.asset, state.previous?.asset]
     if (allowed.some((source) => bundledBakes.get(source) === key)) {
-      const file = await env.ASSETS.fetch(new Request(new URL('/data/' + key + '.glb', url)))
-      if (!file.ok || file.headers.get('content-type')?.includes('text/html'))
+      // The build emits ready-to-stream layers for bundled revisions.
+      const suffix = room === undefined ? '.glb' : room === null ? '.base.glb' : '.' + room + '.webp'
+      const file = await env.ASSETS.fetch(new Request(new URL('/data/' + key + suffix, url)))
+      if (!file.ok || file.headers.get('content-type')?.includes('text/html')) {
+        if (room) reject(404, '확대 조명이 없습니다.')
         reject(503, '관람용 모델을 불러오지 못했습니다.')
+      }
       return new Response(file.body, {
         headers: {
-          'Content-Type': 'model/gltf-binary',
+          'Content-Type': room ? 'image/webp' : 'model/gltf-binary',
           'Cache-Control': 'public, max-age=31536000, immutable',
         },
       })
@@ -337,10 +344,12 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     if (!allowed.includes(key))
       reject(404, '공개되지 않은 파일입니다.')
     const cache = caches.default
-    const cacheKey = new Request(url.origin + '/api/world/' + key)
+    const cacheKey = new Request(url.origin + '/api/world/' + key +
+      (room === undefined ? '' : room === null ? '?base=1' : '?room=' + room))
     const cached = await cache.match(cacheKey)
     if (cached) return cached
-    const response = await asset(db, 'baked/' + key, true)
+    const response = await layerResponse(await asset(db, 'baked/' + key, true), room)
+    if (!response.ok) return response
     waitUntil(cache.put(cacheKey, response.clone()))
     return response
   }
@@ -555,7 +564,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     if (method === 'GET' && !review[2])
       return visitor(snapshot, '/api/admin/reviews/' + job.id + '/asset', true)
     if (method === 'GET' && review[2] === 'asset')
-      return asset(db, 'baked/' + snapshot.asset)
+      return layerResponse(await asset(db, 'baked/' + snapshot.asset), layerName(url))
     if (method === 'POST' && review[2] === 'publish') {
       await commit(db, version, publishedState(state, snapshot))
       return json({ ok: true })

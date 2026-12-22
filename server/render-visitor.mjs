@@ -1,4 +1,5 @@
 import { writeSceneInput } from './blend-handoff.mjs'
+import fs from 'node:fs'
 import path from 'node:path'
 import { blender } from './blender.mjs'
 import { optimizeVisitor } from '../world/optimize.mjs'
@@ -20,8 +21,18 @@ export async function renderVisitor(
     work,
     input,
     signal,
-    (percent) => onStage('베이크', percent),
+    (percent) => onStage('베이크', Math.floor(percent / 2)),
   )
+  signal?.throwIfAborted()
+  // One isolated worker per window keeps allocations and the CPU timeout
+  // bounded independently of the room count. Never render from reduced meshes.
+  if (fs.existsSync(path.join(work, 'surface.depth'))) {
+    for (const [index, id] of rooms.entries()) {
+      signal?.throwIfAborted()
+      await blender('detail-' + id, source, work, input, signal)
+      onStage('베이크', 50 + Math.floor((50 * (index + 1)) / rooms.length))
+    }
+  }
   signal?.throwIfAborted()
   onStage('최적화')
   const candidate = path.join(work, 'world.glb')

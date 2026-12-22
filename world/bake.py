@@ -25,11 +25,11 @@ def keep_faces(obj, kinds, keep):
     mesh.update()
 
 
-def prepare_surfaces(scene):
+def prepare_surfaces(scene, *, adaptive=False):
     from lighten import hidden_from_camera, lighten
 
     wrap_mesh_anchors(scene)
-    lighten(scene)
+    lighten(scene, adaptive=adaptive)
     receivers = set()
     policies = {}
     depsgraph = bpy.context.evaluated_depsgraph_get()

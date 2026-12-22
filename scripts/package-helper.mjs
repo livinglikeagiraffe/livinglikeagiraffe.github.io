@@ -22,7 +22,7 @@ try {
     .filter(
       (n) =>
         n.endsWith('.py') ||
-        ['optimize.mjs', 'instances.mjs', 'requirements.txt'].includes(n),
+        ['optimize.mjs', 'instances.mjs', 'layers.mjs', 'requirements.txt'].includes(n),
     ))
     fs.copyFileSync('world/' + name, path.join(lib, 'world', name))
   for (const name of [
@@ -36,6 +36,7 @@ try {
   for (const name of ['publish.mjs', 'bridge.mjs', 'connect.mjs'])
     fs.copyFileSync('helper/' + name, path.join(lib, 'helper', name))
   for (const name of [
+    'room-layers.mjs',
     'helper-connection.mjs',
     'character-levels.mjs',
     'character-import.mjs',

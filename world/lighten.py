@@ -1,7 +1,6 @@
 """Derive light web geometry on a disposable copy. The stored original is untouched.
 
-Every room keeps the same triangle budget, so adding a room grows the world by
-one room's cost. Small parts keep their silhouette; dense ones are simplified.
+Small parts, thin outlines and hard edges get priority within the room budget.
 """
 
 import bmesh
@@ -10,8 +9,9 @@ from mathutils import Vector
 
 from model import AXIS, select, tagged
 
+from budget import targets
+
 ROOM_TRIANGLES = 30000
-KEEP_BELOW = 24
 
 
 def hidden_from_camera(obj):
@@ -45,45 +45,43 @@ def as_meshes(objects):
     return [o for o in bpy.context.selected_objects if o.type == "MESH"]
 
 
-def ratio_for(counts, budget):
-    """The largest uniform ratio that brings the room under its budget."""
-    def total(r):
-        return sum(c if c <= KEEP_BELOW else max(KEEP_BELOW, c * r) for c in counts)
+def priority(obj, count, lettering):
+    if obj.name in lettering:
+        return 6
+    dims = sorted(abs(x) for x in obj.dimensions)
+    thin = dims[0] < .08 * dims[-1]
+    # Joined architecture can contain many steps in a single object.
+    # A sharp dihedral or an open boundary carries more shape than a
+    # comparable extra edge on a smooth dense mesh.
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        bm.normal_update()
+        sharp = sum(e.is_boundary or (e.is_manifold and e.calc_face_angle(0) > .7)
+                    for e in bm.edges)
+        fraction = sharp / max(1, len(bm.edges))
+    finally:
+        bm.free()
+    return 1 + min(2., 4 * fraction) + int(thin) + 2 * int(count < 512)
 
-    if total(1) <= budget:
-        return 1
-    lo, hi = 0.0, 1.0
-    for _ in range(30):
-        mid = (lo + hi) / 2
-        if total(mid) > budget:
-            hi = mid
-        else:
-            lo = mid
-    return lo
 
-
-def lighten(scene, budget=None):
+def lighten(scene, budget=None, adaptive=False):
     budget = budget or ROOM_TRIANGLES
     for room in tagged(scene, "roomId").values():
-        meshes = as_meshes([o for o in drawn(room) if not hidden_from_camera(o)])
+        objects = [o for o in drawn(room) if not hidden_from_camera(o)]
+        lettering = {o.name for o in objects if o.type in {"FONT", "CURVE"}}
+        meshes = as_meshes(objects)
         datas = {}
         for obj in meshes:
             datas.setdefault(obj.data, []).append(obj)
-        # Linked copies cost once per object in the joined bake mesh.
-        counts = []
-        for data, users in datas.items():
-            counts += [triangles(data)] * len(users)
-        ratio = ratio_for(counts, budget)
-        if ratio >= 1:
-            continue
-        # Add every modifier first: one dependency evaluation serves them all.
-        pending = []
+        parts = []
         for data, users in datas.items():
             count = triangles(data)
-            if count <= KEEP_BELOW:
-                continue
-            target = max(KEEP_BELOW / count, ratio)
-            if target >= 0.95:
+            weight = priority(users[0], count, lettering) if adaptive else 1
+            parts.append((count, len(users), weight))
+        pending = []
+        for users, target in zip(datas.values(), targets(parts, budget, adaptive)):
+            if target >= (1 if adaptive else .95):
                 continue
             modifier = users[0].modifiers.new("웹 경량화", "DECIMATE")
             modifier.ratio = target
