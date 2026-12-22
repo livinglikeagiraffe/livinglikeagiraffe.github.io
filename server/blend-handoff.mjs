@@ -1,12 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { blender } from './blender.mjs'
-export function writeSceneInput(snapshot, dir) {
+export function writeSceneInput(snapshot, dir, band) {
   const input = path.join(dir, 'input.json')
   const { items, lights, sourceLights } = snapshot.layout
   fs.writeFileSync(
     input,
-    JSON.stringify({ items, lights, sourceLights, handoff: snapshot.id }),
+    JSON.stringify({ items, lights, sourceLights, handoff: snapshot.id, band }),
   )
   return input
 }

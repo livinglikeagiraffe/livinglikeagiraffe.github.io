@@ -70,8 +70,8 @@ def run(command, source, out, request=None):
         scene = load(source)
     manifest = inventory(scene)
     manifest["sourceLights"] = source_lights.inventory(scene)
+    data = json.loads(request.read_text()) if request else {}
     if request:
-        data = json.loads(request.read_text())
         apply(scene, data["items"])
         apply_web_lights(scene, data.get("lights", []))
         source_lights.apply(scene, data.get("sourceLights", []))
@@ -87,8 +87,12 @@ def run(command, source, out, request=None):
         from reference import exploration_rig
         exploration_rig(scene)
         if command != 'studio' and scene.camera and scene.camera.data.type == 'ORTHO':
-            from plate import publish_plate
-            publish_plate(scene, out, manifest['view']['direction'])
+            from plate import publish_geometry, render_band
+            # The parent asks for the plan first, then for each band of it.
+            if 'band' in data:
+                render_band(scene, out, data['band'])
+            else:
+                publish_geometry(scene, out, manifest['view']['direction'])
             return
         receivers = prepare_surfaces(scene, adaptive=command != "studio")
         from lighten import drop_unseen, face_away

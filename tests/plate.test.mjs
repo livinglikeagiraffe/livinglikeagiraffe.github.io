@@ -61,8 +61,7 @@ test('경계와 마지막 불완전한 타일까지 원본과 같다', async () 
   const raw = { width, height, channels: 3 }
   const input = Buffer.alloc(width * height * 3)
   for (let i = 0; i < input.length; i++) input[i] = i % 251
-  const png = await sharp(input, { raw }).png().toBuffer()
-  const packed = await addPlate(base, png, {})
+  const packed = await addPlate(base, { data: input, ...raw }, {})
   const layer = roomLayer(packed, 'tile-3')
   const crop = await sharp(input, { raw })
     .extract({ left: 510, top: 510, width: 31, height: 3 })

@@ -122,6 +122,14 @@ def display_texture(scene, linear_image, out):
         return texture
 
 
+def report_percent(out, value):
+    # The parent creates this file only for jobs with a progress display.
+    progress = out / "bake.percent"
+    if progress.is_file():
+        with progress.open("r+b", buffering=0) as stream:
+            stream.write(f"{int(value):03d}".encode("ascii"))
+
+
 def bake(scene, out, receivers, *, fixed_only=False):
     # Objects outside rooms (ground, sky cards, light blockers) are the
     # author's lighting setup. They shade the rooms but are never exported.
@@ -163,16 +171,11 @@ def bake(scene, out, receivers, *, fixed_only=False):
             meshes = [o for o in children if o in receivers]
             if meshes:
                 groups.setdefault(key, []).append((owner, meshes))
-    # The parent creates this file only for jobs with a progress display.
-    progress = out / "bake.percent"
-    reporting = progress.is_file()
     total = len(groups) * (2 if fixed_only else 1)
     completed = 0
 
     def report():
-        if reporting:
-            with progress.open("r+b", buffering=0) as stream:
-                stream.write(f"{100 * completed // total if total else 100:03d}".encode("ascii"))
+        report_percent(out, 100 * completed // total if total else 100)
 
     report()
     # Share an atlas, never a transform. Multi-object edit mode packs the
