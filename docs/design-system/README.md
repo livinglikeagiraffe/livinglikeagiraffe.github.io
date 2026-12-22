@@ -91,7 +91,7 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | Registry                   | `studio-entities.js`의 `entityTypes`                   | 목록·범위 경로·선택 확인에 쓰는 찾기·이름·아이콘·상위 범위를 개체 종류별로 선언한다. 점토 대상의 `clayScope`는 속성 패널과 3D 장면이 함께 읽는다 |
 | Strategy                   | `studio-inspectors.js`의 `inspectors`, `worldSections` | 선택 종류마다 속성 패널 구성 함수를 하나씩 둔다. 월드 설정은 분류마다 구역 함수를 하나씩 둔다. 종류를 더할 때 분기 대신 항목을 더한다              |
 | Facade                     | `studio.js`의 `editor`                                 | 목록·속성 패널은 고정된 `editor`로만 초안을 읽고 명령으로 바꾼다. 모든 변경이 편집 기록과 자동 저장을 거친다                                       |
-| State                      | `studio-publish.js`의 `states`·`classify()`            | 발행 상태마다 배지·안내·주 동작·단계를 표로 둔다                                                                                                   |
+| State                      | `studio-publish.js`의 `states`·`classify()`            | 발행 상태마다 배지·안내·주 동작·단계를 표로 둔다. 도우미 연결은 `helper-status.js`의 `linkState()`와 `helper-controls.js`의 `steps`가 같은 방식으로 맡는다                                                                                                   |
 
 제어 객체는 `Object.freeze`로 고정해 화면이 내부 상태를 바꿀 수 없게 한다.
 

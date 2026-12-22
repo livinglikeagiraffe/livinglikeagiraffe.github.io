@@ -10,7 +10,11 @@ import {
 // through the API from another tab. There is no second polling loop.
 export function characterPreparation({ cloud, applyLibrary, refresh }) {
   const controls =
-    cloud && helperControls('characters', (message) => show('error', message))
+    cloud &&
+    helperControls('characters', {
+      onError: (message) => show('error', message),
+      onChange: () => phase === 'waiting' && refresh(),
+    })
   const importing = new Set()
   let folderFiles = []
   let phase = 'idle',
@@ -58,7 +62,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
       if (controls.available)
         return show('working', '도우미에 최적화 작업을 요청했습니다.')
     }
-    show('waiting', '최적화 대기 · 최신 도우미를 연결하면 이어집니다.')
+    show('waiting', '최적화 대기 · 도우미가 연결되면 이어집니다.')
   }
 
   function run(retry = false) {
@@ -158,7 +162,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
               },
             }),
           ),
-          phase === 'waiting' && controls.panel(null, () => run(true)),
+          phase === 'waiting' && controls.panel({ refresh: () => run(true) }),
         ].filter(Boolean),
       })
     },

@@ -79,7 +79,12 @@ function classify(status, revision) {
 // The publish control lives in the top bar. Its popover walks through
 // prepare → review → publish and always says what the visitor sees now.
 export function publishControl({ flush, revision, onError, helper = false }) {
-  const controls = helperControls('publish', onError)
+  const controls =
+    helper &&
+    helperControls('publish', {
+      onError,
+      onChange: () => refresh().catch(() => {}),
+    })
   let status = null,
     watched = null,
     cancelled = false
@@ -110,6 +115,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     async prepare() {
       await flush()
       cancelled = false
+      if (helper) controls.wake()
       const job = await api('admin/reviews', 'POST', { revision: revision() })
       if (helper) rememberTask('publish', job.job)
     },
@@ -169,12 +175,43 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     const key = classify(status, revision())
     const state = states[key]
     const badge =
-      state.badge?.(status.job, controls.bakePercent) ||
+      (controls?.stuck &&
+        building(status.job) &&
+        status.job.status === '대기' && ['도우미 필요', 'warning']) ||
+      state.badge?.(status.job, controls?.bakePercent) ||
       (cancelled ? ['다시 준비', 'warning'] : null)
     badgeSlot.replaceChildren(
       badge ? Badge({ label: badge[0], tone: badge[1] }) : '',
     )
     popover.refresh()
+  }
+
+  // Only making a preview needs this computer. Reviewing, publishing and
+  // restoring happen on the server, so those screens never mention the helper.
+  function helperStep(key) {
+    if (['idle', 'failed'].includes(key))
+      return controls.usable && !controls.available
+        ? null
+        : controls.panel({ refresh })
+    if (['preparing', 'publishing'].includes(key))
+      return controls.panel({
+        ticket: status.helper,
+        waiting: status.job.status === '대기',
+        refresh,
+      })
+    return null
+  }
+  function helperText(key) {
+    return {
+      idle: controls.off
+        ? '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다. 꺼져 있는 도우미도 함께 켭니다.'
+        : '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
+      preparing:
+        controls.working &&
+        '창을 닫아도 계속됩니다. 끝나면 미리보기를 열 수 있습니다.',
+      ready: '장면을 확인한 뒤 ‘이 결과 공개’를 누르세요.',
+      publishing: '작업을 마치면 바로 공개됩니다.',
+    }[key]
   }
 
   function meter(job) {
@@ -204,6 +241,13 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     const state = states[key]
     const [statusLabel, tone] = state.status
     const busy = key === 'preparing' || key === 'publishing'
+    const text = helper && helperText(key)
+    // With a helper, the panel shows one main action: the connection step
+    // while it is unfinished, then the publishing step.
+    const showPrimary =
+      !helper ||
+      state.primary.action === 'review' ||
+      (state.primary.action === 'prepare' && controls.usable)
     const directButton = Button({
       label: '검토 없이 바로 발행',
       variant: 'link',
@@ -245,23 +289,8 @@ export function publishControl({ flush, revision, onError, helper = false }) {
             },
           ],
         }),
-      helper &&
-        key !== 'live' &&
-        el(
-          'p',
-          {},
-          {
-            idle: '도우미로 초안의 조명을 구운 뒤, 방문자에게 보일 장면을 확인하세요.',
-            failed: '미리보기를 다시 만들 수 있습니다.',
-            preparing:
-              status.job?.status === '대기'
-                ? '도우미가 연결되면 이 컴퓨터에서 조명 굽기를 시작합니다.'
-                : '편집자의 컴퓨터에서 조명을 굽고 있습니다.',
-            ready: '장면을 확인한 뒤 ‘이 결과 공개’를 누르세요.',
-            publishing: '도우미가 작업을 마치면 바로 공개됩니다.',
-          }[key],
-        ),
-      helper && controls.panel(status.helper, refresh),
+      text && el('p', {}, text),
+      helper && helperStep(key),
       cancelled && !['preparing', 'ready'].includes(key)
         ? Callout({
             tone: 'warning',
@@ -275,26 +304,27 @@ export function publishControl({ flush, revision, onError, helper = false }) {
             message: '처리 실패 · ' + (status.job.error || status.job.status),
           })
         : null,
-      Button({
-        label:
-          helper && state.primary.action === 'prepare'
-            ? '비공개 미리보기 만들기'
-            : helper && state.primary.action === 'review'
-              ? '공개 전 미리보기'
-              : state.primary.label,
-        variant: 'primary',
-        wide: true,
-        icon:
-          state.primary.action === 'review'
-            ? 'preview'
-            : state.primary.action
-              ? 'publish'
-              : undefined,
-        disabled: !state.primary.action,
-        onClick: state.primary.action
-          ? () => run(actions[state.primary.action])
-          : undefined,
-      }),
+      showPrimary &&
+        Button({
+          label:
+            helper && state.primary.action === 'prepare'
+              ? '비공개 미리보기 만들기'
+              : helper && state.primary.action === 'review'
+                ? '공개 전 미리보기'
+                : state.primary.label,
+          variant: 'primary',
+          wide: true,
+          icon:
+            state.primary.action === 'review'
+              ? 'preview'
+              : state.primary.action
+                ? 'publish'
+                : undefined,
+          disabled: !state.primary.action,
+          onClick: state.primary.action
+            ? () => run(actions[state.primary.action])
+            : undefined,
+        }),
       el(
         'footer',
         { class: 'publish-panel__foot' },
@@ -328,7 +358,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     refresh,
     close: () => popover.close(),
     get helperAvailable() {
-      return controls.available
+      return !!controls?.available
     },
   }
 }

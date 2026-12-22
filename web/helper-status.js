@@ -1,51 +1,78 @@
-// Only these two released bridge addresses can be checked. The old bridge
-// answers a pairing challenge but never receives a job ID or a run request.
+// Only released bridge addresses can be checked. An older bridge answers a
+// pairing challenge but never receives a job ID or a run request.
 import {
   bridgeOrigin,
-  legacyBridgeOrigin,
+  olderBridgeOrigins,
   publisherVersion,
 } from '../shared/helper-connection.mjs'
 
+const fromHex = (hex) =>
+  Uint8Array.from(hex.match(/../g), (v) => parseInt(v, 16))
+
+export const busy = Symbol('busy')
+
 export async function pairedStatus(secret, job, post) {
   if (!/^[a-f0-9]{64}$/.test(secret)) return null
-  const raw = Uint8Array.from(secret.match(/../g), (v) => parseInt(v, 16))
   const key = await crypto.subtle.importKey(
     'raw',
-    raw,
+    fromHex(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['verify'],
   )
-  for (const origin of [bridgeOrigin, legacyBridgeOrigin]) {
+  async function ask(origin, extra) {
     const challenge = crypto.randomUUID()
     try {
-      const status = await post(
-        origin,
-        '/status',
-        origin === bridgeOrigin ? { challenge, job } : { challenge },
-      )
-      if (!/^[a-f0-9]{64}$/.test(status?.proof)) continue
-      const proof = Uint8Array.from(status.proof.match(/../g), (v) =>
-        parseInt(v, 16),
-      )
-      if (
-        !(await crypto.subtle.verify(
+      const status = await post(origin, '/status', { challenge, ...extra })
+      const proven =
+        /^[a-f0-9]{64}$/.test(status?.proof) &&
+        (await crypto.subtle.verify(
           'HMAC',
           key,
-          proof,
+          fromHex(status.proof),
           new TextEncoder().encode(challenge),
         ))
-      )
-        continue
-      return {
-        status,
-        compatible:
-          origin === bridgeOrigin &&
-          status.publisherVersion === publisherVersion,
-      }
-    } catch {
-      // The current bridge may be offline while the paired v5 one is running.
+      return proven ? status : null
+    } catch (error) {
+      // A closed port refuses at once. No answer in time means the helper is
+      // running but busy, e.g. optimizing the baked model.
+      return error?.name === 'TimeoutError' ? busy : null
     }
   }
-  return null
+  const current = await ask(bridgeOrigin, { job })
+  if (current === busy) return busy
+  if (current)
+    return {
+      status: current,
+      compatible: current.publisherVersion === publisherVersion,
+    }
+  const older = await Promise.all(olderBridgeOrigins.map((o) => ask(o)))
+  const status = older.find((answer) => answer && answer !== busy)
+  return status ? { status, compatible: false } : null
+}
+
+// Names the one situation the editor is in. `attempt` is what they last asked
+// for: 'install', 'start', 'pair' (open the installed app once more so it hands
+// over its key), or 'missed' when a start or pair got no answer in time.
+export function linkState({
+  found,
+  checked,
+  secret,
+  permission,
+  attempt,
+  system,
+  browserSupported,
+}) {
+  if (found?.compatible) return 'ready'
+  if (!system) return 'unsupported'
+  if (!browserSupported) return 'browser'
+  if (permission === 'denied') return 'blocked'
+  if (secret && permission === 'prompt') return 'permission'
+  if (attempt === 'install') return 'installing'
+  if (found) return 'outdated'
+  if (attempt === 'start') return 'starting'
+  if (attempt === 'pair') return 'pairing'
+  if (attempt === 'missed') return 'missing'
+  if (!secret) return 'absent'
+  return checked ? 'off' : 'checking'
 }

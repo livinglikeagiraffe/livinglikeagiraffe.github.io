@@ -25,6 +25,7 @@ import {
   Popover,
   ObjectPreview,
   Spinner,
+  EmptyState,
   Dialog,
   Toolbar,
   ToolbarDivider,
@@ -41,6 +42,7 @@ import { characterStage, selectionPreview } from './selection-preview.js'
 import { openEditorScene } from './scene.js'
 import { Autosave } from './autosave.js'
 import { attachCanvas } from './studio-canvas.js'
+import { answerNewTabs, openedBesideStudio } from './helper-link.js'
 import { publishControl } from './studio-publish.js'
 import { openHandoff, resumeUpload } from './studio-handoff.js'
 import * as ops from './edit-ops.js'
@@ -155,7 +157,29 @@ function login() {
   form.querySelector('input').focus()
 }
 
+// The helper hands its key over in a new tab. Someone already editing in
+// another tab only needs to go back to it.
+function helperConnected() {
+  app.replaceChildren(
+    el(
+      'section',
+      { class: 'sign-in' },
+      EmptyState({
+        size: 'lg',
+        icon: 'check-circle',
+        title: '도우미를 연결했습니다',
+        description:
+          '작업하던 스튜디오 탭으로 돌아가세요. 이 탭은 닫아도 됩니다.',
+        actions: [
+          Button({ label: '이 탭에서 스튜디오 열기', onClick: () => studio() }),
+        ],
+      }),
+    ),
+  )
+}
+
 export async function studio() {
+  if (await openedBesideStudio()) return helperConnected()
   let saved
   try {
     saved = await api('admin/draft')
@@ -163,6 +187,7 @@ export async function studio() {
     if (e.status === 401) return login()
     throw e
   }
+  answerNewTabs()
   document.body.dataset.surface = 'studio'
   const history = new EditHistory(saved.layout)
   const sourceCatalog = saved.sourceLights ?? []

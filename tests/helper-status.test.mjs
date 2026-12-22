@@ -3,18 +3,21 @@ import { createHmac, randomBytes } from 'node:crypto'
 import test from 'node:test'
 import {
   bridgeOrigin,
-  legacyBridgeOrigin,
+  olderBridgeOrigins,
   publisherVersion,
 } from '../shared/helper-connection.mjs'
-import { pairedStatus } from '../web/helper-status.js'
+import { busy, linkState, pairedStatus } from '../web/helper-status.js'
 
-test('현재 도우미를 우선하고 이전 포트에는 버전 확인만 보낸다', async () => {
+test('현재 도우미를 우선하고 이전 포트들에는 버전 확인만 보낸다', async () => {
   const secret = randomBytes(32)
   const calls = []
   let current = true
+  // v5 is still running here, several releases behind the studio.
+  const installed = 'http://127.0.0.1:49732'
   const post = async (origin, route, data) => {
     calls.push({ origin, route, data })
-    if (!current && origin === bridgeOrigin) throw Error('닫힌 포트')
+    if (origin !== (current ? bridgeOrigin : installed))
+      throw Error('닫힌 포트')
     return {
       proof: createHmac('sha256', secret).update(data.challenge).digest('hex'),
       publisherVersion: origin === bridgeOrigin ? publisherVersion : '4',
@@ -29,10 +32,15 @@ test('현재 도우미를 우선하고 이전 포트에는 버전 확인만 보�
   const legacy = await pairedStatus(secret.toString('hex'), 'job', post)
   assert.equal(legacy.compatible, false)
   assert.equal(legacy.status.publisherVersion, '4')
-  const last = calls.at(-1)
-  assert.equal(last.origin, legacyBridgeOrigin)
-  assert.equal(last.route, '/status')
-  assert.deepEqual(Object.keys(last.data), ['challenge'])
+  const older = calls.slice(1).filter((call) => call.origin !== bridgeOrigin)
+  assert.deepEqual(
+    older.map((call) => call.origin),
+    olderBridgeOrigins,
+  )
+  for (const call of older) {
+    assert.equal(call.route, '/status')
+    assert.deepEqual(Object.keys(call.data), ['challenge'])
+  }
   assert.equal(
     await pairedStatus(randomBytes(32).toString('hex'), 'job', post),
     null,
@@ -53,4 +61,47 @@ test('현재 포트라도 버전이 다르면 작업을 보낼 수 없다', asyn
     },
   )
   assert.equal(result.compatible, false)
+})
+
+test('응답이 늦은 도우미를 꺼진 도우미와 구분한다', async () => {
+  const secret = randomBytes(32).toString('hex')
+  const fail = (name) => async () => {
+    throw Object.assign(Error(name), { name })
+  }
+  assert.equal(await pairedStatus(secret, 'job', fail('TimeoutError')), busy)
+  assert.equal(await pairedStatus(secret, 'job', fail('TypeError')), null)
+})
+
+test('상황마다 편집자가 할 일을 하나로 정한다', () => {
+  const base = {
+    found: null,
+    checked: true,
+    secret: 'key',
+    permission: 'granted',
+    attempt: null,
+    system: 'mac',
+    browserSupported: true,
+  }
+  const old = { compatible: false, status: { publisherVersion: '5' } }
+  const cases = [
+    ['ready', { found: { compatible: true }, attempt: 'install' }],
+    ['checking', { checked: false }],
+    ['off', {}],
+    ['off', { permission: undefined }],
+    ['starting', { attempt: 'start' }],
+    ['missing', { attempt: 'missed' }],
+    ['absent', { secret: null }],
+    ['absent', { secret: null, permission: 'prompt' }],
+    ['pairing', { secret: null, attempt: 'pair' }],
+    ['installing', { secret: null, attempt: 'install' }],
+    ['outdated', { found: old }],
+    ['installing', { found: old, attempt: 'install' }],
+    ['permission', { permission: 'prompt' }],
+    ['permission', { permission: 'prompt', attempt: 'install' }],
+    ['blocked', { permission: 'denied' }],
+    ['browser', { browserSupported: false }],
+    ['unsupported', { system: null }],
+  ]
+  for (const [state, facts] of cases)
+    assert.equal(linkState({ ...base, ...facts }), state, JSON.stringify(facts))
 })

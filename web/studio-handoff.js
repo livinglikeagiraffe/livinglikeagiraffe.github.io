@@ -82,9 +82,8 @@ export async function resumeUpload() {
   pickingUp = true
   try {
     const incoming = await api('admin/upload-status')
-    if (incoming?.id !== id || incoming.status !== '대기' || !incoming.helper)
-      forgetTask('inspect', id)
-    else await pickup.check(incoming.helper, true)
+    if (incoming?.id !== id || !incoming.helper) forgetTask('inspect', id)
+    else await pickup.check(incoming.helper, incoming.status === '대기')
   } finally {
     pickingUp = false
   }
@@ -100,7 +99,13 @@ export function openHandoff({
   cloud = false,
   revision,
 }) {
-  const controls = helperControls('inspect', onError)
+  const controls = helperControls('inspect', {
+    onError,
+    onChange: () => {
+      if (cloud && dialog.isOpen)
+        checkUpload().catch((e) => onError(e.message))
+    },
+  })
   let incoming,
     timer,
     checkNumber = 0
@@ -118,6 +123,7 @@ export function openHandoff({
     title: cloud ? 'Blender 파일' : 'Blender 인계',
     onClose: () => {
       clearTimeout(timer)
+      controls.dispose()
       invalidateInspection()
     },
     description: cloud
@@ -492,19 +498,15 @@ export function openHandoff({
               dropzone(),
               cloud &&
                 !candidate &&
-                controls.panel(incoming?.helper, checkUpload),
-              cloud &&
                 incoming?.helper &&
                 el(
                   'div',
-                  {},
-                  el(
-                    'p',
-                    {},
-                    incoming.status === '대기'
-                      ? '연결되면 이 컴퓨터에서 검토용 장면을 만듭니다.'
-                      : '도우미가 수정본을 확인하고 있습니다.',
-                  ),
+                  { class: 'handoff-helper' },
+                  controls.panel({
+                    ticket: incoming.helper,
+                    waiting: incoming.status === '대기',
+                    refresh: checkUpload,
+                  }),
                 ),
               cloud &&
                 incoming?.error &&
