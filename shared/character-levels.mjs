@@ -1,4 +1,11 @@
-export const lodLevels = Object.freeze([1, 2])
+// How far a level's surface may stray from the authored one, in metres of the
+// model. Level 0 is the authored mesh. The converter builds to these and the
+// screen picks a level by how many pixels its error covers.
+export const detailLevels = Object.freeze([
+  Object.freeze({ level: 1, error: 0.002 }),
+  Object.freeze({ level: 2, error: 0.008 }),
+])
+export const lodLevels = Object.freeze(detailLevels.map(({ level }) => level))
 export function lodInfo(node) {
   return lodInfoJSON(node.getName(), node.getExtras())
 }
