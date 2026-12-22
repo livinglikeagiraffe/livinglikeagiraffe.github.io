@@ -191,6 +191,12 @@ export async function checkTouchPan(page) {
     [0.5, 0.8],
     [0.5, 0.7],
     [0.3, 0.8],
+    // The card covers the lower part of a short phone, and pins may stand
+    // anywhere above it.
+    [0.3, 0.6],
+    [0.7, 0.6],
+    [0.5, 0.5],
+    [0.3, 0.45],
   ])
   const session = await page.context().newCDPSession(page)
   const touch = (type, x, y) =>
