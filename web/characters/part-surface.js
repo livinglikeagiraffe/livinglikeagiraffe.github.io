@@ -159,12 +159,13 @@ export function partSurfaces(scene, style) {
     keyOf,
     /**
      * A lease on the material that draws parts made of `sources`, one sub
-     * material each. The same surfaces give the same material: a mesh that
-     * is handed another one loses its shaders, and one that no other mesh
-     * uses is compiled again.
+     * material each, from vertices with `kinds`. The same surfaces and kinds
+     * give the same material and keep a mesh's shaders; a mesh handed another
+     * material loses them, as it must when its vertices carry other kinds.
      */
-    acquire(sources) {
-      const { made, release } = combined(JSON.stringify(sources.map(keyOf)), sources)
+    acquire(sources, kinds) {
+      const key = JSON.stringify([sources.map(keyOf), kinds])
+      const { made, release } = combined(key, sources)
       return { material: made.material, release }
     },
   }

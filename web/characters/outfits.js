@@ -303,7 +303,7 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
     outfit.holder = new Mesh('캐릭터 차림', scene)
     scene.removeMesh(outfit.holder)
     geometry.applyToMesh(outfit.holder)
-    outfit.surface = surfaces.acquire(groups.map((g) => g.source))
+    outfit.surface = surfaces.acquire(groups.map((g) => g.source), present)
     outfit.geometry = geometry
     outfit.groups = groups
     outfit.influences = data.matricesIndicesExtra ? 8 : 4
