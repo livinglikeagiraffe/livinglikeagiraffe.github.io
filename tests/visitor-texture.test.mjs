@@ -9,7 +9,7 @@ import { MeshoptDecoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import { optimizeVisitor } from '../world/optimize.mjs'
 
-test('관람용 압축은 작은 UV 차이와 조명 텍스처의 깊이를 보존한다', async (t) => {
+test('관람용 압축은 작은 UV 차이와 조명 텍스처의 크기와 색을 보존한다', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'visitor-chart-'))
   t.after(() => fs.rm(dir, { recursive: true, force: true }))
   const raw = path.join(dir, 'raw.glb')
@@ -22,22 +22,19 @@ test('관람용 압축은 작은 UV 차이와 조명 텍스처의 깊이를 보�
       .setType(type)
       .setBuffer(buffer)
       .setArray(new Float32Array(values))
-  const image = await sharp({
-    create: { width: 32, height: 16, channels: 3, background: '#906040' },
+  // A flat texture would be folded into the material colour.
+  const pixels = Buffer.from(
+    Array.from({ length: 1536 }, (_, i) => 60 + 40 * (i % 3) + (i % 96)),
+  )
+  const image = await sharp(pixels, {
+    raw: { width: 32, height: 16, channels: 3 },
   })
     .png()
     .toBuffer()
-  const depth = Buffer.from(
-    Array.from({ length: 512 }, (_, i) => 4 + (i % 248)),
-  )
-  await fs.writeFile(path.join(dir, 'surface.depth'), depth)
   const texture = doc.createTexture().setMimeType('image/png').setImage(image)
   const material = doc
     .createMaterial()
-    .setExtras({
-      riragiBaked: true,
-      riragiProjection: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
-    })
+    .setExtras({ riragiBaked: true })
     .setEmissiveTexture(texture)
     .setEmissiveFactor([1, 1, 1])
   const primitive = doc
@@ -65,9 +62,10 @@ test('관람용 압축은 작은 UV 차이와 조명 텍스처의 깊이를 보�
     .getAttribute('TEXCOORD_0')
   const u = Array.from({ length: 3 }, (_, i) => uv.getElement(i, [])[0])
   assert.ok(Math.abs(Math.max(...u) - Math.min(...u) - 0.00006) < 1 / 65535)
-  const alpha = await sharp(result.listTextures()[0].getImage())
-    .extractChannel('alpha')
+  const { data, info } = await sharp(result.listTextures()[0].getImage())
     .raw()
-    .toBuffer()
-  assert.deepEqual(alpha, depth)
+    .toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height, info.channels], [32, 16, 3])
+  for (let i = 0; i < data.length; i++)
+    assert.ok(Math.abs(data[i] - pixels[i]) <= 4)
 })

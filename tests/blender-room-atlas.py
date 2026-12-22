@@ -8,7 +8,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "world"))
 from bake import bake, prepare_surfaces
 from model import empty, inventory
-from reference import capture, exploration_rig
+from reference import exploration_rig
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -35,14 +35,9 @@ for i in (-1, 1):
 bpy.context.view_layer.update()
 before = inventory(scene)["items"]
 with tempfile.TemporaryDirectory() as tmp:
-    scene.camera.data.type = "PERSP"
-    assert capture(scene, Path(tmp)) is None
-    scene.camera.data.type = "ORTHO"
     exploration_rig(scene)
     assert list(room["exploration"])[:5] == [0., 0., 0., 6., 8.]
-    light = capture(scene, Path(tmp))
-    assert not list(Path(tmp).iterdir())
-    bake(scene, Path(tmp), prepare_surfaces(scene), reference=light)
+    bake(scene, Path(tmp), prepare_surfaces(scene))
 assert inventory(scene)["items"] == before
 objects = sorted([o for o in scene.objects if o.type == "MESH"], key=lambda o:o.parent.location.x)
 assert len(objects) == 2 and not any(o.hide_render for o in objects)

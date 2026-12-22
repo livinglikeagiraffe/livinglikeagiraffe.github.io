@@ -122,7 +122,7 @@ def display_texture(scene, linear_image, out):
         return texture
 
 
-def bake(scene, out, receivers, *, fixed_only=False, reference=None):
+def bake(scene, out, receivers, *, fixed_only=False):
     # Objects outside rooms (ground, sky cards, light blockers) are the
     # author's lighting setup. They shade the rooms but are never exported.
     rooms = tagged(scene, "roomId")
@@ -237,9 +237,6 @@ def bake(scene, out, receivers, *, fixed_only=False, reference=None):
             margin_type="ADJACENT_FACES" if fixed_only else "EXTEND",
             uv_layer=uv_name,
         )
-        if reference is not None:
-            from reference import transfer
-            transfer(scene, combined or targets[0][0], uv_name, image, reference)
         if combined is not None:
             bpy.data.objects.remove(combined, do_unlink=True)
             for obj, _ in targets:
@@ -259,7 +256,6 @@ def bake(scene, out, receivers, *, fixed_only=False, reference=None):
             report()
         outputs.extend((obj, image, albedo, uv_name, finish) for obj, finish in targets)
     # Preserve the original bounce lighting until every target has been baked.
-    continuous = None
     atlases = {}
     for mesh, image, albedo, uv_name, finish in outputs:
         for name in list(mesh.data.uv_layers.keys()):
@@ -298,13 +294,4 @@ def bake(scene, out, receivers, *, fixed_only=False, reference=None):
             links.new(surface.outputs[0], output.inputs["Surface"])
         mesh.data.materials.clear()
         mesh.data.materials.append(mat)
-        if reference is not None and mesh.parent:
-            from reference import continuous_atlas, chart_visible_faces, write_depth
-            if continuous is None:
-                continuous = continuous_atlas(scene, out, reference)
-                frame = write_depth(scene, out, reference)
-            chart_visible_faces(mesh, uv_name, reference, continuous, frame)
-    if continuous is not None:
-        from reference import chart_transmission
-        chart_transmission(scene, reference, continuous, mat, frame)
     return field

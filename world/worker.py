@@ -76,10 +76,7 @@ def run(command, source, out, request=None):
         apply_web_lights(scene, data.get("lights", []))
         source_lights.apply(scene, data.get("sourceLights", []))
         scene["handoff"] = data["handoff"]
-    if command.startswith("detail-"):
-        from detail import render_detail
-        render_detail(scene, out, command.removeprefix("detail-"))
-    elif command == "download":
+    if command == "download":
         save(out / "world.blend")
         inventory(load(out / "world.blend"))
     elif command in {"studio", "publish", "publish-handoff"}:
@@ -87,13 +84,12 @@ def run(command, source, out, request=None):
 
         if command == "publish-handoff":
             save(out / "world.blend")
-        from reference import capture, exploration_rig
+        from reference import exploration_rig
         exploration_rig(scene)
         if command != 'studio' and scene.camera and scene.camera.data.type == 'ORTHO':
             from plate import publish_plate
             publish_plate(scene, out, manifest['view']['direction'])
             return
-        reference = None if command == "studio" else capture(scene, out)
         receivers = prepare_surfaces(scene, adaptive=command != "studio")
         from lighten import drop_unseen, face_away
 
@@ -101,7 +97,7 @@ def run(command, source, out, request=None):
             from studio_lighting import prepare
             prepare(scene, out, receivers)
         else:
-            bake(scene, out, receivers, reference=reference)
+            bake(scene, out, receivers)
         drop_unseen(scene)
         view = manifest.get("view")
         if command != "studio" and view:
