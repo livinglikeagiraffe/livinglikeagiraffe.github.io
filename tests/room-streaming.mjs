@@ -34,6 +34,7 @@ try {
   )
   const buttons = page.locator('.tour-dots button')
   const plate = page.locator('.world-plate')
+  const tiles = () => plate.evaluate((n) => Number(n.dataset.tiles))
   const matrix = () =>
     plate.evaluate((n) => {
       const m = n.getContext('2d').getTransform()
@@ -138,10 +139,13 @@ try {
   await buttons.last().tap()
   await page.waitForTimeout(800)
   assert.ok(intercepted)
+  // Without its tiles the preview still fills the view.
+  assert.equal(await tiles(), 0)
   assert.ok(
-    await plate
-      .locator('img:not([data-tile])')
-      .evaluate((n) => n.naturalWidth > 0),
+    await plate.evaluate((n) => {
+      const { data } = n.getContext('2d').getImageData(0, 0, n.width, 400)
+      return new Set(new Uint32Array(data.buffer)).size > 100
+    }),
   )
   await page.unroute(model.href + '?room=tile-*')
   await buttons.first().tap()
@@ -177,7 +181,7 @@ try {
   await overview.tap()
   await page.waitForTimeout(750)
   await ready()
-  assert.equal(await plate.locator('[data-tile]').count(), 0)
+  assert.equal(await tiles(), 0)
   const map = await matrix()
   assert.ok(map[0] < initial[0])
   assert.equal(await page.locator('.ui-pin--place:visible').count(), count)
@@ -206,16 +210,16 @@ try {
     new MutationObserver(() => {
       window.peakTiles = Math.max(
         window.peakTiles,
-        plate.querySelectorAll('[data-tile]').length,
+        Number(plate.dataset.tiles),
       )
-    }).observe(plate, { childList: true })
+    }).observe(plate, { attributeFilter: ['data-tiles'] })
   })
   // The same canvas must survive consecutive transitions without being
   // replaced by a page reload, resized, or promoted to a scaled layer.
   for (const room of [...data.rooms, ...data.rooms]) {
     await overview.tap()
     await page.waitForTimeout(750)
-    assert.equal(await plate.locator('[data-tile]').count(), 0)
+    assert.equal(await tiles(), 0)
     await page.locator('.ui-pin--place').filter({ hasText: room.label }).tap()
     await page.waitForTimeout(750)
     await ready()
@@ -229,7 +233,16 @@ try {
     )
   }
   const peak = await page.evaluate(() => window.peakTiles)
-  assert.ok(peak > 0 && peak <= 24, 'unexpected tile count: ' + peak)
+  // A denser plate has more tiles in one view, but never half of the map.
+  const base = await (await fetch(model.href + '?base=1')).arrayBuffer()
+  const json = new TextDecoder().decode(
+    new Uint8Array(base, 20, new DataView(base).getUint32(12, true)),
+  )
+  const { width, height, size } = JSON.parse(json).nodes.find(
+    (n) => n.extras?.plate,
+  ).extras.plate
+  const total = Math.ceil(width / size) * Math.ceil(height / size)
+  assert.ok(peak > 0 && peak <= total / 2, `${peak} of ${total} tiles`)
   console.log('tap, click, overview, return and room selection OK', { peak })
   assert.ok(
     await canvas.evaluate((e) => !e.getContext('webgl2').isContextLost()),

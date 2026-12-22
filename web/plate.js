@@ -24,11 +24,68 @@ export function visibleTiles(frame, left, top, right, bottom) {
   return list.sort((a, b) => b.visible - a.visible || a.distance - b.distance)
 }
 
-// Keep a single viewport-sized backing store on touch devices. In particular,
-// never transform a padded 4K layer at device scale during an overview flight.
-function viewportPainter(ctx, preview, frame) {
-  const surface = ctx.canvas
+// A surface owns how the plate gets on screen: it reads a tile into a form it
+// can show without further work, shows it, and frees it. Which tiles, and when,
+// is decided by `mountPlate`.
+
+// Desktop: one image element per tile, moved as a layer by the compositor.
+function layerSurface(frame) {
+  const root = document.createElement('div')
+  const { width, height, padding } = frame
+  return {
+    root,
+    place(canvas) {
+      canvas.before(root)
+    },
+    showPreview(preview, around) {
+      const x = (padding * width) / (preview.naturalWidth - 2 * padding)
+      const y = (padding * height) / (preview.naturalHeight - 2 * padding)
+      Object.assign(preview.style, {
+        left: -x + 'px',
+        top: -y + 'px',
+        width: width + 2 * x + 'px',
+        height: height + 2 * y + 'px',
+        clipPath: `inset(${y}px ${x}px)`,
+      })
+      const outside = new Image()
+      outside.src = around.canvas.toDataURL()
+      for (const side of ['left', 'top', 'width', 'height'])
+        outside.style[side] = around[side] + 'px'
+      root.prepend(outside, preview)
+    },
+    async read(url, tile, signal) {
+      const img = new Image()
+      img.decoding = 'async'
+      Object.assign(img.style, { left: tile.left + 'px', top: tile.top + 'px' })
+      signal.addEventListener('abort', () => img.removeAttribute('src'))
+      img.src = url
+      await img.decode()
+      return img
+    },
+    show(img) {
+      root.append(img)
+    },
+    free(img) {
+      img.remove()
+      img.removeAttribute('src')
+    },
+    move(x, y, sx, sy) {
+      root.style.transform =
+        'translate3d(' + x + 'px,' + y + 'px,0) scale(' + sx + ',' + sy + ')'
+    },
+    refresh() {},
+    dispose() {},
+  }
+}
+
+// Touch: a single viewport-sized backing store. In particular, never transform
+// a padded 4K layer at device scale during an overview flight. Tiles are kept
+// as bitmaps: a canvas decodes an image element again when it draws it, on the
+// main thread, even after `decode()`.
+function viewportSurface(root, ctx, frame) {
+  const tiles = new Map()
   let view,
+    preview = null,
     surround = null,
     pending = 0
 
@@ -36,8 +93,8 @@ function viewportPainter(ctx, preview, frame) {
     pending = 0
     if (!view) return
     const { x, y, sx, sy, w, h } = view
-    const rx = surface.width / w,
-      ry = surface.height / h
+    const rx = root.width / w,
+      ry = root.height / h
     ctx.setTransform(rx * sx, 0, 0, ry * sy, rx * x, ry * y)
     if (surround) {
       const { canvas, left, top, width, height } = surround
@@ -55,23 +112,43 @@ function viewportPainter(ctx, preview, frame) {
         frame.height,
       )
     }
-    // Canvas fallback children own the same decoded tile cache as desktop.
-    for (const img of surface.children) {
-      if (img === preview) continue
-      const left = parseFloat(img.style.left),
-        top = parseFloat(img.style.top)
+    for (const [bitmap, { left, top }] of tiles) {
       if (
         x + left * sx >= w ||
         y + top * sy >= h ||
-        x + (left + img.naturalWidth) * sx <= 0 ||
-        y + (top + img.naturalHeight) * sy <= 0
+        x + (left + bitmap.width) * sx <= 0 ||
+        y + (top + bitmap.height) * sy <= 0
       )
         continue
-      ctx.drawImage(img, left, top)
+      ctx.drawImage(bitmap, left, top)
     }
   }
+  function refresh() {
+    if (!pending) pending = requestAnimationFrame(paint)
+  }
   return {
-    draw(x, y, sx, sy, w, h, dpr) {
+    root,
+    place(canvas) {
+      canvas.after(root)
+    },
+    showPreview(image, around) {
+      preview = image
+      surround = around
+      refresh()
+    },
+    async read(url, tile, signal) {
+      const response = await fetch(url, { signal })
+      if (!response.ok) throw new Error('타일을 받지 못했습니다: ' + response.status)
+      return createImageBitmap(await response.blob())
+    },
+    show(bitmap, tile) {
+      tiles.set(bitmap, tile)
+    },
+    free(bitmap) {
+      tiles.delete(bitmap)
+      bitmap.close()
+    },
+    move(x, y, sx, sy, w, h, dpr) {
       // Don't reallocate during a zoom. Limit oversized tablet buffers.
       const density = Math.min(dpr, Math.sqrt(4_000_000 / (w * h)))
       const width = Math.round(w * density),
@@ -85,112 +162,103 @@ function viewportPainter(ctx, preview, frame) {
         view.sy === sy &&
         view.w === w &&
         view.h === h &&
-        surface.width === width &&
-        surface.height === height
+        root.width === width &&
+        root.height === height
       )
         return
-      if (surface.width !== width) surface.width = width
-      if (surface.height !== height) surface.height = height
+      if (root.width !== width) root.width = width
+      if (root.height !== height) root.height = height
       view = { x, y, sx, sy, w, h }
       if (pending) cancelAnimationFrame(pending)
       paint()
     },
-    show(around) {
-      surround = around
-      this.refresh()
-    },
-    refresh() {
-      if (!pending) pending = requestAnimationFrame(paint)
-    },
+    refresh,
     dispose() {
       cancelAnimationFrame(pending)
-      surface.width = surface.height = 0
+      root.width = root.height = 0
     },
   }
 }
 
+function plateSurface(frame) {
+  if (matchMedia('(any-pointer: coarse), (max-width: 760px)').matches) {
+    const root = document.createElement('canvas')
+    const ctx = root.getContext('2d', { alpha: false })
+    if (ctx) return viewportSurface(root, ctx, frame)
+  }
+  return layerSurface(frame)
+}
+
 export function mountPlate(canvas, frame, url) {
-  const touch = matchMedia('(any-pointer: coarse), (max-width: 760px)').matches
-  const surface = touch && document.createElement('canvas')
-  const ctx = surface && surface.getContext('2d', { alpha: false })
-  const root = ctx ? surface : document.createElement('div')
+  const surface = plateSurface(frame)
+  const { root } = surface
   root.className = 'world-plate'
   root.setAttribute('aria-hidden', 'true')
+  const { width, height } = frame
   const preview = new Image()
-  const painter = ctx && viewportPainter(ctx, preview, frame)
-  const { width, height, padding } = frame
   preview.src = 'data:image/webp;base64,' + frame.preview
-  preview.onload = () => {
-    root.prepend(preview)
-    const around = plateSurround(preview, frame)
-    if (painter) return painter.show(around)
-    const x = (padding * width) / (preview.naturalWidth - 2 * padding)
-    const y = (padding * height) / (preview.naturalHeight - 2 * padding)
-    Object.assign(preview.style, {
-      left: -x + 'px',
-      top: -y + 'px',
-      width: width + 2 * x + 'px',
-      height: height + 2 * y + 'px',
-      clipPath: `inset(${y}px ${x}px)`,
-    })
-    const outside = new Image()
-    outside.src = around.canvas.toDataURL()
-    for (const side of ['left', 'top', 'width', 'height'])
-      outside.style[side] = around[side] + 'px'
-    root.prepend(outside)
-  }
-  if (painter) canvas.after(root)
-  else canvas.before(root)
+  preview.onload = () => surface.showPreview(preview, plateSurround(preview, frame))
+  surface.place(canvas)
+  // Tile id → { tile, abort, picture, state }. A tile is 'reading', then
+  // 'read' until its turn to be 'shown'; one that 'failed' is not asked for
+  // again while it stays wanted, and leaves the preview in its place.
   const cache = new Map()
   let wanted = [],
     last = '',
+    // Requests still out, also those no longer wanted.
     running = 0,
-    disposed = false
+    disposed = false,
+    flushFrame = 0
+  const read = () => [...cache.values()].filter((e) => e.state === 'read')
+  function drop(id) {
+    const entry = cache.get(id)
+    cache.delete(id)
+    entry.abort.abort()
+    if (entry.picture) surface.free(entry.picture)
+  }
   // Async decodes can resolve in the same task. Limit both outstanding
-  // work and the number of new image layers composited in one frame.
-  const decoded = new Map()
-  let flushFrame = 0
+  // work and the number of new images put on screen in one frame.
   function flush() {
     flushFrame = 0
-    let budget = 2
-    for (const [id, img] of decoded) {
-      decoded.delete(id)
-      root.append(img)
-      if (!--budget) break
+    for (const entry of read().slice(0, 2)) {
+      surface.show(entry.picture, entry.tile)
+      entry.state = 'shown'
     }
-    if (painter) painter.refresh()
-    if (decoded.size) flushFrame = requestAnimationFrame(flush)
+    surface.refresh()
+    schedule()
+    pump()
+  }
+  function schedule() {
+    if (!flushFrame && read().length) flushFrame = requestAnimationFrame(flush)
+  }
+  async function load(tile) {
+    const entry = { tile, abort: new AbortController(), picture: null, state: 'reading' }
+    cache.set(tile.id, entry)
+    running++
+    try {
+      const picture = await surface.read(url + '?room=' + tile.id, tile, entry.abort.signal)
+      if (cache.get(tile.id) === entry) {
+        entry.picture = picture
+        entry.state = 'read'
+      } else surface.free(picture)
+    } catch {
+      entry.state = 'failed'
+    }
+    running--
+    if (disposed) return
+    schedule()
     pump()
   }
   function pump() {
-    if (disposed) return
-    for (const t of wanted) {
-      if (running + decoded.size >= 4) break
-      if (cache.has(t.id)) continue
-      const img = new Image()
-      img.decoding = 'async'
-      img.dataset.tile = t.id
-      Object.assign(img.style, { left: t.left + 'px', top: t.top + 'px' })
-      cache.set(t.id, img)
-      running++
-      img.src = url + '?room=' + t.id
-      img
-        .decode()
-        .then(() => {
-          if (cache.get(t.id) !== img) return
-          decoded.set(t.id, img)
-          if (!flushFrame) flushFrame = requestAnimationFrame(flush)
-        })
-        .catch(() => {
-          if (cache.get(t.id) === img) cache.set(t.id, null)
-        })
-        .finally(() => {
-          running--
-          pump()
-        })
+    for (const tile of wanted) {
+      if (running + read().length >= 4) break
+      if (!cache.has(tile.id)) load(tile)
     }
     root.dataset.ready = String(
-      wanted.every((t) => !t.visible || cache.get(t.id)?.isConnected),
+      wanted.every((t) => !t.visible || cache.get(t.id)?.state === 'shown'),
+    )
+    root.dataset.tiles = String(
+      [...cache.values()].filter((e) => e.state === 'shown').length,
     )
   }
   return {
@@ -198,12 +266,7 @@ export function mountPlate(canvas, frame, url) {
       const dpr = window.devicePixelRatio || 1
       const x = Math.round((cx - (width * sx) / 2) * dpr) / dpr
       const y = Math.round((cy - (height * sy) / 2) * dpr) / dpr
-      if (painter) {
-        painter.draw(x, y, sx, sy, w, h, dpr)
-      } else {
-        root.style.transform =
-          'translate3d(' + x + 'px,' + y + 'px,0) scale(' + sx + ',' + sy + ')'
-      }
+      surface.move(x, y, sx, sy, w, h, dpr)
       // Keep the departing detail briefly without requesting any new area.
       if (overview?.departing) return
       // Fetch the destination immediately. Keep the departing tiles until
@@ -233,11 +296,8 @@ export function mountPlate(canvas, frame, url) {
       last = key
       wanted = next
       const ids = new Set(next.map((t) => t.id))
-      for (const id of decoded.keys()) {
-        if (ids.has(id)) continue
-        decoded.delete(id)
-        cache.delete(id)
-      }
+      for (const [id, { state }] of cache)
+        if (state === 'read' && !ids.has(id)) drop(id)
       if (target && !overview) {
         // A swipe may interrupt many flights in a row. Retain only the
         // actual viewport and the latest destination, even mid-flight.
@@ -250,24 +310,17 @@ export function mountPlate(canvas, frame, url) {
         ))
           ids.add(t.id)
       }
-      for (const [id, img] of cache)
-        if (!ids.has(id)) {
-          img?.remove()
-          img?.removeAttribute('src')
-          cache.delete(id)
-        }
-      if (painter) painter.refresh()
+      for (const id of cache.keys()) if (!ids.has(id)) drop(id)
+      surface.refresh()
       pump()
     },
     dispose() {
       disposed = true
       cancelAnimationFrame(flushFrame)
-      decoded.clear()
       preview.onload = null
-      for (const img of cache.values()) img?.removeAttribute('src')
-      cache.clear()
+      for (const id of cache.keys()) drop(id)
       root.remove()
-      if (painter) painter.dispose()
+      surface.dispose()
     },
   }
 }
