@@ -16,6 +16,7 @@
 
 ## 캐릭터
 
-- 장면의 캐릭터 코드는 `characters/`에 있고 책임은 [ADR 0006](../docs/adr/0006-캐릭터의-상태-포즈-표현-성능-정책을-나누어-소유한다.md)대로 나뉜다. `assets.js`는 자료실 파일, `cast.js`는 캐릭터마다의 자리·시계·동작, `pose.js`는 관절 값, `view.js`는 그리기, `policy.js`는 무엇을 움직일지를 맡는다.
+- 장면의 캐릭터 코드는 `characters/`에 있고 책임은 [ADR 0006](../docs/adr/0006-캐릭터의-상태-포즈-표현-성능-정책을-나누어-소유한다.md)대로 나뉜다. `assets.js`는 자료실 파일, `cast.js`는 캐릭터마다의 자리·시계·동작, `pose.js`는 관절 값, `view.js`는 그리기, `policy.js`는 무엇을 움직이고 어느 단계로 그릴지를 맡는다.
+- 캐릭터 하나는 `outfits.js`가 만든 메시 하나다. 지오메트리와 재질은 같은 차림끼리 나눠 쓰므로 직접 고치지 않는다. 정점을 고쳐야 하면 `makeGeometryUnique()`로 복사하고, 차림이나 단계가 바뀌면 지오메트리가 교체되므로 `onRedraw`에서 다시 적용한다.
 - `characters/` 밖에서는 `characters/index.js`만 가져온다. `tests/character-modules.test.mjs`가 이를 검사한다.
 - 몇 마리까지 움직일지 같은 성능 수치와 판단은 `characters/policy.js`에만 둔다. 다른 파일에서 기기나 마릿수로 분기하지 않고 `characterLayer()`의 `policy`로 넘긴다.
