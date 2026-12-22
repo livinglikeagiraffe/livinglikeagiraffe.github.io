@@ -48,6 +48,9 @@
     pointer-events: none;
     transform-origin: 0 0;
   }
+  canvas.world-plate {
+    z-index: -1;
+  }
   .world-plate img {
     position: absolute;
     max-width: none;

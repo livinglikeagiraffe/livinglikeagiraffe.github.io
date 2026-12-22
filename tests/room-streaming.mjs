@@ -36,8 +36,8 @@ try {
   const plate = page.locator('.world-plate')
   const matrix = () =>
     plate.evaluate((n) => {
-      const m = new DOMMatrix(getComputedStyle(n).transform)
-      return [m.a, m.b, m.c, m.d, m.e, m.f]
+      const m = n.getContext('2d').getTransform()
+      return [m.a, m.b, m.c, m.d, m.e, m.f].map((v) => v / devicePixelRatio)
     })
   const ready = () =>
     page.waitForSelector('.world-plate[data-ready="true"]', {
@@ -49,9 +49,20 @@ try {
   await ready()
   await page.waitForTimeout(400)
   const initial = await matrix()
+  const buffer = await plate.elementHandle()
+  const dimensions = () =>
+    buffer.evaluate((n) => [
+      n.width,
+      n.height,
+      n.isConnected,
+      getComputedStyle(n).transform,
+    ])
+  assert.deepEqual(await dimensions(), [780, 1688, true, 'none'])
   const frames = await page.evaluate(async (count) => {
     const gaps = [],
       transforms = [],
+      scales = new Set(),
+      ctx = document.querySelector('.world-plate').getContext('2d'),
       dots = document.querySelectorAll('.tour-dots button')
     for (let i = 1; i <= count; i++) {
       const start = performance.now()
@@ -61,9 +72,9 @@ try {
         requestAnimationFrame(function frame(t) {
           if (t > last) gaps.push(t - last)
           last = t
-          transforms.push(
-            document.querySelector('.world-plate').style.transform,
-          )
+          const m = ctx.getTransform()
+          transforms.push(m.e + ',' + m.f)
+          scales.add(m.a)
           if (t - start < 400) requestAnimationFrame(frame)
           else resolve()
         }),
@@ -77,7 +88,7 @@ try {
       max: gaps.at(-1),
       slow: gaps.filter((n) => n > 50).length,
       steps: new Set(transforms).size,
-      scales: new Set(transforms.map((t) => t.split('scale')[1])).size,
+      scales: scales.size,
     }
   }, count)
   console.log(origin, count, frames)
@@ -199,16 +210,21 @@ try {
       )
     }).observe(plate, { childList: true })
   })
-  for (const room of data.rooms) {
+  // The same canvas must survive consecutive transitions without being
+  // replaced by a page reload, resized, or promoted to a scaled layer.
+  for (const room of [...data.rooms, ...data.rooms]) {
     await overview.tap()
     await page.waitForTimeout(750)
     assert.equal(await plate.locator('[data-tile]').count(), 0)
     await page.locator('.ui-pin--place').filter({ hasText: room.label }).tap()
     await page.waitForTimeout(750)
     await ready()
+    assert.deepEqual(await dimensions(), [780, 1688, true, 'none'])
     assert.equal((await matrix())[0], initial[0])
     assert.equal(
-      (await page.locator('.ui-pin--place.ui-pin--selected').innerText()).trim(),
+      (
+        await page.locator('.ui-pin--place.ui-pin--selected').innerText()
+      ).trim(),
       room.label,
     )
   }
