@@ -6,7 +6,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 const paper = '#eeeae3'
 export const floorBackground = Color4.FromHexString(paper + 'ff')
 
-// This plate includes the cast shadows, so only use it for the authored
+// The courtyard image includes the cast shadows, so only use it for the authored
 // courtyard footprint. Older worlds and rearranged rooms keep live footprints.
 const courtyard = {
   supporters: [12, -12], sauna: [0, -12], vintage: [12, 0], sports: [12, -12],
@@ -94,5 +94,9 @@ export async function addStudioFloor(scene, rooms, state) {
   mat.emissiveTexture = texture
   mat.backFaceCulling = false
   floor.material = mat
-  return floor
+  // The studio's camera can go below the floor and look up into the rooms.
+  const camera = scene.activeCamera
+  scene.onBeforeRenderObservable.add(() => {
+    floor.isVisible = camera.position.y >= floor.position.y
+  })
 }

@@ -10,20 +10,16 @@ import { Scene } from '@babylonjs/core/scene'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera'
 import { Camera } from '@babylonjs/core/Cameras/camera'
 import { Vector3, Quaternion, Matrix } from '@babylonjs/core/Maths/math.vector'
-import { addStudioFloor, floorBackground } from './studio-floor.js'
+import { floorBackground } from './studio-floor.js'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight'
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { ImportMeshAsync } from '@babylonjs/core/Loading/sceneLoader'
 // scene.pick and createPickingRay silently miss without the Ray side effect.
 import '@babylonjs/core/Culling/ray'
 import '@babylonjs/loaders/glTF/2.0'
 import '@babylonjs/loaders/glTF/glTFFileLoader'
-import { mountPlate } from './plate.js'
-import { detailTexture } from './detail-texture.js'
-import { installSurfaceLight } from './surface-light.js'
+import { openBackdrop, visitorLights } from './backdrop.js'
 import {
   Navigation,
   bindExploration,
@@ -119,17 +115,7 @@ async function openScene(
       interaction: 'rotate',
     })
   }
-  if (!draft) {
-    const fill = new HemisphericLight('환경', new Vector3(0, 1, 0), scene)
-    fill.intensity = 0.85
-    const sun = new DirectionalLight(
-      '관람 조명',
-      new Vector3(-0.5, -1, -0.4),
-      scene,
-    )
-    sun.intensity = 0.65
-    sun.position = new Vector3(60, 70, 12)
-  }
+  if (!draft) visitorLights(scene)
   let imported
   try {
     imported = await ImportMeshAsync(state.asset, scene, {
@@ -141,9 +127,13 @@ async function openScene(
     engine.dispose()
     throw e
   }
-  if (!draft && imported.meshes.some(m=>m.material?.metadata?.gltf?.extras?.riragiBeam)) {
-    const {installBeams}=await import('./beam.js')
-    installBeams(scene,imported.meshes)
+  // A wake asks for one more frame and places the picture and pins again; an
+  // animation only keeps frames coming (keepDrawing).
+  let dirty = true,
+    drawUntil = 0
+  const wake = () => {
+    dirty = true
+    drawUntil = performance.now() + backdrop.linger
   }
   const motion = clayMotion(scene, camera)
   motion.set(state.layout.defaults?.clayMotion)
@@ -153,34 +143,6 @@ async function openScene(
   const rooms = new Map(
     nodes.filter((n) => extras(n).roomId).map((n) => [extras(n).roomId, n]),
   )
-  const plate = !draft && [...rooms.values()].map(n => extras(n).plate).find(Boolean)
-  const backdrop = plate ? mountPlate(view.canvas, plate, state.layerURL) : null
-  const staticOnly = backdrop && !state.layout.characters?.length
-  if (backdrop) {
-    scene.clearColor = floorBackground.clone()
-    scene.clearColor.set(0, 0, 0, 0)
-    scene.skipPointerMovePicking = true
-    // Keep proxies pickable. Only a moving foreground needs their depth.
-    if (staticOnly) {
-      view.canvas.style.opacity = '0'
-      const empty = { data: [], length: 0 }
-      scene.getActiveMeshCandidates = () => empty
-    } else {
-      const mask = new StandardMaterial('배경 가림', scene)
-      mask.disableLighting = true
-      mask.disableColorWrite = true
-      mask.backFaceCulling = false
-      for (const m of imported.meshes)
-        if (!m.sourceMesh && m.getTotalVertices()) m.material = mask
-    }
-  } else {
-    for (const mesh of imported.meshes) motion.include(mesh)
-  }
-  const detail = draft || plate ? null : detailTexture(scene,rooms,state.layerURL,() => {
-    roomAppearance++
-    wake()
-  })
-  if (!draft && !plate) installSurfaceLight(imported.meshes, detail?.state)
   // Floor footprints are measured once, before any furniture is added.
   const roomBounds = new Map(
     [...rooms].map(([id, n]) => {
@@ -201,7 +163,7 @@ async function openScene(
     scene.onNewMeshAddedObservable.add(roomFocus.invalidate)
     scene.onMeshRemovedObservable.add(roomFocus.invalidate)
   }
-  // Frame the imported rooms before the studio floor expands the scene bounds.
+  // Frame the imported rooms before the backdrop expands the scene bounds.
   const bounds = scene.getWorldExtends()
   center.copyFrom(bounds.min.add(bounds.max).scale(0.5))
   camera.setTarget(center.clone())
@@ -223,12 +185,23 @@ async function openScene(
   const overviewWidth = 1.18 * Math.hypot(worldSize.x, worldSize.z)
   const overviewHeight =
     overviewWidth * Math.sin(elevation) + worldSize.y * Math.cos(elevation)
+  // Counts what the glass's picture of the room must be redrawn for.
+  let roomAppearance = 0
+  let backdrop
   try {
-    const floor = await addStudioFloor(scene, rooms, state)
-    if (studioCamera && floor)
-      scene.onBeforeRenderObservable.add(() => {
-        floor.isVisible = camera.position.y >= floor.position.y
-      })
+    backdrop = await openBackdrop({
+      scene,
+      canvas: view.canvas,
+      state,
+      draft,
+      rooms,
+      meshes: imported.meshes,
+      motion,
+      changed() {
+        roomAppearance++
+        wake()
+      },
+    })
   } catch (error) {
     scene.dispose()
     engine.dispose()
@@ -299,7 +272,6 @@ async function openScene(
   const styled = new Map(),
     materials = new WeakMap(),
     instances = new Map(originals)
-  let roomAppearance = 0
   function applyItems(next) {
     roomAppearance++
     illumination.invalidateShadows()
@@ -370,6 +342,7 @@ async function openScene(
     return Vector3.TransformCoordinates(p, room.computeWorldMatrix(true))
   }
   function markers() {
+    wake()
     // Room switches without interactive spots can keep the same pin DOM,
     // hit areas and measured sizes. The focused label gets collision priority.
     if (tour && marks.length && !layout.spots.length) {
@@ -487,9 +460,15 @@ async function openScene(
     )
   const origin = rig ? v(rig.slice(0, 3)) : center.clone()
   const panSpan = rig?.[3] ?? Math.max(worldSize.x, worldSize.z, 1)
-  const span = plate ? plate.span : [rig?.[5] ?? overviewWidth, rig?.[6] ?? overviewHeight]
-  const right = plate ? v(plate.right) : new Vector3(Math.sin(alpha), 0, -Math.cos(alpha))
-  const up = plate ? v(plate.up) : new Vector3(-Math.cos(alpha)*Math.cos(beta), Math.sin(beta), -Math.sin(alpha)*Math.cos(beta))
+  const { span, right, up } = backdrop.frame({
+    span: [rig?.[5] ?? overviewWidth, rig?.[6] ?? overviewHeight],
+    right: new Vector3(Math.sin(alpha), 0, -Math.cos(alpha)),
+    up: new Vector3(
+      -Math.cos(alpha) * Math.cos(beta),
+      Math.sin(beta),
+      -Math.sin(alpha) * Math.cos(beta),
+    ),
+  })
   const normal = Vector3.Cross(right, up).normalize()
   if (tour) {
     camera.setTarget(origin.clone())
@@ -516,7 +495,6 @@ async function openScene(
       .addInPlace(right.scale(nav.pan[0]*panSpan))
       .addInPlace(up.scale(nav.pan[1]*panSpan))
   }
-  const coarsePointer = matchMedia('(any-pointer: coarse)')
   let roomHalf, viewTop
   function resize(skipEngine = false) {
     if (skipEngine !== true) engine.resize()
@@ -528,11 +506,7 @@ async function openScene(
     let half = tour
       ? viewHeight(w,h,roomSize*(w<=760 ? 1.05 : 1.42),span)/2
       : Math.max(width/aspect,height)/(2*zoom)
-    // Snap near-native displays to one physical pixel per source pixel.
-    if (backdrop) {
-      const native = h * span[1] * window.devicePixelRatio / (2 * plate.height)
-      if (Math.abs(native / half - 1) < .08) half = native
-    }
+    half = backdrop.snap(half, h)
     // Widen the normal framing consistently, including pixel-snapped devices.
     if (tour) half *= 1.1
     roomHalf = half
@@ -628,7 +602,7 @@ async function openScene(
       onOverview?.(false)
     }
     focus = id
-    detail?.select(id)
+    backdrop.select(id)
     if (tour) {
       control?.stop()
       const [x, y] = nav.pan
@@ -942,17 +916,11 @@ async function openScene(
   markers()
   resize()
   view.loading.hidden = true
-  let dirty = true, drawUntil = performance.now() + 1200,
-    ready = false
-  const wake = () => {
-    dirty = true
-    drawUntil = performance.now() + 1250
-  }
+  let ready = false
   for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
     view.host.addEventListener(event, wake, { passive: true, signal: gestures.signal })
   engine.onContextRestoredObservable.add(() => {
-    firstRender = true
-    detail?.reset()
+    backdrop.reset()
     roomAppearance++
     illumination?.invalidateShadows()
     wake()
@@ -960,7 +928,6 @@ async function openScene(
   scene.executeWhenReady(() => {
     ready = true
     wake()
-    scene.onAfterRenderObservable.addOnce(() => onReady?.())
     performance.mark('riragi-world-ready')
   })
   // Anything playing an animation (a giraffe's motion) registers here and
@@ -975,10 +942,6 @@ async function openScene(
   // Meshes registered with hideFromGlass() stay out of that texture, and
   // the visitor scene, whose rooms never change, draws it again only when
   // the view or the clay motion changed.
-  // The full-resolution main view stays antialiased. Only live glass
-  // needs this second pass. Avoid its 4x multisample target on phones.
-  if (detail && matchMedia('(pointer: coarse)').matches)
-    scene._transmissionHelper?.updateOptions({samples: 1, renderSize: 768})
   const refraction = scene._transmissionHelper?.getOpaqueTarget() ?? null
   const unrefracted = new Set()
   let refracted = null,
@@ -1016,13 +979,13 @@ async function openScene(
     })
   }
   const resolution = sceneResolution(
-    // The invisible picking canvas needs only CSS coordinates. The visible
-    // Blender tiles and any live character layer keep their full resolution.
-    (scale) => engine.setHardwareScalingLevel(staticOnly ? 1 : scale),
+    backdrop.resolution,
     window.devicePixelRatio,
   )
   resolution.start()
-  let stageRenderer = null, firstRender = true
+  let stageRenderer = null,
+    announced = false,
+    placedView = null
   engine.runRenderLoop(() => {
     if (view.host.inert || document.hidden) return resolution.pause()
     if (resolution.density(window.devicePixelRatio)) wake()
@@ -1031,26 +994,31 @@ async function openScene(
       motionFrames++
       illumination?.invalidateShadows()
     }
+    const still = !dirty && performance.now() > drawUntil
     const idle =
       ready &&
+      still &&
       !motionFrame &&
       !animating() &&
-      (backdrop ? !dirty : performance.now() > drawUntil) &&
       !camera.inertialAlphaOffset &&
       !camera.inertialBetaOffset
     if (idle && !resolution.settle()) return
     if (stageRenderer) return stageRenderer()
-    if (!staticOnly && ready && !idle) resolution.frame(performance.now())
+    if (ready && !idle) resolution.frame(performance.now())
     dirty = false
-    if (detail && ready) {
-      detail.select(focus)
-      detail.tick(performance.now(), nav.pan.join(), nav.dragging)
+    if (ready) {
+      backdrop.select(focus)
+      backdrop.advance(performance.now(), nav.pan.join(), nav.dragging)
     }
-    if (staticOnly && ready && !firstRender) scene.updateTransformMatrix(true)
-    else {
-      scene.render()
-      if (ready) firstRender = false
+    backdrop.draw()
+    if (ready && !announced) {
+      announced = true
+      onReady?.()
     }
+    // Frames that only animate characters leave the picture and pins alone.
+    const seen = scene.getTransformMatrix().updateFlag
+    if (still && seen === placedView) return
+    placedView = seen
     const width = view.canvas.clientWidth,
       height = view.canvas.clientHeight
     const port = camera.viewport.toGlobal(width, height)
@@ -1061,29 +1029,24 @@ async function openScene(
         scene.getTransformMatrix(),
         port,
       )
-    if (backdrop) {
-      const p = project(v(plate.eye))
-      const px = height / (camera.orthoTop - camera.orthoBottom)
-      const target = flyingTo?.map((n,i) => (n-nav.pan[i])*panSpan*px)
-      backdrop.draw(
-        p.x,
-        p.y,
-        (px * span[0]) / plate.width,
-        (px * span[1]) / plate.height,
-        width,
-        height,
-        target,
-        (overview || mapAmount) && (width <= 760 || coarsePointer.matches)
+    const metre = height / (camera.orthoTop - camera.orthoBottom)
+    backdrop.place({
+      project,
+      width,
+      height,
+      metre,
+      target: flyingTo?.map((n, i) => (n - nav.pan[i]) * panSpan * metre),
+      overview:
+        overview || mapAmount
           ? {
               opening: !!overview,
               departing: overview && mapAmount < 0.4,
-              ratio: (2 * roomHalf * px) / height,
+              ratio: (2 * roomHalf * metre) / height,
               top: viewTop,
               endTop: 1 - bottomInset,
             }
           : null,
-      )
-    }
+    })
     const activePin =
       selectedLight && marks.find((m) => m.light === selectedLight)
     const anchor = activePin?.pos()
@@ -1250,9 +1213,7 @@ async function openScene(
     dispose() {
       cancelFlight()
       if(insetFlight)insetFlight()
-      detail?.dispose()
-      if (staticOnly) view.canvas.style.removeProperty('opacity')
-      backdrop?.dispose()
+      backdrop.dispose()
       gestures.abort()
       obs.disconnect()
       scene.dispose()
