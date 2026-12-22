@@ -194,6 +194,10 @@ function plateSurface(frame) {
   return layerSurface(frame)
 }
 
+// Milliseconds before failed tiles are asked for again. It doubles each time
+// until one arrives.
+const RETRY = { first: 2000, longest: 30000 }
+
 export function mountPlate(canvas, frame, url) {
   const surface = plateSurface(frame)
   const { root } = surface
@@ -206,14 +210,16 @@ export function mountPlate(canvas, frame, url) {
   surface.place(canvas)
   // Tile id → { tile, abort, picture, state }. A tile is 'reading', then
   // 'read' until its turn to be 'shown'; one that 'failed' leaves the preview
-  // in its place and is asked for again when the view changes.
+  // in its place until `retry`, also when it leaves the view meanwhile.
   const cache = new Map()
   let wanted = [],
     last = '',
     // Requests still out, also those no longer wanted.
     running = 0,
     disposed = false,
-    flushFrame = 0
+    flushFrame = 0,
+    retryTimer = 0,
+    retryDelay = RETRY.first
   const read = () => [...cache.values()].filter((e) => e.state === 'read')
   function drop(id) {
     const entry = cache.get(id)
@@ -245,14 +251,33 @@ export function mountPlate(canvas, frame, url) {
       if (cache.get(tile.id) === entry) {
         entry.picture = picture
         entry.state = 'read'
+        answered()
       } else surface.free(picture)
     } catch {
       entry.state = 'failed'
+      if (cache.get(tile.id) === entry && !retryTimer)
+        retryTimer = setTimeout(retry, retryDelay)
     }
     running--
     if (disposed) return
     schedule()
     pump()
+  }
+  // By the clock, however much the view moves: a site in trouble must not get
+  // more requests from everyone who drags the picture.
+  function retry() {
+    retryTimer = 0
+    retryDelay = Math.min(retryDelay * 2, RETRY.longest)
+    for (const [id, { state }] of cache) if (state === 'failed') drop(id)
+    pump()
+  }
+  // The site is back: what failed does not sit out a long delay.
+  function answered() {
+    if (retryDelay === RETRY.first) return
+    retryDelay = RETRY.first
+    if (!retryTimer) return
+    clearTimeout(retryTimer)
+    retryTimer = setTimeout(retry, retryDelay)
   }
   function pump() {
     for (const tile of wanted) {
@@ -302,7 +327,7 @@ export function mountPlate(canvas, frame, url) {
       wanted = next
       const ids = new Set(next.map((t) => t.id))
       for (const [id, { state }] of cache)
-        if (state === 'failed' || (state === 'read' && !ids.has(id))) drop(id)
+        if (state === 'read' && !ids.has(id)) drop(id)
       if (target && !overview) {
         // A swipe may interrupt many flights in a row. Retain only the
         // actual viewport and the latest destination, even mid-flight.
@@ -315,13 +340,15 @@ export function mountPlate(canvas, frame, url) {
         ))
           ids.add(t.id)
       }
-      for (const id of cache.keys()) if (!ids.has(id)) drop(id)
+      for (const [id, { state }] of cache)
+        if (state !== 'failed' && !ids.has(id)) drop(id)
       surface.refresh()
       pump()
     },
     dispose() {
       disposed = true
       cancelAnimationFrame(flushFrame)
+      clearTimeout(retryTimer)
       preview.onload = null
       for (const id of cache.keys()) drop(id)
       root.remove()

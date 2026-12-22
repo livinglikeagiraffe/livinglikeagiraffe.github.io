@@ -131,14 +131,14 @@ try {
   await page.waitForTimeout(700)
   assert.notEqual((await matrix())[4], initial[4])
   assert.deepEqual((await matrix()).slice(0, 4), initial.slice(0, 4))
-  let intercepted = false
+  const refused = []
   await page.route(model.href + '?room=tile-*', (route) => {
-    intercepted = true
+    refused.push(route.request().url())
     return route.abort()
   })
   await buttons.last().tap()
   await page.waitForTimeout(800)
-  assert.ok(intercepted)
+  assert.ok(refused.length)
   // Without its tiles the preview still fills the view.
   assert.equal(await tiles(), 0)
   assert.ok(
@@ -147,7 +147,24 @@ try {
       return new Set(new Uint32Array(data.buffer)).size > 100
     }),
   )
+  // Dragging does not repeat what just failed, and once the site answers the
+  // tiles come by themselves.
+  refused.length = 0
+  for (let i = 0; i <= 40; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: i ? 'touchMove' : 'touchStart',
+      touchPoints: [{ x: 160 + 30 * Math.sin(i / 3), y: 300, id: 1 }],
+    })
+    await page.waitForTimeout(16)
+  }
+  await touch('touchEnd')
+  const most = Math.max(
+    0,
+    ...refused.map((url) => refused.filter((other) => other === url).length),
+  )
+  assert.ok(most <= 2, `one tile was asked for ${most} times`)
   await page.unroute(model.href + '?room=tile-*')
+  await ready()
   await buttons.first().tap()
   await page.waitForTimeout(800)
   await ready()
