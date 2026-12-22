@@ -189,6 +189,7 @@ export function clayLayer() {
           VertexData.ComputeNormals(rest, indices, baseline, rightHanded)
         return {
           mesh,
+          geometry: mesh.geometry,
           protect,
           rest,
           normals,
@@ -200,14 +201,18 @@ export function clayLayer() {
         }
       })
     return {
-      root,
       parts,
       field: room
         ? surfaceField(id)
-        : clayField({ min, max }, id, scope, { head: head ?? false }),
+        : clayField(target.bounds ?? { min, max }, id, scope, { head: head ?? false }),
       key: null,
     }
   }
+  // Pressed vertices belong to the geometry they were read from. A mesh that
+  // was given another one, or is gone, has to be prepared again.
+  const fresh = (entry) =>
+    entry.parts.length > 0 &&
+    entry.parts.every(({ mesh, geometry }) => mesh.geometry === geometry)
 
   function shape(entry, settings) {
     const key = JSON.stringify(settings)
@@ -265,17 +270,17 @@ export function clayLayer() {
 
   return Object.freeze({
     /**
-     * `targets`: `[{ id, scope, root, meshes(), head? }]`; `head` turns on
-     * the giraffe face rule for a character. `meshes()` lists the
+     * `targets`: `[{ id, scope, root, meshes(), head?, bounds? }]`; `head`
+     * turns on the giraffe face rule for a character, and `bounds` are its
+     * model's when its meshes only draw what it wears. `meshes()` lists the
      * meshes that belong to the target and is read once, when it first needs
      * clay. Pass `skip` (a set of scopes) to leave those targets as they are,
      * e.g. rooms while a slider is still moving.
      */
     update(layout, targets, { skip } = {}) {
-      const byId = new Map(targets.map((t) => [t.id, t]))
+      const ids = new Set(targets.map((t) => t.root && t.id))
       for (const [id, entry] of shaped)
-        if (byId.get(id)?.root !== entry.root || entry.root.isDisposed())
-          shaped.delete(id)
+        if (!ids.has(id) || !fresh(entry)) shaped.delete(id)
       for (const target of targets) {
         if (!target.root || skip?.has(target.scope)) continue
         const settings = clayFor(layout, target.id, target.scope)
@@ -323,6 +328,7 @@ export function updateStudioClay(clay, world, cast, layout, moving = false) {
         root: characterRoots[i],
         scope: entityTypes.character.clayScope,
         head: cast?.head(c.id),
+        bounds: cast?.bounds(c.id),
         meshes: subtree(characterRoots[i] ?? world.scene),
       })),
     ],

@@ -10,7 +10,7 @@ import { el } from './ds/index.js'
 const WINDOW = 300
 
 /**
- * `sources.characters()` returns `{ total, posed }` or nothing when the
+ * `sources.characters()` returns `{ total, posed, levels }` or nothing when the
  * world has no characters.
  */
 export function perfReadout(host, world, sources = {}) {
@@ -55,8 +55,8 @@ export function perfReadout(host, world, sources = {}) {
       '삼각형 ' + frame.triangles.toLocaleString('ko-KR'),
     ]
     if (cast) rows.push('캐릭터 ' + cast.posed + '/' + cast.total)
-    if (cast?.level != null) rows.push('축소 단계 ' + cast.level)
-    if (cast?.original != null) rows.push('원본 단계 ' + cast.original + '마리')
+    for (const [level, count] of Object.entries(cast?.levels ?? {}))
+      rows.push((+level ? '축소 ' + level + '단계 ' : '원본 단계 ') + count + '마리')
     rows.push('3D 해상도 ' + Math.round(100 / engine.getHardwareScalingLevel()) + '%')
     node.textContent = rows.join('\n')
     Object.assign(node.dataset, {
@@ -66,8 +66,7 @@ export function perfReadout(host, world, sources = {}) {
       samples: count,
       draws: frame.draws,
       triangles: frame.triangles,
-      level: cast?.level ?? '',
-      original: cast?.original ?? '',
+      levels: cast ? JSON.stringify(cast.levels) : '',
       posed: cast?.posed ?? '',
       characters: cast?.total ?? '',
       characterAssetsReady: cast?.assets?.ready ?? '',

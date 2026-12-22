@@ -14,8 +14,7 @@ export function visitorCharacters(world, state, { onPage } = {}) {
     fileUrl: (id) => sheet.base + id + '.glb',
     standIn: false,
     shadows: true,
-    // Small on screen, a character is drawn at a reduced level.
-    policy: screenPolicy(world, { lods: true, budget: true, stream: true }),
+    policy: screenPolicy(world, { stream: true }),
   })
   const aliases = sheet.motionFiles ?? {}
   const allowed = new Set(sheet.files ?? [])

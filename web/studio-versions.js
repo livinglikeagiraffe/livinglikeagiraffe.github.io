@@ -148,11 +148,10 @@ export function openVersions({ flush, current, library }) {
         viewer = world
         model = state.model
         clay = clayLayer()
-        cast = characterLayer(world, {
-          onLoad: () => {
-            if (dialog.isOpen && viewer === world) refreshCharacterPreview()
-          },
-        })
+        const redraw = () => {
+          if (dialog.isOpen && viewer === world) refreshCharacterPreview()
+        }
+        cast = characterLayer(world, { onLoad: redraw, onRedraw: redraw })
       }
       cast.setLibrary(state.characterLibrary ?? library())
       refreshLayers()

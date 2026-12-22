@@ -49,7 +49,6 @@ import * as ops from './edit-ops.js'
 import {
   characterLayer,
   characterWardrobeThumbnails,
-  screenPolicy,
   characterModel,
   characterMotion,
   motionList,
@@ -1536,7 +1535,6 @@ export async function studio() {
       roomFocusButton.setAttribute('aria-pressed', String(!!world?.focusedRoom))
       const selectedCharacter = selection?.type === 'character' ? selection.id : null
       cast?.prioritizeSelection(selectedCharacter)
-      cast?.keepDetail(world?.focusedRoom ? selectedCharacter : null)
       renderOutline()
       renderStage()
       // The panel's small portrait rests while the stage shows the character.
@@ -1820,7 +1818,7 @@ export async function studio() {
   // A model that finishes loading replaces its stand-ins.
   guide = routeGuide(world)
   cast = characterLayer(world, {
-    policy: screenPolicy(world, { lods: true }),
+    onRedraw: refreshCharacterDependents,
     onLoad() {
       refreshCharacterDependents()
       inspectorKey = ''

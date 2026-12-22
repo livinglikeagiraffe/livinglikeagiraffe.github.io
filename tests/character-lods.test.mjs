@@ -83,7 +83,7 @@ test('합친 축소 단계 하나가 여러 노드를 대신한다', async () =>
   assert.deepEqual(missing.lodOrphans, ['LOD1.Body'])
 
   // A covered part draws nothing from that level on.
-  const { levelNode } = await import('../web/characters/view.js')
+  const { levelNode } = await import('../web/characters/model-parts.js')
   const covered = new Map([[1, null]])
   assert.equal(levelNode('ear', covered, 0), 'ear')
   assert.equal(levelNode('ear', covered, 1), null)
@@ -112,34 +112,41 @@ test('축소 단계가 없는 모델은 그대로 읽히고 공개 목록은 단
   assert.deepEqual(sheet.models.old.lods, [])
 })
 
-test('화면 크기 하나로 단계를 정하고 경계의 10% 안에서는 지금 단계를 유지한다', async () => {
+test('오차가 화면에서 0.3px을 넘지 않는 가장 거친 단계를 고르고 경계의 10% 안에서는 유지한다', async () => {
   const { levelFor, screenPolicy } = await import('../web/characters/policy.js')
-  // Phone overview, phone room and a close look, from the design's table.
-  assert.equal(levelFor(6.4), 2)
-  assert.equal(levelFor(26, 2), 1)
-  assert.equal(levelFor(40, 1), 0)
-  // Zooming out from the original: level 1 only below 27, level 2 below 7.2.
-  assert.equal(levelFor(29, 0), 0)
-  assert.equal(levelFor(26.9, 0), 1)
-  assert.equal(levelFor(7.5, 1), 1)
-  assert.equal(levelFor(7.1, 1), 2)
-  // Zooming back in: finer only above 8.8 and above 33.
-  assert.equal(levelFor(8.5, 2), 2)
-  assert.equal(levelFor(8.9, 2), 1)
-  assert.equal(levelFor(32, 1), 1)
-  assert.equal(levelFor(33.1, 1), 0)
+  const { detailLevels } = await import('../shared/character-levels.mjs')
+  // Pixels per metre at which a level's error is exactly 0.3px.
+  const [fine, coarse] = detailLevels.map(({ error }) => 0.3 / error)
+  assert.equal(levelFor(coarse * 0.99), 2)
+  assert.equal(levelFor(coarse * 1.01), 1)
+  assert.equal(levelFor(fine * 1.01), 0)
+  // Zooming out: coarser only once 10% past a boundary.
+  assert.equal(levelFor(fine * 0.95, 0), 0)
+  assert.equal(levelFor(fine * 0.89, 0), 1)
+  assert.equal(levelFor(coarse * 0.95, 1), 1)
+  assert.equal(levelFor(coarse * 0.89, 1), 2)
+  // Zooming back in: the same on the other side.
+  assert.equal(levelFor(coarse * 1.05, 2), 2)
+  assert.equal(levelFor(coarse * 1.11, 2), 1)
+  assert.equal(levelFor(fine * 1.05, 1), 1)
+  assert.equal(levelFor(fine * 1.11, 1), 0)
   // A jump across both boundaries lands on the right level at once.
-  assert.equal(levelFor(100, 2), 0)
+  assert.equal(levelFor(fine * 2, 2), 0)
   assert.equal(levelFor(1, 0), 2)
 
-  const world = { onScreen: () => true, pixelsPerMetre: () => 5 }
-  assert.equal(screenPolicy(world, { lods: true }).level(0), 2)
-  // The studio always draws the original.
-  assert.equal(screenPolicy(world).level(0), 0)
+  // Every scene has the one rule: a character's own size counts, how many
+  // there are and which one is worked on do not.
+  const world = { onScreen: () => true, pixelsPerMetre: () => fine }
+  for (const options of [undefined, { stream: true }]) {
+    const policy = screenPolicy(world, options)
+    assert.equal(policy.level(1), 1)
+    assert.equal(policy.level(1.2), 0)
+    assert.equal(policy.level(0.2), 2)
+  }
 })
 
 test('부위마다 그 단계의 메시를, 없으면 더 자세한 단계나 원본을 그린다', async () => {
-  const { levelNode } = await import('../web/characters/view.js')
+  const { levelNode } = await import('../web/characters/model-parts.js')
   const both = new Map([
     [1, 'lod1'],
     [2, 'lod2'],
@@ -150,6 +157,28 @@ test('부위마다 그 단계의 메시를, 없으면 더 자세한 단계나 �
   assert.equal(levelNode('cape', new Map([[1, 'cape1']]), 2), 'cape1')
   assert.equal(levelNode('eye', new Map([[2, 'eye2']]), 1), 'eye')
   assert.equal(levelNode('flower', new Map(), 2), 'flower')
+})
+
+test('입은 옷만 보이고 가린 살은 빠지며, 축소 단계는 원본을 따른다', async () => {
+  const { visibility } = await import('../web/characters/model-parts.js')
+  const shows = visibility({
+    wearables: [{ id: 'cape', nodes: ['Wear.Cape'], coveredSkin: ['Arm'] }],
+    lods: [
+      { level: 1, of: 'Body', node: 'LOD1.Body', covers: ['Eye'] },
+      { level: 1, of: 'Wear.Cape', node: 'LOD1.Wear.Cape' },
+    ],
+  })
+  const names = ['Body', 'LOD1.Body', 'Eye', 'Arm', 'Wear.Cape', 'LOD1.Wear.Cape']
+  const drawn = (wear, level) =>
+    names.filter((name) => shows({ name, path: [name] }, wear, level))
+  assert.deepEqual(drawn([], 0), ['Body', 'Eye', 'Arm'])
+  assert.deepEqual(drawn([], 1), ['LOD1.Body', 'Arm'])
+  assert.deepEqual(drawn(['cape'], 0), ['Body', 'Eye', 'Wear.Cape'])
+  assert.deepEqual(drawn(['cape'], 2), ['LOD1.Body', 'LOD1.Wear.Cape'])
+  // What hangs under a wearable goes with it.
+  const buckle = { name: 'Buckle', path: ['Buckle', 'Wear.Cape'] }
+  assert.equal(shows(buckle, [], 0), false)
+  assert.equal(shows(buckle, ['cape'], 0), true)
 })
 
 test('기본 네발 기린은 재질 하나짜리 축소 단계 둘을 가진다', async () => {

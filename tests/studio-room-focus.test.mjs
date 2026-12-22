@@ -23,14 +23,9 @@ test('scope is reversible, excludes neighboring and nested rooms, and follows ed
   assert.equal(focus.candidates(base), base)
 })
 
-test('concentrated editor detail affects LOD, not visitor or scoped visibility', () => {
+test('the room on screen is the policy\'s scope for characters', () => {
   const world = { onScreen: (_p, _r, room) => room === 'roof', pixelsPerMetre: () => 55 }
-  const policy = screenPolicy(world, {lods:true})
+  const policy = screenPolicy(world)
   assert.equal(policy.shows(null,1,'roof'),true)
   assert.equal(policy.shows(null,1,'other'),false)
-  assert.equal(policy.level(0),0)
-  world.focusedRoom = 'roof'
-  assert.equal(policy.level(0),1)
-  world.focusedRoom = null
-  assert.equal(policy.level(1),0)
 })

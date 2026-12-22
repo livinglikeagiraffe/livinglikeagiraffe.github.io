@@ -19,6 +19,8 @@ export const characterWardrobeThumbnails = (scene) =>
 
 /**
  * `onLoad()` runs after the layer has already applied the model, for UI only;
+ * `onRedraw()` when a character's mesh was given another geometry by itself,
+ * outside `update()`;
  * `onRoute(id)` when a character's route has read its clips and can walk.
  * `fileUrl(id)` gives a library file's address (the studio's by default);
  * `standIn` draws a placeholder while a model loads or is missing; `shadows`
@@ -29,6 +31,7 @@ export function characterLayer(
   world,
   {
     onLoad,
+    onRedraw,
     onRoute,
     fileUrl = adminFile,
     standIn = true,
@@ -39,25 +42,36 @@ export function characterLayer(
   const pendingModels = new Map()
   const placements = new Map()
   const assets = characterAssets(world.scene, { fileUrl, onModelSettled: () => notify() })
-  const view = characterView(world, { standIn, shadows })
+  const view = characterView(world, {
+    standIn,
+    shadows,
+    // A character already in the scene changed level; one still on its way
+    // in replaces what stands in for it.
+    onDressed: (figure) => (figures.has(figure) ? onRedraw?.() : notify()),
+  })
   const cast = characterCast(world, assets, policy, { onRoute })
-  const unwatch = world.keepDrawing(cast.animating)
-  // The editor owns selection detail; the visitor optionally owns a small
-  // shared budget. Neither path recreates a model or touches the cast clock.
+  const unwatch = [
+    world.keepDrawing(cast.animating),
+    world.keepDrawing(() => view.working),
+  ]
+  // Figures of the characters in the scene → the character as last laid out.
+  const figures = new Map()
+  // The character edited on its own stage, drawn as the original.
   let focused = null
   let selected = null
-  let detailed = null
-  let level = policy.level(0)
-  let allocated = new Map()
-  const applyLevel = (entry) =>
-    view.setLevel(
-      entry,
-      entry.id === focused || entry.id === detailed
-        ? 0
-        : policy.detail
-          ? (allocated.get(entry.id) ?? Math.max(1, level))
-          : level,
-    )
+  const levelOf = (figure, c, info) =>
+    c.id === focused
+      ? 0
+      : policy.level((c.scale * info.height) / info.measured, figure.level)
+  function dress(figure, c, info, options) {
+    figure.level = levelOf(figure, c, info)
+    view.dress(figure, c, figure.level, options)
+  }
+  function followLevels() {
+    for (const [figure, { c, info }] of figures)
+      if (figure.file && levelOf(figure, c, info) !== figure.level)
+        dress(figure, c, info)
+  }
   let surveyed = -Infinity
   let layoutInUse = null
   let notifyQueued = false
@@ -80,39 +94,25 @@ export function characterLayer(
       for (const { c, m, height } of placements.values())
         requestModel(c, m, height, cast.get(c.id))
     }
-    if (policy.detail) {
-      const next = policy.detail.step(performance.now(), () => {
-        const project = world.characterProjection()
-        const candidates = []
-        for (const entry of cast.entries()) {
-          if (!entry.file || !entry.parts.size) continue
-          candidates.push({
-            id: entry.id,
-            ...project(entry.root.getAbsolutePosition(), entry.detailHeight),
-          })
-        }
-        return candidates
-      })
-      if (!next) return
-      allocated = next
-    } else {
-      const next = policy.level(level)
-      if (next === level) return
-      level = next
-    }
-    for (const entry of cast.entries()) applyLevel(entry)
+    followLevels()
+    view.work(policy.buildSlice)
   })
   function release(entry) {
     cast.remove(entry)
+    figures.delete(entry.figure)
     try {
-      view.release(entry)
+      view.release(entry.figure)
     } finally {
       entry.modelUse?.release()
     }
   }
 
+  // A model on its way in: its file's lease and, once that is read, the
+  // figure being dressed.
   function dropPending(id) {
-    pendingModels.get(id)?.release()
+    const pending = pendingModels.get(id)
+    if (pending?.figure) view.release(pending.figure)
+    pending?.use.release()
     pendingModels.delete(id)
   }
 
@@ -125,20 +125,20 @@ export function characterLayer(
       selected: c.id === selected || c.id === focused,
     })
     cast.prioritize(entry, priority ?? 'nearby')
-    let next = pendingModels.get(c.id)
-    if (next && next.file !== m?.file) {
+    let use = pendingModels.get(c.id)?.use
+    if (use && use.file !== m?.file) {
       dropPending(c.id)
-      next = null
+      use = null
     }
-    if (!priority && next?.queued) dropPending(c.id)
+    if (!priority && use?.queued) dropPending(c.id)
     if (!m || entry.file === m.file || !priority) return priority
-    if (next) next.prioritize(priority)
+    if (use) use.prioritize(priority)
     else {
-      next = assets.acquireModel(m.id, priority)
-      if (next) {
-        pendingModels.set(c.id, next)
+      use = assets.acquireModel(m.id, priority)
+      if (use) {
+        pendingModels.set(c.id, { use, figure: null })
         // Ready cache hits do not produce a new asset completion signal.
-        if (next.container || next.failed) notify()
+        if (use.container || use.failed) notify()
       }
     }
     return priority
@@ -161,27 +161,33 @@ export function characterLayer(
       placements.set(c.id, { c, m, height })
       const pending = pendingModels.get(c.id)
       let entry = cast.get(c.id)
-      const ready = pending?.file === m?.file ? pending?.container : null
-      if (!entry || (ready && entry.file !== pending.file) || (entry.file && !m)) {
-        // Instantiate before returning the old shared resources. Failed or
+      if (pending?.use.file === m?.file && pending?.use.container) {
+        pending.figure ??= view.spawn(c, m.file, pending.use.container, m)
+        dress(pending.figure, c, m)
+      }
+      const arrived = pending?.figure?.drawn
+      if (!entry || arrived || (entry.file && !m)) {
+        // The new figure is dressed before the old one goes. Failed or
         // superseded loads never evict the last usable model.
-        const modelUse = ready ? pending : null
-        const body = view.spawn(c, modelUse?.file ?? null, ready, m)
-        if (modelUse) pendingModels.delete(c.id)
+        const figure = arrived ? pending.figure : view.spawn(c, null)
+        const modelUse = arrived ? pending.use : null
+        if (arrived) pendingModels.delete(c.id)
         if (entry) release(entry)
-        entry = cast.add(c.id, { ...body, modelUse, modelInfo: m })
-        applyLevel(entry)
+        const { root, nodes, rest, proportions, file } = figure
+        entry = cast.add(c.id, {
+          figure, root, nodes, rest, proportions, file, modelUse, modelInfo: m,
+        })
       } else if (entry.file === m?.file) {
         entry.modelInfo = m
+        // An edit someone is watching lands with the call that made it.
+        if (entry.file) dress(entry.figure, c, m, { now: true })
       }
       const info = entry.file ? entry.modelInfo : m
-      view.place(entry, c, info)
+      figures.set(entry.figure, { c, info })
+      view.place(entry.figure, c, info)
       const priority = requestModel(c, m, height, entry)
-      const { neck = 1, legs = 1, body = 1, head = 1 } = c.proportions ?? {}
-      const renderedHeight = characterHeight(c, info)
-      entry.detailHeight = renderedHeight * (.42 * neck + .28 * legs + .20 * body + .10 * head)
       if (entry.file) cast.perform(
-        entry, c, info, characterMotion(layout, c), renderedHeight, priority ?? 'nearby',
+        entry, c, info, characterMotion(layout, c), characterHeight(c, info), priority ?? 'nearby',
       )
     }
   }
@@ -189,10 +195,10 @@ export function characterLayer(
   world.scene.onDisposeObservable.addOnce(() => {
     disposed = true
     layoutInUse = null
-    unwatch?.()
+    for (const stop of unwatch) stop?.()
     world.scene.onBeforeRenderObservable.remove(leveled)
     for (const entry of [...cast.entries()]) release(entry)
-    for (const id of pendingModels.keys()) dropPending(id)
+    for (const id of [...pendingModels.keys()]) dropPending(id)
     placements.clear()
     assets.dispose()
   })
@@ -210,16 +216,9 @@ export function characterLayer(
         if (placed) requestModel(placed.c, placed.m, placed.height, cast.get(id))
       }
     },
-    keepDetail(id) {
-      const next = id ?? null
-      if (next === detailed) return
-      detailed = next
-      for (const entry of cast.entries()) applyLevel(entry)
-      world.wake()
-    },
     focusPreview(id) {
       focused = id
-      for (const entry of cast.entries()) applyLevel(entry)
+      followLevels()
       cast.focusPreview(id)
     },
     update,
@@ -238,7 +237,7 @@ export function characterLayer(
     state(layout, c) {
       const model = assets.info(characterModel(assets.library, c))
       const pending = pendingModels.get(c.id)
-      if (!model || (pending?.file === model.file && pending.failed)) return 'missing'
+      if (!model || (pending?.use.file === model.file && pending.use.failed)) return 'missing'
       return cast.get(c.id)?.file === model.file ? 'ready' : 'loading'
     },
     proportionDimensions: (id) => cast.get(id)?.proportions?.dimensions,
@@ -260,17 +259,21 @@ export function characterLayer(
      * How clay keeps the face: 'vertices' (the model's marked vertices),
      * 'giraffe' (by height on a giraffe skeleton) or null.
      */
-    protection: (id) => cast.get(id)?.protection ?? null,
+    protection: (id) => cast.get(id)?.figure.protection ?? null,
+    /** Bounds of the character's whole model at rest, whatever it wears. */
+    bounds: (id) => cast.get(id)?.figure.model?.bounds,
     /** True when clay keeps the character's face by the giraffe rule. */
-    head: (id) => !!cast.get(id)?.head,
-    /** How many characters there are and how many compute a pose each frame. */
-    stats: () => ({
-      ...cast.stats(),
-      assets: assets.stats(),
-      ...(policy.detail
-        ? { original: [...allocated.values()].filter((v) => v === 0).length }
-        : { level }),
-    }),
+    head: (id) => cast.get(id)?.figure.protection === 'giraffe',
+    /**
+     * How many characters there are, how many compute a pose each frame, and
+     * how many are drawn at each reduced level.
+     */
+    stats() {
+      const levels = {}
+      for (const { file, level } of figures.keys())
+        if (file) levels[level] = (levels[level] ?? 0) + 1
+      return { ...cast.stats(), assets: assets.stats(), levels }
+    },
     /** True while the character is playing a clip (for tests and the inspector). */
     playing: cast.playing,
   })

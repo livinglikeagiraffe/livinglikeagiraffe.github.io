@@ -1,8 +1,11 @@
-import { wearColorParts, wearColor } from '../../shared/wear-colors.mjs'
 import { CLAY_PROTECT_KIND } from '../clay-protect-loader.js'
 import { giraffeProportions, restPose } from './pose.js'
+import { characterOutfits } from './outfits.js'
 import { STAND_IN_HEIGHT } from '../../shared/character-body.mjs'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { Bone } from '@babylonjs/core/Bones/bone.js'
+import { Skeleton } from '@babylonjs/core/Bones/skeleton.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js'
@@ -10,76 +13,57 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Color3 } from '@babylonjs/core/Maths/math.color.js'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js'
 
-// What a character looks like in the scene: its model cloned with its own
-// skeleton, its wearables and reduced levels, the shadow under it, the translucent stand-in
-// shown while a model loads or is missing, and the nodes a click selects it
-// by. This module does not know routes or timetables.
+// What a character looks like in the scene: its own joints, one mesh dressed
+// in an outfit (see outfits.js), the shadow under it, the translucent
+// stand-in shown while a model loads or is missing, and the nodes a click
+// selects it by. This module does not know routes or timetables.
 
-/**
- * The node drawn for one part of a model at reduced level `level` (0 is the
- * original). `levels` maps a level to the node that stands in at it, or to
- * null where another part's merged mesh covers this one. A part without
- * that level uses the nearest finer one it has.
- */
-export function levelNode(original, levels, level) {
-  for (let l = level; l > 0; l--) if (levels.has(l)) return levels.get(l)
-  return original
-}
-
-/**
- * What each wearable of a spawned model may change: `painted` groups meshes
- * sharing the same original material, `fits` lists the morph
- * targets its fit values drive. Reduced levels of a wearable's nodes change
- * with it.
- */
-function wearLooks(nodesNamed, info) {
-  const looks = new Map()
-  for (const w of info?.wearables ?? []) {
-    const colors = wearColorParts(w)
-    const roots = nodesNamed([
-      ...w.nodes,
-      ...(info.lods ?? [])
-        .filter((lod) => w.nodes.includes(lod.of))
-        .map((lod) => lod.node),
-    ])
-    const painted = new Map()
-    const fits = []
-    for (const root of roots)
-      for (const mesh of [root, ...root.getDescendants(false)]) {
-        if (!mesh.getTotalVertices?.()) continue
-        const part = colors.find((p) =>
-          p.materials.includes(mesh.material?.name),
-        )
-        if (part) {
-          let group = painted.get(mesh.material)
-          if (!group) {
-            group = {
-              part: part.id,
-              original: mesh.material,
-              meshes: new Set(),
-              copy: null,
-            }
-            painted.set(mesh.material, group)
-          }
-          group.meshes.add(mesh)
-        }
-        const manager = mesh.morphTargetManager
-        for (let i = 0; i < (manager?.numTargets ?? 0); i++) {
-          const target = manager.getTarget(i)
-          if (w.fits?.includes(target.name)) fits.push(target)
-        }
-      }
-    looks.set(w.id, { painted, fits })
+/** A character's own joints and skeleton, standing under `root` at rest. */
+function characterRig({ rig, bones }, root, scene) {
+  const nodes = []
+  for (const { name, parent, position, rotation, scaling } of rig) {
+    const node = new TransformNode(name, scene)
+    node.parent = parent < 0 ? root : nodes[parent]
+    node.position.copyFrom(position)
+    node.rotationQuaternion = rotation.clone()
+    node.scaling.copyFrom(scaling)
+    nodes.push(node)
   }
-  return looks
+  const skeleton = new Skeleton(root.name, root.name, scene)
+  const chain = []
+  // A bone's matrix is relative to its parent's bind; -1 binds no vertex.
+  const add = (at, inverseBind, index) => {
+    const parent = chain[rig[at].parent] ?? null
+    let bind = Matrix.Invert(inverseBind)
+    if (parent) bind = bind.multiply(parent.getAbsoluteInverseBindMatrix())
+    const bone = new Bone(rig[at].name, skeleton, parent, bind, null, null, index)
+    bone.linkTransformNode(nodes[at])
+    return bone
+  }
+  // Sockets move no vertex: a bone each would only cost time every frame.
+  const moving = new Set()
+  for (const { node } of bones)
+    for (let at = node; at >= 0; at = rig[at].parent) moving.add(at)
+  rig.forEach((_, at) => {
+    if (!moving.has(at)) return
+    const index = bones.findIndex((b) => b.node === at)
+    chain[at] = add(at, index < 0 ? Matrix.Identity() : bones[index].inverseBind, index)
+  })
+  // Skins that bind the same joint differently each get a bone on it.
+  bones.forEach((b, index) => {
+    if (chain[b.node].getIndex() !== index) add(b.node, b.inverseBind, index)
+  })
+  return { nodes: new Map(nodes.map((node) => [node.name, node])), skeleton }
 }
 
 /**
  * `standIn` draws a placeholder while a model loads or is missing; `shadows`
- * lays a soft round shadow under each character.
+ * lays a soft round shadow under each character. `onDressed(body)` runs when
+ * an outfit that took more than the call to build is on the character.
  */
-export function characterView(world, { standIn: showStandIn, shadows }) {
+export function characterView(world, { standIn: showStandIn, shadows, onDressed }) {
   const { scene, rooms } = world
+  const outfits = characterOutfits(scene, { style: world.styleMaterial })
   let standIn = null
   function standInMaterial() {
     standIn ??= Object.assign(new StandardMaterial('캐릭터 자리', scene), {
@@ -150,193 +134,132 @@ export function characterView(world, { standIn: showStandIn, shadows }) {
       scene.onBeforeRenderObservable.remove(drawn),
     )
   }
-  // Switches on what the character wears, each part at the body's level.
-  function dress(body) {
-    const worn = new Map()
-    for (const [id, nodes] of body.wear)
-      for (const node of nodes) worn.set(node, body.wearing.includes(id))
-    for (const [node, garments] of body.coveredSkin)
-      worn.set(node, !garments.some((id) => body.wearing.includes(id)))
-    for (const [node, on] of worn)
-      if (!body.parts.has(node)) node.setEnabled(on)
-    for (const [original, levels] of body.parts) {
-      const shown = levelNode(original, levels, body.level)
-      const on = worn.get(original) ?? true
-      for (const node of [original, ...levels.values()])
-        node?.setEnabled(on && node === shown)
-    }
+  // Clay keeps the face: the model's own marked vertices, else the giraffe
+  // rule by height for a giraffe skeleton, else nothing. Both read the model
+  // at rest, so the first outfit registers the mesh before it is placed.
+  function includeClay(body) {
+    const { mesh } = body
+    if (body.protection === 'giraffe') world.includeClayGiraffe([mesh])
+    else world.includeClay(mesh)
   }
-  // Paints and fits each wearable as character `c` chose (see
-  // wear-fits.mjs). A painted material is copied once per character, so
-  // other characters of the model keep the original colour.
-  function restyle(body, c) {
-    for (const [id, look] of body.looks) {
-      for (const group of look.painted.values()) {
-        const color = wearColor(c.colors?.[id], group.part)
-        if (color && !group.copy) {
-          group.copy = group.original.clone(group.original.name + ' · ' + c.id)
-          world.styleMaterial(group.copy)
-        }
-        if (color && color !== group.color && group.copy.albedoColor)
-          Color3.FromHexString(color).toLinearSpaceToRef(group.copy.albedoColor)
-        group.color = color
-        const next = color ? group.copy : group.original
-        for (const mesh of group.meshes)
-          if (mesh.material !== next) mesh.material = next
-      }
-      const fit = c.fit?.[id] ?? {}
-      for (const target of look.fits) target.influence = fit[target.name] ?? 0
-    }
+  function putOn(body, outfit) {
+    outfit.applyTo(body.mesh)
+    body.outfit?.release()
+    body.outfit = outfit
+    if (body.next === outfit) body.next = null
+    if (body.included) return
+    body.included = true
+    includeClay(body)
   }
   return {
     /**
      * Builds character `c` from a model's loaded `container` (library entry
      * `info`), or its stand-in without one. `file` is null for a stand-in.
+     * A model shows nothing before its first `dress()`.
      */
     spawn(c, file, container, info) {
       const root = new TransformNode('캐릭터 · ' + c.label, scene)
-      const nodes = new Map()
-      let skeletons = []
-      let proportions = null
-      let head = false
-      let protection = null
-      let rest = new Map()
-      let looks = new Map()
-      const wear = new Map()
-      const coveredSkin = new Map()
-      // Parts with reduced levels: original node → Map(level → node).
-      const parts = new Map()
+      const owner = { type: 'character', id: c.id }
+      world.owners.set(root, owner)
+      const body = {
+        root,
+        file: null,
+        nodes: new Map(),
+        rest: new Map(),
+        skeleton: null,
+        mesh: null,
+        model: null,
+        proportions: null,
+        protection: null,
+        // What it has on, and what is still being made for it.
+        outfit: null,
+        next: null,
+        included: false,
+        get drawn() {
+          return !file || !!body.outfit
+        },
+      }
       if (container) {
-        const copy = container.instantiateModelsToScene((name) => name, false, {
-          doNotInstantiate: true,
-        })
-        // Clips embedded in the model play as library motions instead.
-        for (const group of copy.animationGroups) group.dispose()
-        skeletons = copy.skeletons
-        for (const node of copy.rootNodes) node.parent = root
-        // The glTF loader can keep a transform proxy and place its skinned
-        // draw node under the skeleton. Both retain the authored node name.
-        const byName = new Map()
-        const nodesNamed = (names) => names.flatMap((name) => byName.get(name) ?? [])
-        for (const node of root.getDescendants(false)) {
-          nodes.set(node.name, node)
-          if (!byName.has(node.name)) byName.set(node.name, [])
-          byName.get(node.name).push(node)
-          if (node.getTotalVertices?.()) {
-            node.isPickable = true
-            node.receiveShadows = true
-            world.includeCharacterMesh?.(node)
-            world.styleMaterial(node.material)
-            world.hideFromGlass(node)
-          }
-        }
-        rest = restPose(root.getDescendants(false))
-        for (const { id, nodes: names } of info?.wearables ?? [])
-          wear.set(id, nodesNamed(names))
-        for (const garment of info?.wearables ?? [])
-          for (const node of nodesNamed(garment.coveredSkin ?? [])) {
-            if (!coveredSkin.has(node)) coveredSkin.set(node, [])
-            coveredSkin.get(node).push(garment.id)
-          }
-        looks = wearLooks(nodesNamed, info)
-        // Reduced levels come cloned with the model; one node per part shows.
-        // The skin loader creates both a transform proxy and a drawable
-        // root. Switch the drawable root, including multi-material children.
-        const drawRoot = (name) => {
-          const candidates = nodesNamed([name])
-          return (
-            candidates.find((n) => n.getTotalVertices?.()) ??
-            candidates.find((n) =>
-              n.getChildMeshes?.(true).some((m) => m.getTotalVertices()),
-            )
-          )
-        }
-        for (const lod of info?.lods ?? []) {
-          const original = drawRoot(lod.of)
-          const node = drawRoot(lod.node)
-          if (!original || !node) continue
-          if (!parts.has(original)) parts.set(original, new Map())
-          parts.get(original).set(lod.level, node)
-          for (const name of lod.covers ?? []) {
-            const covered = drawRoot(name)
-            if (!covered) continue
-            if (!parts.has(covered)) parts.set(covered, new Map())
-            if (!parts.get(covered).has(lod.level))
-              parts.get(covered).set(lod.level, null)
-          }
-        }
-        proportions = giraffeProportions(scene, nodes)
-        // Clay keeps the face: the model's own marked vertices, else the
-        // giraffe rule by height for a giraffe skeleton, else nothing.
-        const meshes = root
-          .getChildMeshes(false)
-          .filter((mesh) => mesh.getTotalVertices())
-        const own = meshes.some((mesh) =>
+        const model = outfits.model(container, info)
+        Object.assign(body, { file, model }, characterRig(model, root, scene))
+        body.rest = restPose(body.nodes.values())
+        body.proportions = giraffeProportions(scene, body.nodes)
+        body.protection = model.parts.some(({ mesh }) =>
           mesh.isVerticesDataPresent(CLAY_PROTECT_KIND),
         )
-        protection = own ? 'vertices' : proportions ? 'giraffe' : null
-        head = !own && !!proportions
-        if (head) world.includeClayGiraffe(meshes)
-        else for (const mesh of meshes) world.includeClay(mesh)
-        if (shadows) shadowed.set(root, (info?.measured ?? 1) * 0.24)
+          ? 'vertices'
+          : body.proportions
+            ? 'giraffe'
+            : null
+        const mesh = new Mesh(root.name, scene)
+        mesh.parent = root
+        mesh.skeleton = body.skeleton
+        mesh.sideOrientation = model.parts[0]?.mesh.sideOrientation
+        mesh.hasVertexAlpha = true
+        mesh.receiveShadows = true
+        mesh.setEnabled(false)
+        world.includeCharacterMesh?.(mesh)
+        world.hideFromGlass(mesh)
+        world.owners.set(mesh, owner)
+        body.mesh = mesh
       } else if (showStandIn) {
-        const body = MeshBuilder.CreateCapsule(
+        const mesh = MeshBuilder.CreateCapsule(
           '캐릭터 자리',
           { height: STAND_IN_HEIGHT, radius: 0.55 },
           scene,
         )
-        body.position.y = STAND_IN_HEIGHT / 2
-        body.material = standInMaterial()
-        body.parent = root
+        mesh.position.y = STAND_IN_HEIGHT / 2
+        mesh.material = standInMaterial()
+        mesh.parent = root
+        world.owners.set(mesh, owner)
+        body.mesh = mesh
       }
-      for (const node of [root, ...root.getDescendants(false)])
-        world.owners.set(node, { type: 'character', id: c.id })
-      return {
-        root,
-        nodes,
-        skeletons,
-        file: container ? file : null,
-        proportions,
-        head,
-        protection,
-        wear,
-        coveredSkin,
-        looks,
-        rest,
-        parts,
-        level: 0,
-        wearing: [],
-      }
+      return body
     },
     /**
-     * Draws the character at reduced level `level` (0 is the original).
-     * Its place, pose, proportions and wearables stay as they are.
+     * Draws the character as `c` is dressed (its wearables, colours and
+     * fits) at reduced level `level` (0 is the original). It keeps what it
+     * has on until the new outfit is built: during `work()`, or within this
+     * call with `now`, for an edit someone is watching.
      */
-    setLevel(body, level) {
-      if (body.level === level) return
-      body.level = level
-      dress(body)
+    dress(body, c, level, { now = false } = {}) {
+      if (!body.model) return
+      const outfit = outfits.acquire(body.model, c, level)
+      if (outfit.key === body.next?.key && !now) return outfit.release()
+      body.next?.release()
+      body.next = null
+      if (outfit.key === body.outfit?.key) return outfit.release()
+      if (now) outfit.finish()
+      if (outfit.ready) return putOn(body, outfit)
+      body.next = outfit
+      outfit.whenReady(() => {
+        putOn(body, outfit)
+        onDressed?.(body)
+      })
+    },
+    /** Builds what characters wait to be dressed in, for `ms` milliseconds. */
+    work: outfits.work,
+    /** True while a character waits for an outfit. */
+    get working() {
+      return outfits.waiting
     },
     /** Takes a spawned character out of the scene. */
     release(body) {
-      for (const node of [body.root, ...body.root.getDescendants(false)])
-        world.owners.delete(node)
+      world.owners.delete(body.root)
+      world.owners.delete(body.mesh)
       shadowed.delete(body.root)
       body.proportions?.dispose()
       body.root.dispose(false, false)
       if (body.file) world.characterRoomChanged?.()
-      for (const skeleton of body.skeletons) skeleton.dispose()
-      for (const look of body.looks.values())
-        for (const group of look.painted.values()) group.copy?.dispose()
+      body.skeleton?.dispose()
+      body.next?.release()
+      body.outfit?.release()
     },
     /**
-     * Shows character `c` as placed: its wearables, room, place, facing,
-     * size and body proportions. `info` is its model's library entry.
+     * Shows character `c` as placed: its room, place, facing, size and body
+     * proportions. `info` is its model's library entry.
      */
     place(body, c, info) {
-      body.wearing = c.wear ?? []
-      dress(body)
-      restyle(body, c)
       // 100% is the model's default height; the stand-in is standIn tall.
       const fit = info
         ? info.height / (body.file ? info.measured : STAND_IN_HEIGHT)
@@ -346,6 +269,7 @@ export function characterView(world, { standIn: showStandIn, shadows }) {
         body.root.parent = room
         if (body.file) world.characterRoomChanged?.()
       }
+      if (shadows && body.file) shadowed.set(body.root, info.measured * 0.24)
       body.root.position.set(...c.position)
       body.root.rotationQuaternion = null
       body.root.rotation.set(0, (c.yaw * Math.PI) / 180, 0)
