@@ -742,11 +742,12 @@ try {
   await page.request.post(origin + '/api/admin/publish', {
     data: { revision: publishable.id },
   })
-  await page.waitForFunction(
-    async (expected) =>
-      (await (await fetch('/api/world')).json()).id === expected,
-    publishable.id,
-  )
+  // waitForFunction does not wait for an async predicate.
+  const published = async () =>
+    (await (await page.request.get(origin + '/api/world')).json()).id
+  for (let i = 0; i < 600 && (await published()) !== publishable.id; i++)
+    await page.waitForTimeout(100)
+  assert.equal(await published(), publishable.id)
   for (const device of ['iPhone 13', 'Pixel 7']) {
     const mobile = await browser.newPage({ ...devices[device] })
     mobile.on('pageerror', (e) => errors.push(e.message))
