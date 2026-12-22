@@ -283,8 +283,13 @@ export async function checkRouteTerrain(page, origin, tree) {
   const x = page.getByLabel('위치 X')
   await x.fill(String(bench.position[0] + 5))
   await x.press('Enter')
+  // 'saved' may still describe the save before this edit.
+  const replanned = async () =>
+    JSON.stringify((await route()).path) !== JSON.stringify(planned)
+  for (let i = 0; i < 50 && !(await replanned()); i++)
+    await page.waitForTimeout(100)
+  assert.ok(await replanned(), '벤치를 옮겨도 경로가 그대로입니다')
   await saved()
-  assert.notDeepEqual((await route()).path, planned)
   await page
     .locator('.studio-bar')
     .getByRole('button', { name: '되돌리기', exact: true })

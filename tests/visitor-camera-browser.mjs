@@ -160,7 +160,10 @@ export async function checkVisitorCamera(browser, origin, errors) {
   await page.mouse.wheel(0, 12000)
   await canvas.press('+')
   await page.waitForTimeout(250)
-  assert.deepEqual(await pins(stage), dragged)
+  assert.ok(
+    shifted(dragged, 0, 0)(await pins(stage)),
+    '휠이나 + 키로 화면이 움직였습니다',
+  )
   await canvas.press('Home')
   await settled(
     stage,

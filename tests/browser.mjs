@@ -752,7 +752,11 @@ try {
     const scripts = []
     mobile.on('request', (r) => scripts.push(r.url()))
     await mobile.goto(origin + '/studio')
-    await mobile.getByRole('button', { name: '멘탈 사우나', exact: true }).tap()
+    // The room and its event share a name; the room pin comes first.
+    await mobile
+      .locator('.ui-pin--place')
+      .and(mobile.getByRole('button', { name: '멘탈 사우나', exact: true }))
+      .tap()
     await mobile.locator('.ui-pin--event').first().tap()
     await mobile.getByRole('link', { name: '행사 자세히 보기' }).tap()
     assert.equal(await mobile.locator('h1').innerText(), '멘탈 사우나')
