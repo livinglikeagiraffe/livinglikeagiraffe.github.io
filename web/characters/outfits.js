@@ -1,6 +1,5 @@
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo.js'
-import { MultiMaterial } from '@babylonjs/core/Materials/multiMaterial.js'
 import { Color3 } from '@babylonjs/core/Maths/math.color.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Geometry } from '@babylonjs/core/Meshes/geometry.js'
@@ -190,7 +189,7 @@ function paint(to, at, { count, color, tint }, painted) {
  * The outfits of one scene. `style(material)` lights a material drawn with.
  */
 export function characterOutfits(scene, { style = () => {} } = {}) {
-  const surfaces = partSurfaces(style)
+  const surfaces = partSurfaces(scene, style)
   const models = new WeakMap()
   const outfits = new Map()
   // Built one after another; what a slice of time leaves is resumed next.
@@ -304,9 +303,7 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
     outfit.holder = new Mesh('캐릭터 차림', scene)
     scene.removeMesh(outfit.holder)
     geometry.applyToMesh(outfit.holder)
-    outfit.leases = groups.map((g) => surfaces.acquire(g.source))
-    outfit.material = new MultiMaterial('캐릭터 차림', scene)
-    outfit.material.subMaterials = outfit.leases.map((lease) => lease.material)
+    outfit.surface = surfaces.acquire(groups.map((g) => g.source))
     outfit.geometry = geometry
     outfit.groups = groups
     outfit.influences = data.matricesIndicesExtra ? 8 : 4
@@ -332,8 +329,7 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
     outfits.delete(outfit.key)
     if (outfit.work) queue.splice(queue.indexOf(outfit), 1)
     outfit.holder?.dispose()
-    outfit.material?.dispose()
-    for (const lease of outfit.leases ?? []) lease.release()
+    outfit.surface?.release()
   }
 
   return {
@@ -366,20 +362,30 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
         },
         /** Dresses `mesh`. What it wore before is left to its own lease. */
         applyTo(mesh) {
-          const { geometry, material, groups = [], influences } = outfit
+          const { geometry, surface, groups = [], influences } = outfit
           mesh.setEnabled(!!geometry)
           if (!geometry) return
+          // The sub meshes stay and take the new ranges: each holds the shader
+          // of its surface, and one nobody holds is thrown away and compiled
+          // again. Ranges go first, as Babylon replaces sub meshes that reach
+          // past the geometry they are given.
+          const subMeshes = (mesh.subMeshes ??= [])
+          while (subMeshes.length > groups.length) subMeshes.at(-1).dispose()
+          groups.forEach((g, i) => {
+            const sub = subMeshes[i] ??
+              new SubMesh(i, g.vertex, g.count, g.index, g.indices, mesh, undefined, false)
+            sub.verticesStart = g.vertex
+            sub.verticesCount = g.count
+            sub.indexStart = g.index
+            sub.indexCount = g.indices
+          })
           const before = mesh.geometry
           geometry.applyToMesh(mesh)
           // A pressed copy was this mesh's alone.
           if (before && !before.meshes.length) before.dispose()
-          mesh.releaseSubMeshes()
-          groups.forEach((g, i) => {
-            const sub = new SubMesh(i, g.vertex, g.count, g.index, g.indices, mesh, undefined, false)
-            sub.setBoundingInfo(mesh.getBoundingInfo())
-          })
+          for (const sub of mesh.subMeshes) sub.setBoundingInfo(mesh.getBoundingInfo())
           mesh.numBoneInfluencers = influences
-          mesh.material = material
+          mesh.material = surface.material
         },
         release() {
           if (released) return

@@ -1,4 +1,5 @@
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js'
+import { MultiMaterial } from '@babylonjs/core/Materials/multiMaterial.js'
 import { Color3 } from '@babylonjs/core/Maths/math.color.js'
 
 // Parts of a character are drawn together when they differ only in base
@@ -102,41 +103,69 @@ function description(material) {
   ])
 }
 
+// Things made once per key and handed out until the last user is gone.
+function leased(make, dispose) {
+  const entries = new Map()
+  return (key, ...from) => {
+    let entry = entries.get(key)
+    if (!entry) entries.set(key, (entry = { made: make(...from), users: 0 }))
+    entry.users++
+    return {
+      made: entry.made,
+      release() {
+        if (--entry.users) return
+        entries.delete(key)
+        dispose(entry.made)
+      },
+    }
+  }
+}
+
 /** The shared materials of one scene; `style` lights each new one. */
-export function partSurfaces(style) {
-  const shared = new Map()
+export function partSurfaces(scene, style) {
   const keys = new WeakMap()
   const keyOf = (material) => {
     if (!keys.has(material)) keys.set(material, description(material))
     return keys.get(material)
   }
+  const single = leased(
+    (source) => {
+      const material = source.clone('캐릭터 · ' + source.name)
+      material.albedoColor = Color3.White()
+      material.alpha = 1
+      if (material.metallic !== null) material.metallic = 1
+      if (material.roughness !== null) material.roughness = 1
+      material.metallicF0Factor = 1
+      new PartSurface(material)
+      style(material)
+      return material
+    },
+    // Its textures are clones as well.
+    (material) => material.dispose(false, true),
+  )
+  const combined = leased(
+    (sources) => {
+      const leases = sources.map((source) => single(keyOf(source), source))
+      const material = new MultiMaterial('캐릭터 차림', scene)
+      material.subMaterials = leases.map((lease) => lease.made)
+      return { material, leases }
+    },
+    ({ material, leases }) => {
+      material.dispose()
+      for (const lease of leases) lease.release()
+    },
+  )
   return {
     keyOf,
-    /** A lease on the material that draws parts made of `source`. */
-    acquire(source) {
-      const key = keyOf(source)
-      let entry = shared.get(key)
-      if (!entry) {
-        const material = source.clone('캐릭터 · ' + source.name)
-        material.albedoColor = Color3.White()
-        material.alpha = 1
-        if (material.metallic !== null) material.metallic = 1
-        if (material.roughness !== null) material.roughness = 1
-        material.metallicF0Factor = 1
-        new PartSurface(material)
-        style(material)
-        shared.set(key, (entry = { material, users: 0 }))
-      }
-      entry.users++
-      return {
-        material: entry.material,
-        release() {
-          if (--entry.users) return
-          shared.delete(key)
-          // Its textures are clones as well.
-          entry.material.dispose(false, true)
-        },
-      }
+    /**
+     * A lease on the material that draws parts made of `sources`, one sub
+     * material each. The same surfaces give the same material: a mesh that
+     * is handed another one loses its shaders, and one that no other mesh
+     * uses is compiled again.
+     */
+    acquire(sources) {
+      const { made, release } = combined(JSON.stringify(sources.map(keyOf)), sources)
+      return { material: made.material, release }
     },
   }
 }

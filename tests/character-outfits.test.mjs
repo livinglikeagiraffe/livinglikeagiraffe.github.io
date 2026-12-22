@@ -141,6 +141,38 @@ test('차림을 고치면 그 캐릭터만 바뀌고 되돌리면 같은 지오�
   }
 })
 
+test('차림이 바뀌어도 같은 표면의 셰이더를 버리지 않고 이어 쓴다', async () => {
+  const s = await stage()
+  try {
+    const { FreeCamera } = await import('@babylonjs/core/Cameras/freeCamera.js')
+    const { Vector3 } = await import('@babylonjs/core/Maths/math.vector.js')
+    new FreeCamera('eye', new Vector3(0, 1, 10), s.scene).setTarget(Vector3.Zero())
+    const view = s.characterView(s.world, {})
+    const c = giraffe('only', { wear: ['cape'] })
+    const body = view.spawn(c, 'giraffe', await s.load(), s.info)
+    view.dress(body, c, 0, { now: true })
+    view.place(body, c, s.info)
+    s.scene.render()
+    const { effect } = body.mesh.subMeshes[0]
+    assert.ok(effect)
+    // Fewer vertices, then more again: the ranges follow the geometry.
+    for (const wear of [[], ['cape']]) {
+      view.dress(body, { ...c, wear }, 0, { now: true })
+      const { mesh } = body
+      const end = mesh.subMeshes.at(-1)
+      assert.equal(end.indexStart + end.indexCount, mesh.getTotalIndices())
+      assert.equal(end.verticesStart + end.verticesCount, mesh.getTotalVertices())
+      assert.equal(mesh.subMeshes.length, mesh.material.subMaterials.length)
+      // Held through the change, not looked up again by the next frame.
+      assert.ok(mesh.subMeshes[0].effect === effect)
+      s.scene.render()
+      assert.ok(mesh.subMeshes[0].effect === effect)
+    }
+  } finally {
+    s.dispose()
+  }
+})
+
 test('새 차림은 정해진 시간씩 만들고 다 될 때까지 입던 것을 보인다', async () => {
   const s = await stage()
   try {
