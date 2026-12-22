@@ -1156,24 +1156,6 @@ async function openScene(
       styledExtra.add(material)
       illumination?.style(material)
     },
-    /** Approximate standing coverage for the visitor's orthographic view. */
-    characterProjection() {
-      const matrix = camera.getViewMatrix()
-      const w = Math.max(.001,(camera.orthoRight-camera.orthoLeft)/2)
-      const h = Math.max(.001,(camera.orthoTop-camera.orthoBottom)/2)
-      const ppm = engine.getRenderHeight(true) / (2 * h)
-      return (position, height) => {
-        const at = Vector3.TransformCoordinates(position, matrix)
-        at.x-=camera.orthoLeft+w
-        const y = at.y + height * matrix.m[5] / 2-camera.orthoBottom-h
-        return {
-          pixels: height * ppm,
-          centre: Math.hypot(at.x / w, y / h),
-          visible: Math.abs(at.x) <= w + height * .22 &&
-            Math.abs(y) <= h + height * .6,
-        }
-      }
-    },
     /** Detail follows the pixels actually rendered, including adaptive resolution. */
     pixelsPerMetre: () =>
       engine.getRenderHeight(true) / Math.max(1e-6, camera.orthoTop-camera.orthoBottom),
