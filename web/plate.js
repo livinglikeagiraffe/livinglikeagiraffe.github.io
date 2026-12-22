@@ -25,8 +25,8 @@ export function visibleTiles(frame, left, top, right, bottom) {
 }
 
 // A surface owns how the plate gets on screen: it reads a tile into a form it
-// can show without further work, shows it, and frees it. Which tiles, and when,
-// is decided by `mountPlate`.
+// can show without further work, shows it, and frees it. A read settles as soon
+// as it is aborted. Which tiles, and when, is decided by `mountPlate`.
 
 // Desktop: one image element per tile, moved as a layer by the compositor.
 function layerSurface(frame) {
@@ -53,14 +53,19 @@ function layerSurface(frame) {
         outside.style[side] = around[side] + 'px'
       root.prepend(outside, preview)
     },
-    async read(url, tile, signal) {
+    read(url, tile, signal) {
       const img = new Image()
       img.decoding = 'async'
       Object.assign(img.style, { left: tile.left + 'px', top: tile.top + 'px' })
-      signal.addEventListener('abort', () => img.removeAttribute('src'))
       img.src = url
-      await img.decode()
-      return img
+      return new Promise((resolve, reject) => {
+        // Chrome never settles `decode()` of an image that loses its source.
+        signal.addEventListener('abort', () => {
+          img.removeAttribute('src')
+          reject(signal.reason)
+        })
+        img.decode().then(() => resolve(img), reject)
+      })
     },
     show(img) {
       root.append(img)
@@ -200,8 +205,8 @@ export function mountPlate(canvas, frame, url) {
   preview.onload = () => surface.showPreview(preview, plateSurround(preview, frame))
   surface.place(canvas)
   // Tile id → { tile, abort, picture, state }. A tile is 'reading', then
-  // 'read' until its turn to be 'shown'; one that 'failed' is not asked for
-  // again while it stays wanted, and leaves the preview in its place.
+  // 'read' until its turn to be 'shown'; one that 'failed' leaves the preview
+  // in its place and is asked for again when the view changes.
   const cache = new Map()
   let wanted = [],
     last = '',
@@ -297,7 +302,7 @@ export function mountPlate(canvas, frame, url) {
       wanted = next
       const ids = new Set(next.map((t) => t.id))
       for (const [id, { state }] of cache)
-        if (state === 'read' && !ids.has(id)) drop(id)
+        if (state === 'failed' || (state === 'read' && !ids.has(id))) drop(id)
       if (target && !overview) {
         // A swipe may interrupt many flights in a row. Retain only the
         // actual viewport and the latest destination, even mid-flight.

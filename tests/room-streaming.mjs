@@ -251,6 +251,39 @@ try {
   console.log(
     'fixed scale, touch pan, failed tile, next room, WebGL context OK',
   )
+
+  // Leaving rooms whose tiles are still on their way must not use up the
+  // requests a desktop may have out, or every later room stays a preview.
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await desktop.goto(origin)
+  const sharp = () =>
+    desktop.waitForSelector('.world-plate[data-ready="true"]', {
+      state: 'attached',
+      timeout: 20000,
+    })
+  await sharp()
+  const network = await desktop.context().newCDPSession(desktop)
+  const slow = (latency, throughput) =>
+    network.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency,
+      downloadThroughput: throughput,
+      uploadThroughput: throughput,
+    })
+  await network.send('Network.enable')
+  await slow(350, 1.5e6)
+  const dots = desktop.locator('.tour-dots button')
+  for (let i = 0; i < 14; i++) {
+    await dots.nth((i * 3) % count).evaluate((n) => n.click())
+    await desktop.waitForTimeout(250)
+  }
+  await slow(0, -1)
+  for (const i of [1, 4]) {
+    await dots.nth(i % count).evaluate((n) => n.click())
+    await desktop.waitForTimeout(750)
+    await sharp()
+  }
+  console.log('desktop recovers from rooms left while loading OK')
 } finally {
   await browser.close()
 }
