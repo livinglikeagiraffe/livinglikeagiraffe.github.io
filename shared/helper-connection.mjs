@@ -1,7 +1,7 @@
-export const publisherVersion = '12'
+export const publisherVersion = '13'
 export const studioOrigin = 'https://living-like-a-giraffe.pages.dev'
-// A running v11 process can finish its own work while v12 is installed.
-export const bridgePort = 49739
+// A running v12 process can finish its own work while v13 is installed.
+export const bridgePort = 49740
 export const bridgeOrigin = 'http://127.0.0.1:' + bridgePort
 // Each release that must not share a port with the previous one takes the next
 // number. The studio asks every earlier port only which version is running.

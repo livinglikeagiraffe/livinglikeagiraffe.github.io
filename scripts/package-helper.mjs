@@ -28,6 +28,9 @@ try {
   for (const name of [
     'render-visitor.mjs',
     'build-character.mjs',
+    'character-surface.mjs',
+    'character-distance.mjs',
+    'character-packing.mjs',
     'render-editor.mjs',
     'blend-handoff.mjs',
     'blender.mjs',

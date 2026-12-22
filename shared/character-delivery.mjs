@@ -11,9 +11,10 @@ function digest(value) {
 // Catalog changes can leave the layout revision and its world bake unchanged.
 export const castKey = (sheet) => sheet && digest(sheet);
 
+// The number changes with what the converter makes of the same recipe.
 export function recipeKey(recipe) {
   const selection = recipe.kind === "model" ? recipe.wear : recipe.clips;
-  return digest([4, recipe.kind, recipe.source, selection]);
+  return digest([5, recipe.kind, recipe.source, selection]);
 }
 
 export function editorRecipes(library) {
