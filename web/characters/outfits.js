@@ -316,13 +316,14 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
   function advance(outfit, until) {
     try {
       while (!outfit.work.next().done) if (performance.now() >= until) return false
+      outfit.ready = true
     } catch (error) {
       // One broken model must not stop the scene it stands in.
       console.error('캐릭터 차림을 만들지 못했습니다.', error)
+      outfit.failed = true
     }
     queue.splice(queue.indexOf(outfit), 1)
     outfit.work = null
-    outfit.ready = true
     for (const done of outfit.waiting.splice(0)) done()
     return true
   }
@@ -340,14 +341,15 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
     /**
      * A lease on what a character of `model` looks like dressed as `look`
      * (`{ wear, colors, fit }`) at reduced level `level`. It is built in
-     * `work()`, or at once by `finish()`; `whenReady` runs after that.
+     * `work()`, or at once by `finish()`; `whenSettled` runs after that,
+     * when it is either `ready` or `failed`.
      */
     acquire(model, look, level) {
       const list = recipe(model, look, level)
       const key = model.id + JSON.stringify(list.map((d) => [d.index, d.color, d.fit]))
       let outfit = outfits.get(key)
       if (!outfit) {
-        outfit = { key, model, list, users: 0, ready: false, waiting: [] }
+        outfit = { key, model, list, users: 0, ready: false, failed: false, waiting: [] }
         outfit.work = build(outfit)
         outfits.set(key, outfit)
         queue.push(outfit)
@@ -357,8 +359,9 @@ export function characterOutfits(scene, { style = () => {} } = {}) {
       return {
         key,
         get ready() { return outfit.ready },
-        finish() { if (!outfit.ready) advance(outfit, Infinity) },
-        whenReady(done) {
+        get failed() { return outfit.failed },
+        finish() { if (outfit.work) advance(outfit, Infinity) },
+        whenSettled(done) {
           outfit.waiting.push(() => released || done())
         },
         /** Dresses `mesh`. What it wore before is left to its own lease. */

@@ -182,6 +182,71 @@ test('새 차림은 정해진 시간씩 만들고 다 될 때까지 입던 것�
   }
 })
 
+test('늦게 온 캐릭터는 자리를 받기 전에 어느 프레임에도 보이지 않는다', async () => {
+  const s = await stage()
+  try {
+    const { characterLayer } = await import('../web/characters/index.js')
+    const cast = characterLayer(s.world, { fileUrl: () => s.url, standIn: false })
+    cast.setLibrary({ models: [s.info], motions: [], fallback: null })
+    const place = [9, 0, 4]
+    const layout = { characters: [giraffe('late', { wear: ['cape'], position: place })] }
+    cast.update(layout)
+    let shown = 0
+    // The layer dresses characters before this observer sees the same frame.
+    s.scene.onBeforeRenderObservable.add(() => {
+      for (const mesh of s.scene.meshes) {
+        if (!mesh.isEnabled()) continue
+        shown++
+        assert.deepEqual(mesh.parent.position.asArray(), place)
+      }
+    })
+    for (let i = 0; i < 200 && shown < 3; i++) {
+      s.scene.onBeforeRenderObservable.notifyObservers(s.scene)
+      await new Promise((done) => setTimeout(done, 5))
+    }
+    assert.equal(cast.state(layout, layout.characters[0]), 'ready')
+    assert.ok(shown >= 3)
+  } finally {
+    s.dispose()
+  }
+})
+
+test('만들 수 없는 차림은 입던 것을 밀어내지 않고 준비됐다고 하지 않는다', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const s = await stage()
+  try {
+    const settled = []
+    const view = s.characterView(s.world, { onDressed: (body) => settled.push(body) })
+    const container = await s.load()
+    const cape = container.meshes.find((m) => /cape/i.test(m.name) && m.getTotalVertices())
+    cape.getVerticesData = () => {
+      throw Error('읽을 수 없는 정점')
+    }
+    const c = giraffe('g')
+    const body = view.spawn(c, 'giraffe', container, s.info)
+    view.dress(body, c, 0, { now: true })
+    view.place(body, c, s.info)
+    const worn = body.mesh.geometry
+    for (const now of [false, true]) {
+      view.dress(body, { ...c, wear: ['cape'] }, 0, { now })
+      view.work(Infinity)
+      assert.equal(view.working, false)
+      assert.equal(body.mesh.geometry, worn)
+      assert.equal(body.mesh.isEnabled(), true)
+    }
+    const first = view.spawn(c, 'giraffe', container, s.info)
+    view.dress(first, { ...c, wear: ['cape'] }, 0)
+    view.work(Infinity)
+    assert.equal(first.drawn, false)
+    assert.equal(first.failed, true)
+    assert.ok(settled.includes(body) || settled.includes(first))
+    view.release(first)
+    view.release(body)
+  } finally {
+    s.dispose()
+  }
+})
+
 test('캐릭터를 지우면 메시·지오메트리·재질·골격이 모두 풀린다', async () => {
   const s = await stage()
   try {

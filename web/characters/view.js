@@ -59,7 +59,8 @@ function characterRig({ rig, bones }, root, scene) {
 /**
  * `standIn` draws a placeholder while a model loads or is missing; `shadows`
  * lays a soft round shadow under each character. `onDressed(body)` runs when
- * an outfit that took more than the call to build is on the character.
+ * an outfit that took more than the call to build is on the character, or
+ * could not be built.
  */
 export function characterView(world, { standIn: showStandIn, shadows, onDressed }) {
   const { scene, rooms } = world
@@ -159,6 +160,9 @@ export function characterView(world, { standIn: showStandIn, shadows, onDressed 
      */
     spawn(c, file, container, info) {
       const root = new TransformNode('캐릭터 · ' + c.label, scene)
+      // An outfit may be finished in the middle of a frame. Nothing shows
+      // before `place()` says where it stands.
+      root.setEnabled(false)
       const owner = { type: 'character', id: c.id }
       world.owners.set(root, owner)
       const body = {
@@ -177,6 +181,9 @@ export function characterView(world, { standIn: showStandIn, shadows, onDressed 
         included: false,
         get drawn() {
           return !file || !!body.outfit
+        },
+        get failed() {
+          return !body.drawn && !!body.next?.failed
         },
       }
       if (container) {
@@ -220,7 +227,8 @@ export function characterView(world, { standIn: showStandIn, shadows, onDressed 
      * Draws the character as `c` is dressed (its wearables, colours and
      * fits) at reduced level `level` (0 is the original). It keeps what it
      * has on until the new outfit is built: during `work()`, or within this
-     * call with `now`, for an edit someone is watching.
+     * call with `now`, for an edit someone is watching. One that cannot be
+     * built never replaces it.
      */
     dress(body, c, level, { now = false } = {}) {
       if (!body.model) return
@@ -232,8 +240,9 @@ export function characterView(world, { standIn: showStandIn, shadows, onDressed 
       if (now) outfit.finish()
       if (outfit.ready) return putOn(body, outfit)
       body.next = outfit
-      outfit.whenReady(() => {
-        putOn(body, outfit)
+      if (outfit.failed) return
+      outfit.whenSettled(() => {
+        if (outfit.ready) putOn(body, outfit)
         onDressed?.(body)
       })
     },
@@ -270,6 +279,7 @@ export function characterView(world, { standIn: showStandIn, shadows, onDressed 
         if (body.file) world.characterRoomChanged?.()
       }
       if (shadows && body.file) shadowed.set(body.root, info.measured * 0.24)
+      body.root.setEnabled(true)
       body.root.position.set(...c.position)
       body.root.rotationQuaternion = null
       body.root.rotation.set(0, (c.yaw * Math.PI) / 180, 0)

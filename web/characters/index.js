@@ -82,7 +82,7 @@ export function characterLayer(
     queueMicrotask(() => {
       notifyQueued = false
       if (disposed || !layoutInUse) return
-      update(layoutInUse)
+      arrange(layoutInUse)
       world.wake()
       onLoad?.()
     })
@@ -144,7 +144,8 @@ export function characterLayer(
     return priority
   }
 
-  function update(layout) {
+  // `now` finishes what characters in the scene change into within the call.
+  function arrange(layout, { now = false } = {}) {
     if (disposed) return
     layoutInUse = layout
     const list = layout.characters ?? []
@@ -179,8 +180,7 @@ export function characterLayer(
         })
       } else if (entry.file === m?.file) {
         entry.modelInfo = m
-        // An edit someone is watching lands with the call that made it.
-        if (entry.file) dress(entry.figure, c, m, { now: true })
+        if (entry.file) dress(entry.figure, c, m, { now })
       }
       const info = entry.file ? entry.modelInfo : m
       figures.set(entry.figure, { c, info })
@@ -221,7 +221,8 @@ export function characterLayer(
       followLevels()
       cast.focusPreview(id)
     },
-    update,
+    /** An edit someone is watching lands with the call that made it. */
+    update: (layout) => arrange(layout, { now: true }),
     /**
      * How tall character `c` stands in the scene, in metres, with the model
      * the library gives it (the stand-in's height while there is none).
@@ -237,7 +238,12 @@ export function characterLayer(
     state(layout, c) {
       const model = assets.info(characterModel(assets.library, c))
       const pending = pendingModels.get(c.id)
-      if (!model || (pending?.use.file === model.file && pending.use.failed)) return 'missing'
+      if (
+        !model ||
+        (pending?.use.file === model.file &&
+          (pending.use.failed || pending.figure?.failed))
+      )
+        return 'missing'
       return cast.get(c.id)?.file === model.file ? 'ready' : 'loading'
     },
     proportionDimensions: (id) => cast.get(id)?.proportions?.dimensions,

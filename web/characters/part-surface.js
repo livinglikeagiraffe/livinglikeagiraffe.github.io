@@ -86,7 +86,11 @@ function description(material) {
     material.backFaceCulling,
     material.twoSidedLighting,
     material.unlit,
-    material.metallic === null,
+    // Specular-glossiness values are not among those the vertices carry.
+    material.metallic === null && [
+      material.reflectivityColor.asArray(),
+      material.microSurface,
+    ],
     material.emissiveColor.asArray(),
     material.emissiveIntensity,
     material.metallicReflectanceColor.asArray(),
