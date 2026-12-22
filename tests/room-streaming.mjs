@@ -166,6 +166,7 @@ try {
   await overview.tap()
   await page.waitForTimeout(750)
   await ready()
+  assert.equal(await plate.locator('[data-tile]').count(), 0)
   const map = await matrix()
   assert.ok(map[0] < initial[0])
   assert.equal(await page.locator('.ui-pin--place:visible').count(), count)
@@ -187,7 +188,33 @@ try {
     (await page.locator('.ui-pin--place.ui-pin--selected').innerText()).trim(),
     data.rooms[0].label,
   )
-  console.log('tap, click, overview, return and room selection OK')
+  // Repeated label taps used to expand the map to every full-size tile.
+  await page.evaluate(() => {
+    const plate = document.querySelector('.world-plate')
+    window.peakTiles = 0
+    new MutationObserver(() => {
+      window.peakTiles = Math.max(
+        window.peakTiles,
+        plate.querySelectorAll('[data-tile]').length,
+      )
+    }).observe(plate, { childList: true })
+  })
+  for (const room of data.rooms) {
+    await overview.tap()
+    await page.waitForTimeout(750)
+    assert.equal(await plate.locator('[data-tile]').count(), 0)
+    await page.locator('.ui-pin--place').filter({ hasText: room.label }).tap()
+    await page.waitForTimeout(750)
+    await ready()
+    assert.equal((await matrix())[0], initial[0])
+    assert.equal(
+      (await page.locator('.ui-pin--place.ui-pin--selected').innerText()).trim(),
+      room.label,
+    )
+  }
+  const peak = await page.evaluate(() => window.peakTiles)
+  assert.ok(peak > 0 && peak <= 24, 'unexpected tile count: ' + peak)
+  console.log('tap, click, overview, return and room selection OK', { peak })
   assert.ok(
     await canvas.evaluate((e) => !e.getContext('webgl2').isContextLost()),
   )

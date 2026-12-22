@@ -53,12 +53,6 @@
     max-width: none;
     max-height: none;
   }
-  /* Let WebKit composite individual tiles while the view changes scale. */
-  @supports (-webkit-touch-callout: none) {
-    .world-plate--map img {
-      transform: translateZ(0);
-    }
-  }
   .stage canvas,
   .stage__markers {
     position: absolute;

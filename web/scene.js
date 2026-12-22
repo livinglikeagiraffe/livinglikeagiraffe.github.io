@@ -516,6 +516,8 @@ async function openScene(
       .addInPlace(right.scale(nav.pan[0]*panSpan))
       .addInPlace(up.scale(nav.pan[1]*panSpan))
   }
+  const coarsePointer = matchMedia('(any-pointer: coarse)')
+  let roomHalf, viewTop
   function resize(skipEngine = false) {
     if (skipEngine !== true) engine.resize()
     const w = Math.max(1,view.canvas.clientWidth), h = Math.max(1,view.canvas.clientHeight)
@@ -531,6 +533,9 @@ async function openScene(
       const native = h * span[1] * window.devicePixelRatio / (2 * plate.height)
       if (Math.abs(native / half - 1) < .08) half = native
     }
+    // Widen the normal framing consistently, including pixel-snapped devices.
+    if (tour) half *= 1.1
+    roomHalf = half
     let top = visibleHeight
     if (mapAmount) {
       const landscape = w > h && h <= 540 && closeUp
@@ -554,6 +559,7 @@ async function openScene(
       half *= (full.half / half) ** mapAmount
       top += (2 * full.center - top) * mapAmount
     }
+    viewTop = top
     camera.orthoTop = half * top
     camera.orthoBottom = camera.orthoTop - 2 * half
     camera.orthoLeft = -half * aspect * visibleWidth
@@ -1010,7 +1016,9 @@ async function openScene(
     })
   }
   const resolution = sceneResolution(
-    (scale) => engine.setHardwareScalingLevel(scale),
+    // The invisible picking canvas needs only CSS coordinates. The visible
+    // Blender tiles and any live character layer keep their full resolution.
+    (scale) => engine.setHardwareScalingLevel(staticOnly ? 1 : scale),
     window.devicePixelRatio,
   )
   resolution.start()
@@ -1065,7 +1073,15 @@ async function openScene(
         width,
         height,
         target,
-        mapAmount > 0,
+        (overview || mapAmount) && (width <= 760 || coarsePointer.matches)
+          ? {
+              opening: !!overview,
+              departing: overview && mapAmount < 0.4,
+              ratio: (2 * roomHalf * px) / height,
+              top: viewTop,
+              endTop: 1 - bottomInset,
+            }
+          : null,
       )
     }
     const activePin =

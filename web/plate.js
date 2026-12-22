@@ -102,7 +102,6 @@ export function mountPlate(canvas, frame, url) {
   }
   return {
     draw(cx, cy, sx, sy, w, h, target, overview) {
-      root.classList.toggle('world-plate--map', overview)
       const dpr = window.devicePixelRatio || 1
       const x = Math.round((cx - (width * sx) / 2) * dpr) / dpr
       const y = Math.round((cy - (height * sy) / 2) * dpr) / dpr
@@ -131,11 +130,29 @@ export function mountPlate(canvas, frame, url) {
             .join(' ')
         }
       } else edges.hidden = true
+      // Keep the departing detail briefly without requesting any new area.
+      if (overview?.departing) return
       // Fetch the destination immediately. Keep the departing tiles until
       // arrival, without requesting all the rooms crossed by a long flight.
-      const left = (-x + (target?.[0] ?? 0)) / sx
-      const top = (-y - (target?.[1] ?? 0)) / sy
-      const next = visibleTiles(frame, left, top, left + w / sx, top + h / sy)
+      // On a phone the embedded overview already covers the map. Do not
+      // decode the full atlas while zooming out or retain it on the way in.
+      // Project the destination at its final scale, including the card inset.
+      const ratio = overview?.ratio ?? 1
+      const dx = (w * (1 - ratio)) / 2
+      const dy = overview
+        ? (h * (overview.top - overview.endTop * ratio)) / 2
+        : 0
+      const left = (-x + dx + (target?.[0] ?? 0)) / sx
+      const top = (-y + dy - (target?.[1] ?? 0)) / sy
+      const next = overview?.opening
+        ? []
+        : visibleTiles(
+            frame,
+            left,
+            top,
+            left + (w * ratio) / sx,
+            top + (h * ratio) / sy,
+          )
       const key =
         Number(!!target) + next.map((t) => t.id + Number(t.visible)).join()
       if (key === last) return
@@ -147,7 +164,7 @@ export function mountPlate(canvas, frame, url) {
         decoded.delete(id)
         cache.delete(id)
       }
-      if (target) {
+      if (target && !overview) {
         // A swipe may interrupt many flights in a row. Retain only the
         // actual viewport and the latest destination, even mid-flight.
         for (const t of visibleTiles(
@@ -162,7 +179,7 @@ export function mountPlate(canvas, frame, url) {
       for (const [id, img] of cache)
         if (!ids.has(id)) {
           img?.remove()
-          if (img && !img.complete) img.removeAttribute('src')
+          img?.removeAttribute('src')
           cache.delete(id)
         }
       pump()
