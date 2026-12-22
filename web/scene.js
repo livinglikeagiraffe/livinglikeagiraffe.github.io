@@ -353,6 +353,17 @@ async function openScene(
     }
     view.overlay.replaceChildren()
     marks = []
+    // Measured here, shown by the first frame that places it.
+    function mark(node, about) {
+      view.overlay.append(node)
+      marks.push({
+        node,
+        width: node.offsetWidth,
+        height: node.offsetHeight,
+        ...about,
+      })
+      node.hidden = true
+    }
     function add(label, pos, action, tone, down, selected = false, room) {
       const node = Pin({
         label,
@@ -361,14 +372,7 @@ async function openScene(
         onClick: action,
         onPointerDown: down,
       })
-      view.overlay.append(node)
-      marks.push({
-        node,
-        pos,
-        room,
-        width: node.offsetWidth,
-        height: node.offsetHeight,
-      })
+      mark(node, { pos, room })
     }
     // Light pins appear only while a light is chosen in the outline; then every
     // lamp shows so the author can switch between them. Choosing furniture, a
@@ -389,12 +393,8 @@ async function openScene(
           onClick: () => onLight?.(id),
         })
         node.addEventListener('pointerdown', (e) => onLightDown?.(id, e))
-        view.overlay.append(node)
-        marks.push({
-          node,
+        mark(node, {
           light: id,
-          width: node.offsetWidth,
-          height: node.offsetHeight,
           pos: () => {
             const current = id === selectedLight ? activeLight() : lamp
             if (!current) return null
