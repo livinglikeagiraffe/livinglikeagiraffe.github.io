@@ -189,8 +189,14 @@ export async function checkPublishedRoute(browser, origin, errors) {
   await page.goto(origin)
   for (const response of await ready) assert.equal(response.status(), 200)
   const canvas = page.locator('canvas').first()
-  const room = (name) =>
-    page.getByRole('button', { name, exact: true }).first().click()
+  // A room's view hides the pins of rooms beside it; the overview has all.
+  const room = async (name) => {
+    await page.getByRole('button', { name: '전체 보기', exact: true }).click()
+    await page
+      .locator('.ui-pin--place')
+      .and(page.getByRole('button', { name, exact: true }))
+      .click()
+  }
   // Frames keep changing while the giraffe walks and settle when it stops.
   const changing = async () => {
     const before = await canvas.screenshot()
