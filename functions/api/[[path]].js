@@ -252,11 +252,15 @@ async function helper(db, req, route, current) {
   reject(404, '작업을 찾을 수 없습니다.')
 }
 
-// Upgrade only the migrated v25 bake. Subsequent publisher output keeps
-// its own content key, including after a layout or lighting change.
-const migratedBake = '659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6'
-const correctedBake = 'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'
-const displayKey = (key) => key === migratedBake ? correctedBake : key
+// Reviewed rebakes shipped with Pages, indexed by the exact published bytes.
+// A new Studio publication always serves its own asset, even in the same room.
+const bundledBakes = new Map([
+  ['659529b33e5cf67bf6beff6c1c90276d88f080cdf2f4a79178ccdfb2cbf7bbb6',
+   'b45596014238a60468dca4abe5e7eb85a6b558a9651e7ce02e5d0246051ed70d'],
+  ['d4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765',
+   'c97f39d8861158d832f65f415dc71bcfbfaeeaae2e3173d055ddb32d70694044'],
+])
+const displayKey = (key) => bundledBakes.get(key) ?? key
 
 async function handle({ request: req, env, params, waitUntil, next }) {
   useLargeFiles(env.FILES)
@@ -319,7 +323,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   if (method === 'GET' && route.startsWith('world/')) {
     const key = route.slice(6)
     const allowed = [published.asset, state.previous?.asset]
-    if (key === correctedBake && allowed.includes(migratedBake)) {
+    if (allowed.some((source) => bundledBakes.get(source) === key)) {
       const file = await env.ASSETS.fetch(new Request(new URL('/data/' + key + '.glb', url)))
       if (!file.ok || file.headers.get('content-type')?.includes('text/html'))
         reject(503, '관람용 모델을 불러오지 못했습니다.')

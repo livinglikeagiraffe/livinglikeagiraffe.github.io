@@ -59,8 +59,11 @@ def capture(scene, out):
     render = scene.render
     layer = bpy.context.view_layer
     aspect = render.resolution_x / render.resolution_y
-    width = round(2880 * min(1, aspect))
-    height = round(2880 * min(1, 1 / aspect))
+    # The same chart covers the whole world and the close room view.
+    # Bound the long edge and retain the camera aspect in either orientation.
+    edge = 4096
+    width = round(edge * min(1, aspect))
+    height = round(edge * min(1, 1 / aspect))
     if min(width, height) < 64:
         return None
     render.resolution_percentage = 100
@@ -71,7 +74,8 @@ def capture(scene, out):
     render.threads_mode = 'FIXED'
     render.threads = 4
     scene.cycles.device = 'CPU'
-    scene.cycles.samples = 16
+    # Twice the pixels at roughly the same total ray budget as 2880 x 16.
+    scene.cycles.samples = 8
     scene.cycles.use_denoising = True
     layer.use_pass_position = True
     # Only use the disposable publication scene after saving the handoff.

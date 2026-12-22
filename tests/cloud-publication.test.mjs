@@ -959,3 +959,36 @@ test('corrected v25 is only available while its source publication is accessible
   assert.equal((await fetchFile('new',old)).status, 200)
   assert.equal((await fetchFile('new','other')).status, 404)
 })
+
+test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디오 발행은 그대로 제공한다', async () => {
+  const original = 'd4b87194315df46e2a35a1b1451b5458e107503fc63fbd376892da511fab2765'
+  const updated = 'c97f39d8861158d832f65f415dc71bcfbfaeeaae2e3173d055ddb32d70694044'
+  const file = fs.readFileSync(new URL('../web/public/data/' + updated + '.glb', import.meta.url))
+  assert.equal(createHash('sha256').update(file).digest('hex'), updated)
+  const gltf = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)))
+  const id = '25097507-7a60-4abd-ac87-3191d72356c2'
+  assert.equal(gltf.scenes[0].extras.handoff, id)
+  const read = (asset, key, previous) => {
+    const published = { id, model: 'scene', asset, layout: { items: [] } }
+    const db = store({ draft: {}, published, previous: { asset: previous } })
+    db.prepare('INSERT INTO settings VALUES (?,?)')
+      .bind('catalog/scene', JSON.stringify({ rooms: [] })).run()
+    const path = key ? ['world', key] : ['world']
+    return onRequest({
+      env: {
+        STUDIO: db,
+        ASSETS: { fetch(request) {
+          assert.equal(new URL(request.url).pathname, '/data/' + updated + '.glb')
+          return new Response(file)
+        } },
+      },
+      params: { path },
+      request: new Request('https://studio.test/api/' + path.join('/')),
+    })
+  }
+  assert.equal((await (await read(original)).json()).asset, '/api/world/' + updated)
+  assert.equal((await read(original, updated)).status, 200)
+  assert.equal((await (await read('next', null, original)).json()).asset, '/api/world/next')
+  assert.equal((await read('next', updated, original)).status, 200)
+  assert.equal((await read('next', updated, 'other')).status, 404)
+})

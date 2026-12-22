@@ -970,22 +970,22 @@ async function openScene(
   let stageRenderer = null
   engine.runRenderLoop(() => {
     if (view.host.inert || document.hidden) return resolution.pause()
+    if (resolution.density(window.devicePixelRatio)) wake()
     const motionFrame = motion.advance(performance.now())
     if (motionFrame) {
       motionFrames++
       illumination?.invalidateShadows()
     }
-    if (
+    const idle =
       ready &&
       !motionFrame &&
       !animating() &&
       performance.now() > drawUntil &&
       !camera.inertialAlphaOffset &&
       !camera.inertialBetaOffset
-    )
-      return resolution.pause()
+    if (idle && !resolution.settle()) return
     if (stageRenderer) return stageRenderer()
-    if (ready) resolution.frame(performance.now())
+    if (ready && !idle) resolution.frame(performance.now())
     scene.render()
     const width = view.canvas.clientWidth,
       height = view.canvas.clientHeight

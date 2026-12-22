@@ -36,18 +36,45 @@ class SurfaceLight extends MaterialPluginBase {
       CUSTOM_FRAGMENT_DEFINITIONS: `
         uniform sampler2D lightChart;
         uniform vec4 chartU, chartV, chartZ;
+        vec4 chartMatch(vec4 tap, float depth) {
+          float valid = 1. - smoothstep(.65,1.35,abs(tap.a*255. - depth));
+          return vec4(tap.rgb * valid,valid);
+        }
+        #ifdef WEBGL2
+        // Reject neighbours behind the edge before filtering. Interpolating
+        // two unrelated depths first can match a third, unrelated surface.
+        vec4 chartTap(ivec2 at, ivec2 last, float depth) {
+          return chartMatch(texelFetch(lightChart,clamp(at,ivec2(0),last),0),depth);
+        }
+        #endif
       `,
       CUSTOM_FRAGMENT_UPDATE_ALPHA: `
         vec4 spot = vec4(vPositionW,1.0);
         vec2 lightUV = vec2(dot(chartU,spot),dot(chartV,spot));
-        vec4 cy = texture2D(lightChart,lightUV,-0.55);
+        // Let the projected footprint choose the mip. A negative bias
+        // undersamples railings and other narrow, receding surfaces.
+        float d = dot(chartZ,spot);
+        vec4 cy = chartMatch(texture2D(lightChart,lightUV),d);
+        #ifdef WEBGL2
+          ivec2 grid = textureSize(lightChart,0);
+          vec2 pixel = lightUV*vec2(grid)-.5;
+          float footprint = max(length(dFdx(pixel)),length(dFdy(pixel)));
+          float detail = 1. - smoothstep(.8,1.5,footprint);
+          if (detail>0.) {
+            ivec2 at = ivec2(floor(pixel)), last = grid-1;
+            vec2 f = fract(pixel);
+            vec4 fine = mix(
+              mix(chartTap(at,last,d),chartTap(at+ivec2(1,0),last,d),f.x),
+              mix(chartTap(at+ivec2(0,1),last,d),chartTap(at+ivec2(1,1),last,d),f.x),f.y);
+            cy = mix(cy,fine,detail);
+          }
+        #endif
+        cy.rgb /= max(cy.a,1.e-5);
         #ifdef GAMMAALBEDO
           cy.rgb = toLinearSpace(cy.rgb);
         #endif
-        float d = dot(chartZ,spot);
-        float weight = 1. - smoothstep(.65,1.35,abs(cy.a * 255. - d));
         if (min(lightUV.x,lightUV.y)>0. && max(lightUV.x,lightUV.y)<1. && d>=3. && d<=253.)
-          surfaceAlbedo=mix(surfaceAlbedo,cy.rgb,weight);
+          surfaceAlbedo=mix(surfaceAlbedo,cy.rgb,cy.a);
       `,
     }
   }

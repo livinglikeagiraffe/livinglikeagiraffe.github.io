@@ -59,7 +59,11 @@ async function finishBakedMaterials(doc, visitor, input) {
         source.joinChannel(depth, { raw: { width, height, channels: 1 } })
       }
       const webp = await source
-        .webp({ quality: 91, effort: 5, smartSubsample: true })
+        .webp({
+          quality: texture === chart ? 96 : 91,
+          effort: 5,
+          smartSubsample: true,
+        })
         .toBuffer()
       doc.createExtension(EXTTextureWebP).setRequired(true)
       texture.setMimeType('image/webp').setImage(webp)
@@ -106,7 +110,13 @@ async function optimize(input, output, expectedRooms, visitor) {
   if (visitor && baked) batchRoomCopies(doc)
   await doc.transform(
     prune({ keepExtras: true, keepLeaves: true }),
-    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+    meshopt({
+      encoder: MeshoptEncoder,
+      level: 'medium',
+      // At 12 bits the UV rounding error alone reaches half a 4K texel.
+      // Preserve thin edges and keep adjacent triangles on the same chart.
+      ...(visitor && baked ? { quantizePosition: 16, quantizeTexcoord: 16 } : {}),
+    }),
   )
   const bytes = await io.writeBinary(doc)
   const reopened = await io.readBinary(bytes)
