@@ -13,7 +13,12 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { copyPreparedWorld } from './prepared-world.mjs'
-import { bridgePort, publisherVersion } from '../shared/helper-connection.mjs'
+import {
+  bridgeOrigin,
+  bridgePort,
+  olderBridgeOrigins,
+  publisherVersion,
+} from '../shared/helper-connection.mjs'
 
 const shots = process.argv[2]
 const root = fs.mkdtempSync(path.resolve('.world/browser-'))
@@ -54,7 +59,8 @@ try {
   const ticket = () =>
     origin + '/api/helper/' + cloud.job.id + '#' + 'a'.repeat(64)
 
-  await context.route(/^http:\/\/127\.0\.0\.1:4973\d\//, async (route) => {
+  const bridges = [bridgeOrigin, ...olderBridgeOrigins]
+  await context.route((url) => bridges.includes(url.origin), async (route) => {
     const url = new URL(route.request().url())
     if (Number(url.port) !== bridge.port)
       return route.abort('connectionrefused')

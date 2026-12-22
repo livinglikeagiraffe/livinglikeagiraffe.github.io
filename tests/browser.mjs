@@ -653,7 +653,8 @@ try {
     .getByRole('button', { name: '구운 결과 준비', exact: true })
     .click()
   const openReview = page.getByRole('button', { name: '구운 결과 열기' })
-  await openReview.waitFor({ timeout: 180000 })
+  // The plate is baked at visitor density, 24 megapixels for this world.
+  await openReview.waitFor({ timeout: 480000 })
   const status = await (
     await page.request.get(origin + '/api/admin/status')
   ).json()
