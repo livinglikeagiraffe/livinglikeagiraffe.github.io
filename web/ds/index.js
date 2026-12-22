@@ -61,5 +61,5 @@ export {
   FileList,
   OrderedList,
 } from './layout.js'
-export { RoomDeck, StoryPanel } from './explorer.js'
+export { RoomDeck, StoryPanel, OverviewButton } from './explorer.js'
 export { navigationCursor } from './exploration-cursor.js'

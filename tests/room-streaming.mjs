@@ -137,6 +137,57 @@ try {
   await page.waitForTimeout(800)
   await ready()
   assert.deepEqual(await matrix(), initial)
+  // A tap and a click each center the chosen point above the card.
+  const centerY = await page
+    .locator('.tour-deck')
+    .evaluate(
+      (n) => (innerHeight - Math.min(innerHeight * 0.35, n.offsetHeight)) / 2,
+    )
+  for (const input of [page.touchscreen, page.mouse]) {
+    const before = await matrix()
+    const x = 290,
+      y = 245
+    assert.ok(
+      await canvas.evaluate(
+        (c, [x, y]) => document.elementFromPoint(x, y) === c,
+        [x, y],
+      ),
+    )
+    if (input === page.mouse) await input.click(x, y)
+    else await input.tap(x, y)
+    await page.waitForTimeout(500)
+    const after = await matrix()
+    assert.equal(after[0], initial[0])
+    assert.ok(Math.abs(after[4] - before[4] - (195 - x)) <= 1)
+    assert.ok(Math.abs(after[5] - before[5] - (centerY - y)) <= 1)
+  }
+  const previous = await matrix()
+  const overview = page.getByRole('button', { name: '전체 보기', exact: true })
+  await overview.tap()
+  await page.waitForTimeout(750)
+  await ready()
+  const map = await matrix()
+  assert.ok(map[0] < initial[0])
+  assert.equal(await page.locator('.ui-pin--place:visible').count(), count)
+  await pinch()
+  assert.deepEqual(await matrix(), map)
+  await page.getByRole('button', { name: '돌아가기', exact: true }).tap()
+  await page.waitForTimeout(750)
+  assert.deepEqual(await matrix(), previous)
+  await overview.tap()
+  await page.waitForTimeout(750)
+  await page
+    .getByRole('button', { name: data.rooms[0].label, exact: true })
+    .first()
+    .tap()
+  await page.waitForTimeout(750)
+  assert.equal((await matrix())[0], initial[0])
+  assert.ok(await overview.isVisible())
+  assert.equal(
+    (await page.locator('.ui-pin--place.ui-pin--selected').innerText()).trim(),
+    data.rooms[0].label,
+  )
+  console.log('tap, click, overview, return and room selection OK')
   assert.ok(
     await canvas.evaluate((e) => !e.getContext('webgl2').isContextLost()),
   )

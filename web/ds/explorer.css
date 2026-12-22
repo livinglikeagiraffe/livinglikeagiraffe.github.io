@@ -312,6 +312,7 @@
       padding: 10px 5vw 16px;
     }
     .tour-card {
+      will-change: transform;
       background: var(--color-surface);
       border-radius: 18px;
       box-shadow: var(--shadow-md);
@@ -521,6 +522,15 @@
 }
 
 @layer components {
+  @media (max-height: 540px) and (orientation: landscape) {
+    .stage[data-overview='true'] .tour-deck { visibility: hidden; }
+    .stage[data-overview='true'] .tour-overview { bottom: var(--gutter); }
+    .stage[data-overview='true'] .ui-pin--place {
+      font: var(--text-ui-strong);
+      padding-inline: var(--space-2);
+      height: var(--control-sm);
+    }
+  }
   body:has(#detail[open])
     :is(.tour-deck, .tour-links, .tour-overview, .stage__markers, .place-card) {
     visibility: hidden;

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Navigation, viewHeight, easeCamera } from '../web/exploration.js'
+import {
+  Navigation,
+  viewHeight,
+  easeCamera,
+  overviewFrame,
+  pointPan,
+} from '../web/exploration.js'
 
 test('a release coasts at the same rate at 60 and 120 Hz', () => {
   function coast(hz) {
@@ -37,4 +43,25 @@ test('moving, releasing and resetting only translate the visitor camera', () => 
   nav.reset()
   assert.deepEqual(nav.pan, [0, 0])
   assert.equal(viewHeight(390, 844, 13, [60, 45]), 844 / 30)
+})
+
+test('overview fits the whole frame above the deck in both orientations', () => {
+  for (const [w, h, top, bottom] of [
+    [390, 844, 80, 600],
+    [1440, 900, 0, 750],
+    [844, 390, 0, 390],
+  ]) {
+    const { half, center } = overviewFrame(w, h, [40, 30], top, bottom)
+    const scale = h / (2 * half)
+    assert.ok(40 * scale <= w)
+    assert.ok(center * h - 15 * scale >= top)
+    assert.ok(center * h + 15 * scale <= bottom)
+  }
+})
+test('tap projects to the unobscured center and clamps to the world', () => {
+  const camera = { orthoLeft: -4, orthoRight: 4, orthoTop: 6, orthoBottom: -10 }
+  const move = (x, y) => pointPan([0.1, 0], 0.5, 10, camera, x, y)
+  assert.deepEqual(move(0.5, 0.375), [0.1, 0])
+  assert.deepEqual(move(0.75, 0.5), [0.1 + 0.2, -0.2])
+  assert.deepEqual(move(1, 1), [0.5, -0.5])
 })

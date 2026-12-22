@@ -1,7 +1,14 @@
 import { characterSheet, displayLibrary } from '../shared/character-sheet.mjs'
 import { api, stage } from './ui.js'
 import { stories, tourRooms } from './room-stories.js'
-import { el, Button, Dialog, Badge, RoomDeck } from './ds/index.js'
+import {
+  el,
+  Button,
+  Dialog,
+  Badge,
+  RoomDeck,
+  OverviewButton,
+} from './ds/index.js'
 import { openLayoutPreview, openVisitorScene } from './scene.js'
 
 export function previewLayout(saved, layout) {
@@ -26,16 +33,19 @@ export function previewCandidate(state) {
 
 export async function previewReview(id, afterPublication) {
   const state = await api('admin/reviews/' + id)
-  return showPreview({...state,layerURL:state.asset,asset:state.asset+'?base=1'}, {
-    title: '구운 결과 · 비공개',
-    description:
-      '방문자에게 공개될 파일 그대로입니다. 방과 안내 표시를 눌러 확인하세요.',
-    open: openVisitorScene,
-    approve: async () => {
-      await api('admin/reviews/' + id + '/publish', 'POST')
-      await afterPublication()
+  return showPreview(
+    { ...state, layerURL: state.asset, asset: state.asset + '?base=1' },
+    {
+      title: '구운 결과 · 비공개',
+      description:
+        '방문자에게 공개될 파일 그대로입니다. 방과 안내 표시를 눌러 확인하세요.',
+      open: openVisitorScene,
+      approve: async () => {
+        await api('admin/reviews/' + id + '/publish', 'POST')
+        await afterPublication()
+      },
     },
-  })
+  )
 }
 
 async function showPreview(state, { title, description, open, approve }) {
@@ -70,6 +80,7 @@ async function showPreview(state, { title, description, open, approve }) {
         }
       },
     })
+  const mapControl = OverviewButton(() => viewer?.toggleOverview(), true)
   const dialog = Dialog({
     title,
     description,
@@ -80,12 +91,7 @@ async function showPreview(state, { title, description, open, approve }) {
     ].filter(Boolean),
     children: [target.host, note],
     footer: [
-      Button({
-        label: '중앙으로',
-        icon: 'fit',
-        variant: 'ghost',
-        onClick: () => viewer?.selectRoom(null),
-      }),
+      mapControl.button,
       el('span', { class: 'dialog-spacer' }),
       publish,
     ].filter(Boolean),
@@ -102,7 +108,10 @@ async function showPreview(state, { title, description, open, approve }) {
   try {
     viewer = await open(target, state, {
       tour: true,
-      onRoom: (id) => sync(id),
+      onRoom: (id, opts) => {
+        if (!opts?.keepCard) sync(id)
+      },
+      onOverview: mapControl.setOverview,
       onReady: () => {
         if (publish && dialog.isOpen) publish.disabled = false
       },

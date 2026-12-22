@@ -8,6 +8,23 @@ const control = (name, icon, click) =>
   IconButton({ label: name, icon, variant: 'ghost', onClick: click })
 const pad = (n) => String(n).padStart(2, '0')
 
+export function OverviewButton(onClick, preview = false) {
+  const button = Button({
+    label: '전체 보기',
+    icon: 'fit',
+    onClick,
+    ...(preview ? { variant: 'ghost' } : { className: 'tour-overview' }),
+  })
+  return {
+    button,
+    setOverview(active) {
+      button.querySelector('.ui-button__label').textContent = active
+        ? '돌아가기'
+        : '전체 보기'
+    },
+  }
+}
+
 function eventMeta(page) {
   if (!page?.date) return null
   return el(
@@ -65,7 +82,15 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       node.setAttribute('aria-current', String(i === nearest)),
     )
   }
+  let scrollFrame = 0
+  function cancelAlign() {
+    cancelAnimationFrame(scrollFrame)
+    scrollFrame = 0
+    rail.style.removeProperty('scroll-snap-type')
+    goal = null
+  }
   function align(instant) {
+    cancelAlign()
     if (!rail.children[index] || followingRail) return
     // All cards have the same width, with symmetric padding at the ends.
     const range = rail.scrollWidth - rail.clientWidth
@@ -74,7 +99,33 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       instant || reduced.matches || Math.abs(rail.scrollLeft - left) < 1
     goal = jump ? null : left
     if (jump) paintDots(index)
-    rail.scrollTo({ left, behavior: jump ? 'instant' : 'smooth' })
+    if (jump || !phone.matches) {
+      rail.scrollTo({ left, behavior: jump ? 'instant' : 'smooth' })
+      return
+    }
+    // Only drive button navigation. A touch immediately returns scrolling
+    // to WebKit, with its normal momentum and snap points.
+    const start = performance.now(),
+      from = rail.scrollLeft
+    rail.style.scrollSnapType = 'none'
+    function advanceRail(now) {
+      const t = Math.max(0, Math.min(1, (now - start) / 260))
+      // Finish on the same frame that scrollLeft rounds to the target.
+      // Otherwise focus/scrollIntoView can center a button independently
+      // and restoring snap on pointerdown moves it out from under the tap.
+      const remaining = (left - from) * (1 - t) ** 3
+      if (Math.abs(remaining) > 1) {
+        rail.scrollLeft = left - remaining
+        scrollFrame = requestAnimationFrame(advanceRail)
+      } else {
+        rail.scrollLeft = left
+        scrollFrame = 0
+        rail.style.removeProperty('scroll-snap-type')
+        paintDots(index)
+        goal = null
+      }
+    }
+    scrollFrame = requestAnimationFrame(advanceRail)
   }
   function sync(id, instant = false) {
     index = Math.max(
@@ -95,6 +146,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     paintDots(progress)
     // Dot and pin clicks already selected their final destination. Ignore
     // the rooms the browser scrolls through on the way there.
+    if (scrollFrame) return
     if (goal !== null) {
       if (Math.abs(x - goal) < 1) goal = null
       return
@@ -110,13 +162,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   }
   rail.addEventListener('scroll', trackScroll, { passive: true })
   for (const type of ['pointerdown', 'wheel', 'touchstart'])
-    rail.addEventListener(
-      type,
-      () => {
-        goal = null
-      },
-      { passive: true },
-    )
+    rail.addEventListener(type, cancelAlign, { passive: true })
   rooms.forEach((room, i) => {
     const page = room.pages[0]
     const title = room.title || page?.title || room.label
@@ -262,6 +308,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     step,
     advance,
     destroy() {
+      cancelAlign()
       observer.disconnect()
       rail.removeEventListener('scroll', trackScroll)
     },

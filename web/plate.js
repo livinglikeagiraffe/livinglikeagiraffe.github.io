@@ -40,16 +40,39 @@ export function mountPlate(canvas, frame, url) {
     })
     root.prepend(preview)
   }
-  canvas.before(root)
+  // At overview scale the screen may extend far beyond the padded image.
+  // Stretch only the outermost preview pixels into the remaining margins.
+  const edges = document.createElement('div')
+  edges.className = 'world-edges'
+  edges.setAttribute('aria-hidden', 'true')
+  edges.style.borderImageSource = 'url("' + preview.src + '")'
+  edges.style.borderImageSlice = '1'
+  edges.hidden = true
+  canvas.before(edges, root)
   const cache = new Map()
   let wanted = [],
     last = '',
     running = 0,
     disposed = false
+  // Async decodes can resolve in the same task. Limit both outstanding
+  // work and the number of new image layers composited in one frame.
+  const decoded = new Map()
+  let flushFrame = 0
+  function flush() {
+    flushFrame = 0
+    let budget = 2
+    for (const [id, img] of decoded) {
+      decoded.delete(id)
+      root.append(img)
+      if (!--budget) break
+    }
+    if (decoded.size) flushFrame = requestAnimationFrame(flush)
+    pump()
+  }
   function pump() {
     if (disposed) return
     for (const t of wanted) {
-      if (running >= 4) break
+      if (running + decoded.size >= 4) break
       if (cache.has(t.id)) continue
       const img = new Image()
       img.decoding = 'async'
@@ -61,7 +84,9 @@ export function mountPlate(canvas, frame, url) {
       img
         .decode()
         .then(() => {
-          if (cache.get(t.id) === img) root.append(img)
+          if (cache.get(t.id) !== img) return
+          decoded.set(t.id, img)
+          if (!flushFrame) flushFrame = requestAnimationFrame(flush)
         })
         .catch(() => {
           if (cache.get(t.id) === img) cache.set(t.id, null)
@@ -76,12 +101,36 @@ export function mountPlate(canvas, frame, url) {
     )
   }
   return {
-    draw(cx, cy, sx, sy, w, h, target) {
+    draw(cx, cy, sx, sy, w, h, target, overview) {
+      root.classList.toggle('world-plate--map', overview)
       const dpr = window.devicePixelRatio || 1
       const x = Math.round((cx - (width * sx) / 2) * dpr) / dpr
       const y = Math.round((cy - (height * sy) / 2) * dpr) / dpr
       root.style.transform =
         'translate3d(' + x + 'px,' + y + 'px,0) scale(' + sx + ',' + sy + ')'
+      if (preview.naturalWidth && (sx * width < w || sy * height < h)) {
+        const padX =
+          (padding * width * sx) / (preview.naturalWidth - 2 * padding)
+        const padY =
+          (padding * height * sy) / (preview.naturalHeight - 2 * padding)
+        const gaps = [
+          y - padY,
+          w - x - width * sx - padX,
+          h - y - height * sy - padY,
+          x - padX,
+        ]
+        edges.hidden = gaps.every((d) => d <= 0)
+        if (!edges.hidden) {
+          // Keep the strip aligned to the preview even if its other axis
+          // extends past the viewport (especially on a portrait screen).
+          edges.style.inset = gaps
+            .map((d) => Math.min(0, Math.round(d)) + 'px')
+            .join(' ')
+          edges.style.borderImageWidth = gaps
+            .map((d) => Math.max(0, Math.ceil(d) + 1) + 'px')
+            .join(' ')
+        }
+      } else edges.hidden = true
       // Fetch the destination immediately. Keep the departing tiles until
       // arrival, without requesting all the rooms crossed by a long flight.
       const left = (-x + (target?.[0] ?? 0)) / sx
@@ -93,6 +142,11 @@ export function mountPlate(canvas, frame, url) {
       last = key
       wanted = next
       const ids = new Set(next.map((t) => t.id))
+      for (const id of decoded.keys()) {
+        if (ids.has(id)) continue
+        decoded.delete(id)
+        cache.delete(id)
+      }
       if (target) {
         // A swipe may interrupt many flights in a row. Retain only the
         // actual viewport and the latest destination, even mid-flight.
@@ -115,10 +169,13 @@ export function mountPlate(canvas, frame, url) {
     },
     dispose() {
       disposed = true
+      cancelAnimationFrame(flushFrame)
+      decoded.clear()
       preview.onload = null
       for (const img of cache.values()) img?.removeAttribute('src')
       cache.clear()
       root.remove()
+      edges.remove()
     },
   }
 }

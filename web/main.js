@@ -10,6 +10,7 @@ import {
   IconButton,
   NavLinks,
   RoomDeck,
+  OverviewButton,
   StoryPanel,
 } from './ds/index.js'
 
@@ -286,18 +287,8 @@ async function visit(data, sceneModule) {
     el('a', { href: '/events' }, '행사 기록'),
     studioAvailable && el('a', { href: '/studio' }, 'Studio ↗'),
   )
-  view.host.append(
-    brand,
-    links,
-    Button({
-      label: '중앙으로',
-      icon: 'fit',
-      className: 'tour-overview',
-      onClick: () => select(null),
-    }),
-    deck,
-    placeCard,
-  )
+  const mapControl = OverviewButton(() => world?.toggleOverview())
+  view.host.append(brand, links, mapControl.button, deck, placeCard)
   app.replaceChildren(view.host)
   function update(id, { keepCard = false } = {}) {
     active = id
@@ -325,7 +316,10 @@ async function visit(data, sceneModule) {
         e.stopPropagation()
         step(e.key === 'ArrowRight' ? 1 : -1)
       }
-      if (e.key === 'Escape') select(null)
+      if (e.key === 'Escape') {
+        if (view.host.dataset.overview === 'true') world?.toggleOverview()
+        else select(null)
+      }
     },
     { capture: true },
   )
@@ -409,6 +403,10 @@ async function visit(data, sceneModule) {
         tour: true,
         closeUp: true,
         onRoom: update,
+        onOverview(active) {
+          view.host.dataset.overview = String(active)
+          mapControl.setOverview(active)
+        },
         onSpot: open,
       },
     )

@@ -71,6 +71,18 @@ export async function checkRoomDeck(page) {
   await active.filter({ hasText: '운동회' }).waitFor()
   assert.match(await active.innerText(), /2026\.08\.22\s+누부크/)
   assert.equal(await active.locator('.tour-thumb').textContent(), '사진 16')
+  if (!desktop) {
+    await page.waitForFunction(() => {
+      const rail = document.querySelector('.tour-rail')
+      const step =
+        (rail.scrollWidth - rail.clientWidth) / (rail.children.length - 1)
+      return Math.abs(rail.scrollLeft - step) < 1
+    })
+    assert.equal(
+      await page.locator('.tour-rail').evaluate((n) => n.style.scrollSnapType),
+      '',
+    )
+  }
   await shortcut.click()
   await level(2)
   await panel.locator('.article-hero').waitFor()

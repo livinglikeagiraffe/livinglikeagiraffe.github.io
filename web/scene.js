@@ -29,6 +29,8 @@ import {
   bindExploration,
   easeCamera,
   viewHeight,
+  overviewFrame,
+  pointPan,
 } from './exploration.js'
 import { IconButton, Pin, navigationCursor } from './ds/index.js'
 
@@ -49,6 +51,7 @@ async function openScene(
   mode,
   {
     onRoom,
+    onOverview,
     tour = false,
     closeUp = false,
     onSpot,
@@ -367,9 +370,17 @@ async function openScene(
     return Vector3.TransformCoordinates(p, room.computeWorldMatrix(true))
   }
   function markers() {
+    // Room switches without interactive spots can keep the same pin DOM,
+    // hit areas and measured sizes. The focused label gets collision priority.
+    if (tour && marks.length && !layout.spots.length) {
+      for (const m of marks)
+        m.node.classList.toggle('ui-pin--selected', m.room === focus)
+      marks.sort((a, b) => Number(b.room === focus) - Number(a.room === focus))
+      return
+    }
     view.overlay.replaceChildren()
     marks = []
-    function add(label, pos, action, tone, down, selected = false) {
+    function add(label, pos, action, tone, down, selected = false, room) {
       const node = Pin({
         label,
         tone,
@@ -381,6 +392,7 @@ async function openScene(
       marks.push({
         node,
         pos,
+        room,
         width: node.offsetWidth,
         height: node.offsetHeight,
       })
@@ -432,7 +444,7 @@ async function openScene(
             r.label,
             () => roomCenter(r.id),
             () => selectRoom(r.id),
-            'place', undefined, tour && r.id===focus,
+            'place', undefined, tour && r.id===focus, r.id,
           )
       }
     }
@@ -456,6 +468,8 @@ async function openScene(
         )
       }
   }
+  let overview = null,
+    mapAmount = 0
   let rightInset = 0,
     bottomInset = 0,
     flight = 0,
@@ -517,7 +531,30 @@ async function openScene(
       const native = h * span[1] * window.devicePixelRatio / (2 * plate.height)
       if (Math.abs(native / half - 1) < .08) half = native
     }
-    camera.orthoTop = half * visibleHeight
+    let top = visibleHeight
+    if (mapAmount) {
+      const landscape = w > h && h <= 540 && closeUp
+      const header = occupied
+        .filter((r) => r.top < h / 2)
+        .reduce((y, r) => Math.max(y, r.bottom), 0)
+      const bottom = Math.min(
+        cardBounds?.top ?? h,
+        ...occupied.filter((r) => r.top >= h / 2).map((r) => r.top),
+      )
+      const full = landscape
+        ? overviewFrame(w, h, span, 0, h)
+        : overviewFrame(
+            w,
+            h,
+            span,
+            w > h ? 0 : header + 8,
+            w > h ? (cardBounds?.top ?? h) - 8 : bottom - 8,
+          )
+      // Interpolate magnification proportionally rather than changing the angle.
+      half *= (full.half / half) ** mapAmount
+      top += (2 * full.center - top) * mapAmount
+    }
+    camera.orthoTop = half * top
     camera.orthoBottom = camera.orthoTop - 2 * half
     camera.orthoLeft = -half * aspect * visibleWidth
     camera.orthoRight = camera.orthoLeft + 2 * half * aspect
@@ -563,26 +600,54 @@ async function openScene(
     if (flight) flight()
     flight = null
   }
-  function selectRoom(id, { reading = false, instant = false } = {}) {
+  function toggleOverview() {
+    if (!tour) return
+    if (overview) {
+      const { id, pan } = overview
+      selectRoom(id, { point: pan })
+      return
+    }
+    overview = { id: focus, pan: [...nav.pan] }
+    onOverview?.(true)
+    selectRoom(null, { map: true })
+  }
+  function selectRoom(
+    id,
+    { reading = false, instant = false, point, map = false } = {},
+  ) {
     cancelFlight()
+    const returning = !map && !!overview
+    if (returning) {
+      overview = null
+      onOverview?.(false)
+    }
     focus = id
     detail?.select(id)
     if (tour) {
       control?.stop()
       const [x, y] = nav.pan
       const destination = destinations.get(id)
-      const [toX,toY] = destination?.pan ?? [0,0]
+      const [toX, toY] = point ?? destination?.pan ?? [0, 0]
+      const from = mapAmount
+      const zooming = map || returning || from > 0
       flyingTo = [toX, toY]
-      const quick = closeUp && destination && !reading && view.canvas.clientWidth <= 760
+      const quick =
+        closeUp && destination && !reading && view.canvas.clientWidth <= 760
+      let duration = reading ? readerMs : 540
+      if (zooming) duration = 650
+      else if (point) duration = 330
+      else if (quick) duration = 260
+      else if (closeUp && !destination) duration = 300
       flight = tween(
         (t) => {
+          mapAmount = from + (Number(map) - from) * t
           nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
           if (t === 1) flyingTo = null
           nav.target = [...nav.pan]
           pose()
         },
-        instant ? 0 : quick ? 260 : closeUp && !destination ? 300 : reading ? readerMs : 540,
-        quick ? (t) => 1 - (1 - t) ** 3 : easeCamera,
+        instant ? 0 : duration,
+        quick && !zooming && !point ? (t) => 1 - (1 - t) ** 3 : easeCamera,
       )
     } else {
       const target = roomCenter(id) || center.clone()
@@ -593,7 +658,7 @@ async function openScene(
       wake()
     }
     markers()
-    onRoom?.(id)
+    onRoom?.(id, { keepCard: map || (!!point && !id) })
   }
   function look(target, nextZoom = zoom) {
     wake()
@@ -603,8 +668,8 @@ async function openScene(
     resize()
   }
   function magnify(factor, point) {
-    cancelFlight()
     if (tour) return
+    cancelFlight()
     const next = Math.min(10, Math.max(0.5, zoom * factor))
     if (point && next !== zoom) {
       // Keep the point under the pointer stationary as the orthographic window shrinks.
@@ -701,14 +766,15 @@ async function openScene(
         top: deck.offsetTop,
         right: deck.offsetLeft + deck.offsetWidth,
       }
-    if (tour)
+    if (tour) {
+      const hidden = marks.filter((m) => m.node.hidden)
+      for (const m of hidden) m.node.hidden = false
       for (const m of marks) {
-        const hidden = m.node.hidden
-        m.node.hidden = false
         m.width = m.node.offsetWidth
         m.height = m.node.offsetHeight
-        m.node.hidden = hidden
       }
+      for (const m of hidden) m.node.hidden = true
+    }
     resize()
     wake()
   })
@@ -758,12 +824,16 @@ async function openScene(
           if (onPick?.(pickOwners.get(n))) return
           break
         }
+      let hit
       for (let n = mesh; n; n = n.parent) {
-        const id = extras(n).roomId
-        if (id && (!focus || (explore && id !== focus))) {
-          selectRoom(id)
-          return
+        if (extras(n).roomId) {
+          hit = extras(n).roomId
+          break
         }
+      }
+      if (hit && (overview || (!explore && !focus))) {
+        selectRoom(hit)
+        return
       }
       if (focus) {
         const ray = scene.createPickingRay(
@@ -796,7 +866,21 @@ async function openScene(
               nearest = { s, distance }
           }
         }
-        if (nearest) onSpot?.(nearest.s)
+        if (nearest && onSpot) {
+          onSpot(nearest.s)
+          return
+        }
+      }
+      if (explore) {
+        const point = pointPan(
+          nav.pan,
+          nav.limit,
+          panSpan,
+          camera,
+          x / rect.width,
+          y / rect.height,
+        )
+        selectRoom(hit ?? null, { point })
       }
     }
   if(explore){
@@ -832,17 +916,13 @@ async function openScene(
         }
         wake()
       },
-      interrupt: cancelFlight,
+      canPan: () => !overview && mapAmount === 0,
+      interrupt: () => {
+        if (!overview && !mapAmount) cancelFlight()
+      },
       reset: () => {
-        control.stop()
-        cancelFlight()
-        focus = null
-        nav.reset()
-        pose()
-        resize(true)
-        markers()
-        wake()
-        onRoom?.(null)
+        if (overview) toggleOverview()
+        else selectRoom(null, { instant: true })
       },
       tap: pickAtPointer,
     })
@@ -977,7 +1057,16 @@ async function openScene(
       const p = project(v(plate.eye))
       const px = height / (camera.orthoTop - camera.orthoBottom)
       const target = flyingTo?.map((n,i) => (n-nav.pan[i])*panSpan*px)
-      backdrop.draw(p.x, p.y, px*span[0]/plate.width, px*span[1]/plate.height, width, height, target)
+      backdrop.draw(
+        p.x,
+        p.y,
+        (px * span[0]) / plate.width,
+        (px * span[1]) / plate.height,
+        width,
+        height,
+        target,
+        mapAmount > 0,
+      )
     }
     const activePin =
       selectedLight && marks.find((m) => m.light === selectedLight)
@@ -1022,8 +1111,9 @@ async function openScene(
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
         const headerBottom = occupied.reduce((edge, r) => r.top < height/2 ? Math.max(edge,r.bottom) : edge,0)
-        y = Math.max(y, (width <= 760 ? headerBottom : 0) + m.height/2+8)
-        const overCard = cardBounds && x + m.width / 2 > cardBounds.left &&
+        y = Math.max(y, (width <= 760 && !(overview && width > height) ? headerBottom : 0) + m.height/2+8)
+        const compact = overview && width > height && height <= 540 && closeUp
+        const overCard = !compact && cardBounds && x + m.width / 2 > cardBounds.left &&
           x - m.width / 2 < cardBounds.right
         const ceiling = overCard ? cardBounds.top - m.height / 2 - 10 : height - m.height/2
         y = Math.min(y, ceiling)
@@ -1057,7 +1147,7 @@ async function openScene(
     }
   })
   const viewer = {
-    selectRoom, setViewportInsets,
+    selectRoom, setViewportInsets, toggleOverview,
     zoom: magnify,
     // What placed characters need, in the visitor scene too.
     wake,

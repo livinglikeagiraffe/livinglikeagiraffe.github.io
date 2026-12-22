@@ -73,6 +73,20 @@ export function viewHeight(width, height, roomSize, span) {
   return height / scale
 }
 
+// Fit the authored frame between the header and the deck. Account for a
+// portrait phone's unused vertical space by centring in the free rectangle.
+export function overviewFrame(w, h, span, top, bottom) {
+  const free = Math.max(h * 0.25, bottom - top)
+  const scale = 0.96 * Math.min(w / span[0], free / span[1])
+  return { half: h / (2 * scale), center: (top + bottom) / (2 * h) }
+}
+
+export function pointPan(pan, limit, span, camera, x, y) {
+  const dx = camera.orthoLeft + x * (camera.orthoRight - camera.orthoLeft)
+  const dy = camera.orthoTop - y * (camera.orthoTop - camera.orthoBottom)
+  return [dx, dy].map((d, i) => clamp(pan[i] + d / span, -limit, limit))
+}
+
 // Smooth acceleration and deceleration, independent of the panel's timing.
 export const easeCamera = (t) => t * t * (3 - 2 * t)
 
@@ -80,7 +94,7 @@ export function bindExploration(
   canvas,
   signal,
   nav,
-  { interrupt, pose, reset, tap, overlay, dragScale },
+  { interrupt, pose, reset, tap, overlay, dragScale, canPan = () => true },
 ) {
   canvas.style.touchAction = 'none'
   if (overlay) overlay.style.touchAction = 'none'
@@ -139,6 +153,7 @@ export function bindExploration(
       suppressPinClick = true
     }
     pointers.set(e.pointerId, next)
+    if (!canPan()) return
     if (pointers.size === 1 && !multiTouch) {
       const [scaleX, scaleY] = dragScale()
       nav.drag(
@@ -161,7 +176,7 @@ export function bindExploration(
       e.type === 'pointerup' &&
       Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 6
     start = null
-    animate()
+    if (canPan()) animate()
     if (click) tap(e)
   }
   for (const surface of [canvas, overlay].filter(Boolean)) {
@@ -184,7 +199,7 @@ export function bindExploration(
     (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Home') reset()
-      else if (e.key.startsWith('Arrow')) {
+      else if (canPan() && e.key.startsWith('Arrow')) {
         interrupt()
         nav.move(
           e.key === 'ArrowLeft' ? -0.02 : e.key === 'ArrowRight' ? 0.02 : 0,
