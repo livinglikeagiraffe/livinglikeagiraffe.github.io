@@ -286,6 +286,11 @@ export async function checkRouteTerrain(page, origin, tree) {
 
   // Moving the bench plans the route again; undo restores both in one step.
   await tree('나무 벤치').click()
+  // The character's own fields stay up for a frame after the click.
+  await page
+    .getByRole('navigation', { name: '선택 범위' })
+    .getByText('나무 벤치')
+    .waitFor()
   const x = page.getByLabel('위치 X')
   await x.fill(String(bench.position[0] + 5))
   await x.press('Enter')
