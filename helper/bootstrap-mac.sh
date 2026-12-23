@@ -53,7 +53,7 @@ install() {
       rm -rf "$part" "$part.partial"
       mkdir -p "$part.partial"
       /usr/bin/curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "$(tool mac.url)" -o "$part.partial/download" ||
-        fail '실행 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 여세요.'
+        fail '실행 도구를 내려받지 못했습니다. 인터넷 연결과 저장 공간을 확인하고 다시 여세요.'
       echo "$(tool mac.sha256)  $part.partial/download" | shasum -a 256 -c - >&2 ||
         fail '내려받은 실행 도구가 올바르지 않습니다. 다시 여세요.'
       { tar -xzf "$part.partial/download" -C "$part.partial" --strip-components=1 &&

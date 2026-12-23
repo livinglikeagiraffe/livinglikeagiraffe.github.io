@@ -45,10 +45,13 @@ export function updates({ id, version, install, restart, now = Date.now }) {
     }
     return outdated ? state : undefined
   }
-  /** The studio refused this version: look now, whoever asked last. */
-  notice.refused = () => {
+  /** The studio refused this version: look now, whoever asked last. Resolves to
+      why updating failed; a successful update replaces this process instead. */
+  notice.refused = async () => {
     checked = -Infinity
     notice(version)
+    await working
+    return state.error
   }
   return notice
 }

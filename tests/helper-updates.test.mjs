@@ -73,6 +73,8 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
   await turn()
   await turn()
   assert.deepEqual([installs, restarts], [7, 2])
+  latest = 'broken'
+  assert.equal(await notice.refused(), '인터넷 연결을 확인하세요.')
 })
 
 test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는 것만 지운다', async (t) => {

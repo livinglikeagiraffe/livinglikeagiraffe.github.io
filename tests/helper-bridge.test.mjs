@@ -150,14 +150,20 @@ test('탭이 만든 번호를 이 컴퓨터의 앱이 확인했을 때만 한 �
 
 test('스튜디오가 이 버전을 거절하면 실패로 끝내지 않고 새 버전을 찾는다', async (t) => {
   const key = randomBytes(32)
-  let refused = 0
+  let refused = 0,
+    failed
   const srv = bridge({
     key,
     port: 0,
     run: async () => {
       throw Object.assign(Error('업데이트'), { outdated: true })
     },
-    notice: Object.assign(() => undefined, { refused: () => refused++ }),
+    notice: Object.assign(() => undefined, {
+      refused: () => {
+        refused++
+        return new Promise((resolve) => (failed = resolve))
+      },
+    }),
   })
   srv.listen(0, '127.0.0.1')
   await once(srv, 'listening')
@@ -165,17 +171,23 @@ test('스튜디오가 이 버전을 거절하면 실패로 끝내지 않고 새 
   const id = randomUUID()
   await submit(srv, key, id)
   await srv.afterJobs(() => {})
-  const response = await fetch(
-    'http://127.0.0.1:' + srv.address().port + '/status',
-    {
-      method: 'POST',
-      headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challenge: randomUUID(), job: id }),
-    },
-  )
-  const { stage, error } = await response.json()
+  const status = async () => {
+    const response = await fetch(
+      'http://127.0.0.1:' + srv.address().port + '/status',
+      {
+        method: 'POST',
+        headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challenge: randomUUID(), job: id }),
+      },
+    )
+    return response.json()
+  }
+  const { stage, error } = await status()
   assert.match(stage, /업데이트한 뒤/)
   assert.deepEqual([error, refused], [undefined, 1])
+  // The tab that asked learns why the update did not work.
+  failed('저장 공간이 부족합니다.')
+  assert.equal((await status()).error, '저장 공간이 부족합니다.')
 })
 
 async function submit(srv, key, id = randomUUID()) {

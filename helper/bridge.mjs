@@ -130,7 +130,7 @@ export function bridge({
               if (e.outdated) {
                 // The tab hands the job over again, by then to the new release.
                 entry.progress.at('도우미를 업데이트한 뒤 이어서 합니다')
-                notice.refused?.()
+                notice.refused().then((reason) => (entry.error = reason))
                 setTimeout(() => jobs.delete(id), 20000).unref()
               } else {
                 entry.error = String(e.message).slice(0, 300)
