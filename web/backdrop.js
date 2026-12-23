@@ -58,6 +58,8 @@ export function visitorLights(scene) {
 // The meshes are the picture: they draw, hide and take clicks themselves.
 // A draft needs nothing more; its live light belongs to the editor.
 async function meshBackdrop({ scene, state, rooms, meshes, motion }) {
+  if (meshes.some((mesh) => mesh.material && extras(mesh.material).riragiBeam))
+    (await import('./beam.js')).installBeams(scene, meshes)
   for (const mesh of meshes) motion.include(mesh)
   await addStudioFloor(scene, rooms, state)
   return {
@@ -76,8 +78,6 @@ async function meshBackdrop({ scene, state, rooms, meshes, motion }) {
 
 async function bakedBackdrop(world) {
   const { scene, state, rooms, meshes, changed } = world
-  if (meshes.some((mesh) => mesh.material && extras(mesh.material).riragiBeam))
-    (await import('./beam.js')).installBeams(scene, meshes)
   const live = await meshBackdrop(world)
   const detail = detailTexture(scene, rooms, state.layerURL, changed)
   installSurfaceLight(meshes, detail?.state)

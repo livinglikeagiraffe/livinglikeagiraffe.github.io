@@ -5,8 +5,17 @@ from tempfile import TemporaryDirectory
 
 import bmesh
 import bpy
+import numpy as np
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
+from mathutils import Vector
 from model import parent_at, select, tagged, wrap_mesh_anchors
 from surfaces import surface_kind, beam_profile
+
+
+# A room in the studio is a sketch to arrange furniture in: few samples,
+# cleaned afterwards.
+STUDIO_ATLAS = 1280
+STUDIO_SAMPLES = 4
 
 
 def keep_faces(obj, kinds, keep):
@@ -122,6 +131,82 @@ def display_texture(scene, linear_image, out):
         return texture
 
 
+def pack_studio(objects, resolution, toward):
+    """Unwrap a room so its texels go to what the studio opens on.
+
+    smart_project's own margin grows with the number of islands: a room of
+    thousands spent nine tenths of its atlas on gaps. Faces turned away from
+    the opening view keep a quarter of the texels for when the view is turned.
+    """
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.smart_project(island_margin=0)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for obj in objects:
+        mesh = obj.data
+        turn = obj.matrix_world.to_3x3().inverted_safe().transposed()
+        facing = turn.transposed() @ toward
+        uvs = mesh.uv_layers.active.data
+        for island in mesh_linked_uv_islands(mesh):
+            faces = [mesh.polygons[i] for i in island]
+            if sum(face.area * face.normal.dot(facing) for face in faces) >= 0:
+                continue
+            for face in faces:
+                for loop in face.loop_indices:
+                    uvs[loop].uv *= 0.5
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(
+        margin_method="FRACTION",
+        margin=2 / resolution,
+        shape_method="AABB",
+        rotate_method="AXIS_ALIGNED",
+    )
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def denoise(noisy, albedo, out):
+    """Clean a low-sample atlas, keeping the pattern the surface colour shows.
+
+    Cycles would denoise before it fills the gaps between islands and pull
+    their black into every edge, so this runs on the finished image.
+    """
+    scene = bpy.data.scenes.new("Studio denoise")
+    try:
+        width, height = noisy.size
+        scene.render.resolution_x, scene.render.resolution_y = width, height
+        scene.render.resolution_percentage = 100
+        scene.view_settings.view_transform = "Raw"
+        scene.camera = bpy.data.objects.new("Studio denoise", bpy.data.cameras.new("Studio denoise"))
+        scene.collection.objects.link(scene.camera)
+        scene.use_nodes = True
+        nodes, links = scene.node_tree.nodes, scene.node_tree.links
+        nodes.clear()
+        clean = nodes.new("CompositorNodeDenoise")
+        clean.prefilter = "NONE"
+        for image, socket in ((noisy, "Image"), (albedo, "Albedo")):
+            source = nodes.new("CompositorNodeImage")
+            source.image = image
+            links.new(source.outputs["Image"], clean.inputs[socket])
+        links.new(clean.outputs["Image"], nodes.new("CompositorNodeComposite").inputs["Image"])
+        settings = scene.render.image_settings
+        settings.file_format, settings.color_mode, settings.color_depth = "OPEN_EXR", "RGBA", "32"
+        pixels = np.empty(width * height * 4, dtype=np.float32)
+        with TemporaryDirectory(dir=out) as directory:
+            # A window-less Blender draws no viewer image; a file is the way out.
+            scene.render.filepath = str(Path(directory) / "clean.exr")
+            bpy.ops.render.render(scene=scene.name, write_still=True)
+            result = bpy.data.images.load(scene.render.filepath)
+            result.pixels.foreach_get(pixels)
+            bpy.data.images.remove(result)
+        noisy.pixels.foreach_set(pixels)
+        noisy.update()
+    finally:
+        camera = scene.camera
+        bpy.data.scenes.remove(scene)
+        if camera:
+            bpy.data.cameras.remove(camera.data)
+
+
 def report_percent(out, value):
     # The parent creates this file only for jobs with a progress display.
     progress = out / "bake.percent"
@@ -138,7 +223,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
     scene.cycles.device = "CPU"
     # Private editing still uses the fast fixed-surface pass. Publication
     # needs extra samples and UV padding at the visitor camera's zoom range.
-    scene.cycles.samples = 6 if fixed_only else 18
+    scene.cycles.samples = STUDIO_SAMPLES if fixed_only else 18
     # The original camera anchors the highlight pass for the bounded tour.
     passes = {"DIRECT", "INDIRECT", "DIFFUSE", "EMIT"}
     if not fixed_only and scene.camera and scene.camera.data.type == "ORTHO":
@@ -148,6 +233,12 @@ def bake(scene, out, receivers, *, fixed_only=False):
     scene.render.threads = 4
     field = None
     if fixed_only:
+        # Without a camera, from above and in front, as the web looks.
+        toward = (
+            scene.camera.matrix_world.to_3x3() @ Vector((0, 0, 1))
+            if scene.camera
+            else Vector((1, -1, 1))
+        ).normalized()
         from light_field import capture
         from source_lights import sources
         lamps = [obj for obj in sources(scene).values() if not obj.hide_render]
@@ -202,9 +293,14 @@ def bake(scene, out, receivers, *, fixed_only=False):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.mesh.normals_make_consistent(inside=False)
-        bpy.ops.uv.smart_project(island_margin=0.003)
-        bpy.ops.object.mode_set(mode="OBJECT")
-        resolution = 1024 if fixed_only else (2048 if len(targets) > 1 else 1536)
+        if fixed_only:
+            resolution = STUDIO_ATLAS
+            bpy.ops.object.mode_set(mode="OBJECT")
+            pack_studio([obj for obj, _ in targets], resolution, toward)
+        else:
+            resolution = 2048 if len(targets) > 1 else 1536
+            bpy.ops.uv.smart_project(island_margin=0.003)
+            bpy.ops.object.mode_set(mode="OBJECT")
         image = bpy.data.images.new(
             "Light " + key, resolution, resolution, alpha=False, float_buffer=True
         )
@@ -254,6 +350,7 @@ def bake(scene, out, receivers, *, fixed_only=False):
                 if slot.material:
                     slot.material.node_tree.nodes.active.image = albedo
             bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=2, uv_layer=uv_name)
+            denoise(image, albedo, out)
             albedo.pack()
             completed += 1
             report()

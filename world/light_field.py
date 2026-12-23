@@ -2,28 +2,66 @@
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
+from lighten import hidden_from_camera
 from model import AXIS, select, values
 
 GRID = 6
 TILE = 4
 AXES = [(1,0,0), (-1,0,0), (0,1,0), (0,-1,0), (0,0,1), (0,0,-1)]
 
+# Surfaces this close in height (metres) count as one floor.
+FLOOR_BAND = 0.1
+
+
+def main_floor(meshes, lo, hi):
+    """The height most of a room's floor lies at, seen from above.
+
+    The studio places things by the same rule (shared/route-terrain.mjs,
+    mainFloor). A room's origin is no floor: a roof's is a storey below it.
+    Canopies the camera does not see are left out, as the studio leaves them.
+    """
+    vertices, polygons = [], []
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for obj in meshes:
+        if hidden_from_camera(obj):
+            continue
+        evaluated = obj.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        start, matrix = len(vertices), AXIS @ obj.matrix_world
+        vertices.extend(matrix @ v.co for v in mesh.vertices)
+        polygons.extend([start+i for i in face.vertices] for face in mesh.polygons)
+        evaluated.to_mesh_clear()
+    if not polygons:
+        return None
+    tree = BVHTree.FromPolygons(vertices, polygons)
+    bands = {}
+    for z in np.linspace(lo[2], hi[2], 26)[1:-1]:
+        for x in np.linspace(lo[0], hi[0], 26)[1:-1]:
+            hit = tree.ray_cast(Vector((x, hi[1]+1, z)), Vector((0, -1, 0)))[0]
+            if hit:
+                bands.setdefault(round(hit.y / FLOOR_BAND), []).append(hit.y)
+    return float(np.median(max(bands.values(), key=len))) if bands else None
+
 
 def capture(scene, rooms):
     # Each tiny patch samples one signed world axis. One bake covers all rooms.
     vertices, faces, fields = [], [], {}
     for key, room in rooms.items():
+        meshes = [o for o in room.children_recursive if o.type == "MESH" and not o.hide_render]
         bounds = np.array([tuple(AXIS @ (o.matrix_world @ Vector(corner)))
-                           for o in room.children_recursive if o.type == "MESH" and not o.hide_render
-                           for corner in o.bound_box])
+                           for o in meshes for corner in o.bound_box])
         if not bounds.size:
             bounds = np.array([tuple(AXIS @ room.matrix_world.translation)])
         lo, hi = bounds.min(axis=0), bounds.max(axis=0)
         inset = (hi-lo) / (2*GRID)
         lo_x, lo_z = (lo+inset)[[0,2]]
         hi_x, hi_z = (hi-inset)[[0,2]]
-        height = (AXIS @ room.matrix_world.translation).y + 1
+        floor = main_floor(meshes, lo, hi)
+        if floor is None:
+            floor = (AXIS @ room.matrix_world.translation).y
+        height = floor + 1
         fields[key] = dict(min=[lo_x,lo_z], max=[hi_x,hi_z], size=GRID, samples=[])
         for z in np.linspace(lo_z, hi_z, GRID):
             for x in np.linspace(lo_x, hi_x, GRID):
