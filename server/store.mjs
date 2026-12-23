@@ -227,7 +227,7 @@ export class WorldStore {
         '초안이나 검토 대상이 변경되었습니다. 최신 초안의 결과를 다시 확인하세요.',
       )
     if (!this.#assetExists(job.asset) || !this.#castAvailable(job.cast)) {
-      const error = '구운 월드 또는 캐릭터 파일이 없습니다. 구운 결과를 다시 준비하세요.'
+      const error = '공개할 월드 또는 캐릭터 파일이 없습니다. 공개 전 미리보기를 다시 만드세요.'
       this.#save({ ...this.#state, job: { ...job, status: '실패', error } })
       throw conflict(error)
     }

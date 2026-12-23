@@ -106,7 +106,7 @@ export async function checkLightHandles(page, origin, name, native) {
 }
 
 export async function turnLightHandle(page, pin) {
-  const canvas = page.locator('.studio-viewport canvas')
+  const canvas = page.locator('.studio-viewport .stage canvas')
   const before = await sharp(await canvas.screenshot())
     .removeAlpha()
     .raw()

@@ -1,4 +1,3 @@
-import { motionPhase } from '../edit-ops.js'
 import {
   blendChannels,
   clipGroup,
@@ -13,6 +12,13 @@ import {
   routeDefaults,
   routeTimeline,
 } from '../../shared/character-route.mjs'
+
+/** Where in its loop (0–1) a character starts, fixed by its ID. */
+export function motionPhase(id) {
+  let h = 2166136261
+  for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return (h >>> 0) / 2 ** 32
+}
 
 // What every character is doing: where it is on its route, its clock, which
 // motion it plays and how motions follow each other. Each one starts its

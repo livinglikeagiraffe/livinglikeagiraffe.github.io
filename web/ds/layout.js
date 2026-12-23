@@ -8,58 +8,132 @@ import { Menu } from './overlay.js'
 // bottom as PanelHeader → PanelSection* and every labelled control sits in a
 // PropertyRow, so all inspectors share one rhythm.
 
-/** Title area of a side panel: what is selected and what can be done to it. */
+/**
+ * Title area of a side panel: what is selected and what can be done to it.
+ * `path` says where it sits (Breadcrumbs), `media` shows it (a small
+ * ObjectPreview; its slot disappears while the preview is hidden).
+ */
 export function PanelHeader(props) {
   const o = options('PanelHeader', props, {
-    eyebrow: is.string().required,
-    icon: is.string(),
     title: is.content().required,
+    path: is.node(),
+    media: is.node(),
     actions: is.children(),
     description: is.content(),
   })
   return el(
     'header',
     { class: 'ui-panel-header' },
+    o.path || o.actions.length
+      ? el(
+          'div',
+          { class: 'ui-panel-header__top' },
+          o.path ?? el('span'),
+          o.actions.length
+            ? el('div', { class: 'ui-panel-header__actions' }, ...o.actions)
+            : null,
+        )
+      : null,
     el(
       'div',
-      { class: 'ui-panel-header__top' },
-      el(
-        'span',
-        { class: 'ui-panel-header__eyebrow' },
-        o.icon ? Icon(o.icon, 'xs') : null,
-        o.eyebrow,
-      ),
-      o.actions.length
-        ? el('div', { class: 'ui-panel-header__actions' }, ...o.actions)
+      { class: 'ui-panel-header__subject' },
+      o.media
+        ? el('div', { class: 'ui-panel-header__media' }, o.media)
         : null,
+      el(
+        'div',
+        { class: 'ui-panel-header__text' },
+        typeof o.title === 'string'
+          ? el('h2', { class: 'ui-panel-header__title' }, o.title)
+          : o.title,
+        o.description
+          ? el('p', { class: 'ui-panel-header__description' }, o.description)
+          : null,
+      ),
     ),
-    typeof o.title === 'string'
-      ? el('h2', { class: 'ui-panel-header__title' }, o.title)
-      : o.title,
-    o.description
-      ? el('p', { class: 'ui-panel-header__description' }, o.description)
-      : null,
   )
 }
 
-/** A titled group of rows inside a panel. */
+/**
+ * A titled group of rows inside a panel. With `onToggle` the title folds it;
+ * `summary` then says what is inside while it is closed. `action` is one
+ * small button for the whole group.
+ */
 export function PanelSection(props) {
   const o = options('PanelSection', props, {
     title: is.string().required,
     meta: is.string(),
+    summary: is.string(),
+    open: is.boolean(true),
+    onToggle: is.func(),
+    key: is.string(),
+    action: is.node(),
     children: is.children().required,
   })
+  const folds = !!o.onToggle
+  invariant(
+    folds || (o.open && !o.summary),
+    'PanelSection',
+    'open과 summary는 onToggle이 있는 구역에만 씁니다.',
+  )
+  const note = o.open ? o.meta : (o.summary ?? o.meta)
+  const label = [
+    folds ? Icon(o.open ? 'chevron-down' : 'chevron-right', 'xs') : null,
+    el('span', {}, o.title),
+  ]
   return el(
     'section',
-    { class: 'ui-panel-section' },
+    { class: cx('ui-panel-section', !o.open && 'ui-panel-section--closed') },
     el(
-      'h3',
-      { class: 'ui-panel-section__title' },
-      o.title,
-      o.meta ? el('span', { class: 'ui-panel-section__meta' }, o.meta) : null,
+      'div',
+      { class: 'ui-panel-section__head' },
+      el(
+        'h3',
+        { class: 'ui-panel-section__title' },
+        folds
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'ui-panel-section__toggle',
+                'aria-expanded': String(o.open),
+                'data-key': 'section:' + (o.key ?? o.title),
+                onclick: () => o.onToggle(!o.open),
+              },
+              ...label,
+            )
+          : label,
+      ),
+      note ? el('span', { class: 'ui-panel-section__meta' }, note) : null,
+      o.action,
     ),
-    el('div', { class: 'ui-panel-section__body' }, ...o.children),
+    o.open
+      ? el('div', { class: 'ui-panel-section__body' }, ...o.children)
+      : null,
   )
+}
+
+/** Names that can only be read, one to a line. */
+export function PanelList(props) {
+  const o = options('PanelList', props, {
+    label: is.string().required,
+    items: is.array().required,
+  })
+  return el(
+    'ul',
+    { class: 'ui-panel-list', 'aria-label': o.label },
+    ...o.items.map((text) => el('li', {}, text)),
+  )
+}
+
+/** One quiet sentence about the controls around it. */
+export function PanelNote(text) {
+  invariant(
+    typeof text === 'string' && text,
+    'PanelNote',
+    '문장이 필요합니다.',
+  )
+  return el('p', { class: 'ui-panel-note' }, text)
 }
 
 /**
@@ -75,7 +149,9 @@ export function PanelSection(props) {
 export function PropertyRow(props) {
   const o = options('PropertyRow', props, {
     label: is.string(''),
-    children: is.children().required,
+    // Plain text instead of a control, for what can only be read.
+    value: is.string(),
+    children: is.children(),
     stack: is.boolean(),
     override: is.any(),
   })
@@ -127,37 +203,13 @@ export function PropertyRow(props) {
     el(
       'div',
       { class: 'ui-property__controls' },
+      o.value === undefined
+        ? null
+        : el('span', { class: 'ui-property__value' }, o.value),
       ...o.children,
       o.stack ? null : reset,
     ),
   )
-}
-
-/** Collapsible extra settings. `onToggle` receives the next open state. */
-export function Disclosure(props) {
-  const o = options('Disclosure', props, {
-    summary: is.string().required,
-    open: is.boolean(),
-    onToggle: is.func(),
-    children: is.children().required,
-  })
-  const details = el(
-    'details',
-    { class: 'ui-disclosure', open: o.open },
-    el(
-      'summary',
-      {
-        class: 'ui-disclosure__summary',
-        // Record the choice on click: a pending re-render may replace this
-        // element before its toggle event fires.
-        onclick: () => o.onToggle?.(!details.open),
-      },
-      Icon('chevron-right', 'xs'),
-      o.summary,
-    ),
-    el('div', { class: 'ui-disclosure__body' }, ...o.children),
-  )
-  return details
 }
 
 /**
@@ -195,19 +247,24 @@ export const ToolbarDivider = () =>
     'aria-orientation': 'vertical',
   })
 
-/** Compact clickable token that jumps to a related object. */
-export function Chip(props) {
-  const o = options('Chip', props, {
-    label: is.string().required,
-    icon: is.string(),
-    key: is.string(),
-    onClick: is.func().required,
+/**
+ * What a click on the canvas does right now, and the way out of it. Shown
+ * over the canvas only while a mode is on, with at most one primary action.
+ */
+export function ModeBar(props) {
+  const o = options('ModeBar', props, {
+    title: is.string().required,
+    hint: is.string(),
+    actions: is.children().required,
   })
   return el(
-    'button',
-    { type: 'button', class: 'ui-chip', 'data-key': o.key, onclick: o.onClick },
-    o.icon ? Icon(o.icon, 'xs') : null,
-    el('span', {}, o.label),
+    'div',
+    { class: 'ui-mode-bar', role: 'region', 'aria-label': o.title },
+    el('strong', { class: 'ui-mode-bar__title' }, o.title),
+    o.hint
+      ? el('span', { class: 'ui-mode-bar__hint', role: 'status' }, o.hint)
+      : null,
+    el('div', { class: 'ui-mode-bar__actions' }, ...o.actions),
   )
 }
 
@@ -257,6 +314,7 @@ export function FileList(props) {
             {
               type: 'button',
               class: 'ui-file-list__select',
+              title: i.name,
               'aria-pressed': String(!!i.selected),
               'data-key': i.key && i.key + '-select',
               onclick: () => i.onSelect(),
@@ -301,7 +359,8 @@ export function FileList(props) {
  *
  * A row is one `control`, or a `title` line above several `children` rows
  * when each item has settings of its own. `name` names a row for its
- * buttons. `marker: 'shuffle'` says the order does not matter.
+ * buttons. `ordered: false` says the order does not matter: rows then have
+ * neither numbers nor handles.
  */
 export function OrderedList(props) {
   const o = options('OrderedList', props, {
@@ -309,8 +368,10 @@ export function OrderedList(props) {
     items: is.array().required,
     onChange: is.func().required,
     key: is.string(),
-    marker: is.oneOf(['number', 'shuffle'], 'number'),
+    ordered: is.boolean(true),
     limit: is.number(Infinity),
+    // False when rows only change places.
+    removable: is.boolean(true),
     empty: is.string('항목이 없습니다.'),
     add: is.any(),
   })
@@ -335,6 +396,7 @@ export function OrderedList(props) {
   )
   const values = items.map((i) => i.value)
   const full = values.length >= o.limit
+  const sortable = o.ordered && items.length > 1
   const keyOf = (i, part) => o.key && o.key + '-' + i + '-' + part
   const emit = (op) => {
     const next = [...values]
@@ -418,8 +480,8 @@ export function OrderedList(props) {
   items.forEach((item, i) => {
     const n = i + 1
     const name = item.name ?? o.label + ' ' + n + '번'
-    let handle
-    if (items.length > 1) {
+    let handle = null
+    if (sortable) {
       handle = IconButton({
         icon: 'grip',
         label: name + ' 순서 옮기기',
@@ -437,15 +499,8 @@ export function OrderedList(props) {
         e.stopPropagation()
         move(handle, i, i + step)
       })
-    } else {
-      // A lone row keeps the handle's column so it does not shift once a
-      // second row arrives.
-      handle = el('span', {
-        class: 'ui-ordered-list__handle-space',
-        'aria-hidden': 'true',
-      })
     }
-    const remove = IconButton({
+    const remove = o.removable && IconButton({
       icon: 'delete',
       label: name + ' 삭제',
       size: 'sm',
@@ -461,7 +516,7 @@ export function OrderedList(props) {
             { class: 'ui-ordered-list__header' },
             handle,
             el('span', { class: 'ui-ordered-list__title' }, item.title),
-            remove,
+            remove || null,
           ),
           el('div', { class: 'ui-ordered-list__body' }, ...item.children),
         )
@@ -469,13 +524,14 @@ export function OrderedList(props) {
           'li',
           { class: 'ui-ordered-list__item' },
           handle,
-          el(
-            'span',
-            { class: 'ui-ordered-list__marker', 'aria-hidden': 'true' },
-            o.marker === 'number' ? String(n) : Icon('shuffle', 'xs'),
-          ),
+          sortable &&
+            el(
+              'span',
+              { class: 'ui-ordered-list__marker', 'aria-hidden': 'true' },
+              String(n),
+            ),
           item.control,
-          remove,
+          remove || null,
         )
     rows.push(row)
     list.append(row)
@@ -530,39 +586,11 @@ export function OrderedList(props) {
   )
 }
 
-export function ChipList(children) {
-  return el('div', { class: 'ui-chip-list' }, ...children)
-}
-
-export function SceneCaption(props) {
-  const o = options('SceneCaption', props, {
-    title: is.content().required,
-    description: is.content().required,
-    eyebrow: is.string(),
-    icon: is.string(),
-    className: is.string(),
-  })
-  return el(
-    'header',
-    { class: cx('ui-scene-caption', viewClass('SceneCaption', o.className)) },
-    o.eyebrow
-      ? el(
-          'span',
-          { class: 'ui-scene-caption__eyebrow' },
-          o.icon ? Icon(o.icon, 'xs') : null,
-          o.eyebrow,
-        )
-      : null,
-    el('h1', { class: 'ui-scene-caption__title' }, o.title),
-    el('p', { class: 'ui-scene-caption__description' }, o.description),
-  )
-}
-
 // `size: 'stage'` fills a large area with one tall subject (a character
-// being made) instead of sitting above a property panel.
+// being made) instead of sitting beside a panel's title.
 const previewSizes = Object.freeze({
-  panel: [480, 336],
-  stage: [800, 1000],
+  panel: [192, 192],
+  stage: [1280, 1600],
 })
 export function ObjectPreview(props) {
   const o = options('ObjectPreview', props, {

@@ -1,0 +1,323 @@
+import '../views/studio.css'
+import { api, stage as createViewport } from '../ui.js'
+import { Icon, Spinner, toast } from '../ds/index.js'
+import { createCommands } from './commands/index.js'
+import { nameSourceLights } from './commands/lights.js'
+import { createDraft } from './draft.js'
+import { areaOf, entities as entityQueries, WORLD } from './entities.js'
+import { openHandoff, resumeUpload } from './handoff.js'
+import { answerNewTabs, openedBesideStudio } from './helper-link.js'
+import { showLightPosition } from './inspectors/light.js'
+import { createModes } from './modes.js'
+import { foldsAround } from './panels/scene.js'
+import { pointerInput } from './pointer.js'
+import { previewLayout } from './preview.js'
+import { publishControl } from './publish.js'
+import { keepSession, showConnected, showLogin } from './session.js'
+import { createShell, createSurfaces, selectionToolbar } from './shell.js'
+import { runShortcut } from './shortcuts.js'
+import { createStage } from './stage.js'
+import { openVersions } from './versions.js'
+import { createViewState } from './view-state.js'
+
+// The studio is put together here and nowhere else: state (draft, view-state,
+// modes), the 3D stage, the commands that change the draft, and the shell that
+// shows it all. See docs/studio/README.md for who owns what.
+
+const STATUS_EVERY = 3000
+// Opening usually takes seconds; a new world file is converted first.
+const SLOW_OPEN = 8000
+
+export async function studio() {
+  // The surface sets the colours, so the sign-in page wears them too.
+  document.body.dataset.surface = 'studio'
+  if (await openedBesideStudio()) return showConnected(() => studio())
+  let record
+  try {
+    record = await api('admin/draft')
+  } catch (e) {
+    if (e.status === 401) return showLogin(studio)
+    throw e
+  }
+  answerNewTabs()
+  await openStudio(record)
+}
+
+async function openStudio(record) {
+  const { rooms, kinds = [] } = record
+  const sourceLights = nameSourceLights(record.sourceLights ?? [])
+  // The local server bakes by itself; the cloud needs a helper on a computer.
+  const cloud = record.publishing === 'helper'
+  const fail = (message) => toast(message, { tone: 'danger' })
+  const notify = (message, undoable) =>
+    toast(
+      message,
+      undoable ? { action: { label: '되돌리기', onClick: () => undo() } } : {},
+    )
+
+  // ---- State ----
+  const draft = createDraft(record, {
+    store: (revision, layout) =>
+      api('admin/draft', 'PUT', { revision, layout }),
+    onShow({ preview, lights }) {
+      stage.show(draft.layout, { moving: preview, lights })
+      if (!preview) settleSelection()
+    },
+    onSave: saveMoved,
+  })
+  const modes = createModes({ onChange: () => render() })
+  const state = createViewState({ areaOf, onChange: () => render() })
+  const view = createViewport()
+  const surfaces = createSurfaces(() => stage)
+  const stage = createStage({ view, ...surfaces, onChange: () => render() })
+  const entities = entityQueries({
+    get layout() {
+      return draft.layout
+    },
+    get library() {
+      return commands.library
+    },
+    rooms,
+    light: (id) => commands.lights.find(id),
+  })
+
+  // ---- Selection ----
+  function select(target, { frame = false } = {}) {
+    const next = target ?? WORLD
+    // Choosing something else ends what the canvas was in the middle of; a
+    // character being shaped stays where it is.
+    if (!modes.is('create', next.id)) modes.leave()
+    if (!isSelected(next)) stage.cancelDrag()
+    state.select(target)
+    if (target) state.reveal(foldsAround(editor, next))
+    if (frame) stage.frame(next)
+  }
+  /** Opens an area of the studio; what the canvas was doing ends with it. */
+  function open(area) {
+    if (area === state.area) return
+    modes.leave()
+    stage.cancelDrag()
+    state.open(area)
+  }
+  const isSelected = ({ type, id }) =>
+    state.selection.type === type && state.selection.id === id
+  // An edit, an undo or a removed file can take the selection away.
+  function settleSelection() {
+    if (entities.exists(state.selection)) render()
+    else select(null)
+  }
+
+  // ---- History ----
+  // Undo shows what it changed: the selection made before that edit returns.
+  function step(move) {
+    if (modes.is('route')) return modes.cancel()
+    if (stage.cancelDrag() || !draft[move === 'undo' ? 'canUndo' : 'canRedo'])
+      return
+    const before = draft[move](state.selection)
+    if (before && entities.exists(before)) select(before)
+  }
+  const undo = () => step('undo')
+
+  // ---- Saving ----
+  async function flush() {
+    try {
+      await draft.flush()
+    } catch (e) {
+      if (draft.saveState !== 'unauthorized' || !(await signIn())) throw e
+      await draft.flush()
+    }
+  }
+  function saveMoved(saveState) {
+    shell.renderSave()
+    // A stored draft can cancel a prepared review; ask the server once.
+    if (saveState === 'saved') publish.refresh().catch(() => {})
+    if (saveState === 'error') fail('저장하지 못했습니다 · ' + draft.saveError)
+    if (saveState === 'conflict')
+      fail(
+        '다른 창에서 먼저 저장해 이 창의 편집은 더 저장되지 않습니다. 다시 열어 이어서 편집하세요.',
+      )
+  }
+  // Reopening after a conflict drops this window's unsaved edits on purpose.
+  let reopening = false
+  const signIn = keepSession(draft, {
+    onChange: () => shell.renderSave(),
+    onSignedIn: () => publish.refresh().catch(() => {}),
+  })
+
+  // ---- Commands and panels ----
+  const commands = createCommands(
+    {
+      draft,
+      state,
+      modes,
+      stage,
+      rooms,
+      kinds,
+      entities,
+      select,
+      notify,
+      fail,
+      flush,
+    },
+    { sourceLights, cloud, onLibrary: settleSelection },
+  )
+  const { library } = commands
+  /** What panels, keys and the canvas work with. */
+  const editor = Object.freeze({
+    ...commands,
+    draft,
+    state,
+    modes,
+    stage,
+    rooms,
+    kinds,
+    entities,
+    get layout() {
+      return draft.layout
+    },
+    get selection() {
+      return state.selection
+    },
+    select,
+    open,
+    isSelected,
+    undo,
+    redo: () => step('redo'),
+    /** Escape: out of the mode, then the drag, then the selection. */
+    escape({ typing }) {
+      // Inside a field Escape restores its value; only a mode that waits for
+      // a click on the canvas ends with it.
+      if (typing && (modes.idle || modes.is('create'))) return false
+      // A new character is kept where it stands; only 취소 throws it away.
+      if (modes.is('create')) return modes.leave()
+      if (modes.cancel() || stage.cancelDrag()) return
+      select(null)
+    },
+    help: () => shell.toggleHelp(),
+    saveNow: () => flush().catch(() => {}),
+  })
+  const publish = publishControl({
+    flush,
+    revision: () => draft.saved.id,
+    onError: fail,
+    helper: cloud,
+  })
+  const shell = createShell(editor, {
+    view,
+    surfaces,
+    publish: publish.element,
+    save: {
+      onSignIn: signIn,
+      onRetry: () => flush().catch(() => {}),
+      onReopen() {
+        reopening = true
+        location.reload()
+      },
+    },
+    files: {
+      preview: () =>
+        previewLayout(draft.saved, draft.recorded).catch((e) =>
+          fail(e.message),
+        ),
+      versions: () =>
+        openVersions({
+          flush,
+          current: () => draft.saved,
+          library: () => library.value,
+        }),
+      handoffLabel: cloud ? 'Blender 파일' : 'Blender 인계',
+      handoff: () =>
+        openHandoff({
+          cloud,
+          revision: () => draft.saved.id,
+          flush,
+          draft: () => draft.recorded,
+          rooms,
+          onError: fail,
+        }),
+    },
+  })
+
+  // ---- Rendering ----
+  // Everything asks for the same frame, so one action draws once. Waiting for
+  // it also lets a Tab press finish moving focus before panels are rebuilt.
+  let frame = 0
+  function render() {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      stage.follow({
+        selection: state.selection,
+        room: entities.roomOf(state.selection),
+        solo: modes.is('create') ? modes.current.id : null,
+        routing: modes.is('route'),
+        routePlay: state.get('routePlay'),
+        aiming: modes.aiming,
+      })
+      shell.update()
+    })
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!document.querySelector('dialog[open]')) runShortcut(editor, e)
+  })
+  addEventListener('beforeunload', (e) => {
+    if (reopening || !draft.unsaved) return
+    e.preventDefault()
+    e.returnValue = ''
+    if (draft.saveState === 'pending') flush().catch(() => {})
+  })
+
+  // The files are read first, so 추가 works while the scene is still opening.
+  await library.load()
+  render()
+  await publish.refresh().catch((e) => fail(e.message))
+  const poll = setInterval(() => {
+    // Someone waiting for a result watches its progress on the tab.
+    if (document.hidden && !publish.making) return
+    publish
+      .refresh()
+      .then((s) =>
+        library.optimization.observe(s.characterBuild, publish.helperAvailable),
+      )
+      .catch(() => {})
+    if (cloud) resumeUpload().catch(() => {})
+  }, STATUS_EVERY)
+  addEventListener('pagehide', () => clearInterval(poll), { once: true })
+
+  // ---- Scene ----
+  const slow = setTimeout(
+    () =>
+      view.loading.replaceChildren(
+        Spinner(),
+        '3D 모델을 준비하고 있습니다. 월드 파일이 바뀐 뒤 처음 열 때는 몇 분 걸립니다.',
+      ),
+    SLOW_OPEN,
+  )
+  try {
+    await stage.open(
+      { ...record, sourceLights, layout: draft.layout },
+      pointerInput(editor, {
+        toolbar: selectionToolbar(editor),
+        onLightMoved: (position) =>
+          showLightPosition(shell.inspector, position),
+      }),
+    )
+  } catch (e) {
+    view.loading.replaceChildren(
+      Icon('alert', 'sm'),
+      '3D 장면을 열 수 없습니다 · ' + e.message,
+    )
+    view.loading.hidden = false
+    throw e
+  } finally {
+    clearTimeout(slow)
+  }
+  if (new URLSearchParams(location.search).has('perf'))
+    (await import('../perf-readout.js')).perfReadout(view.host, stage.world, {
+      characters: stage.cast.stats,
+    })
+  // From here every edit plans the routes it touched before it is recorded.
+  draft.planWith(stage.planRoutes)
+  commands.routes.replan()
+  library.optimization.registered(library.value)
+}

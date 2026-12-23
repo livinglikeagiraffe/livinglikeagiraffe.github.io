@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
+import { studioPage } from './studio-page.mjs'
 
 export async function checkVersionHistory(page, origin) {
   const read = async (route) =>
     (await page.request.get(origin + '/api/' + route)).json()
   const draft = await read('admin/draft')
   const published = await read('world')
-  const open = () =>
-    page.getByRole('button', { name: '버전 기록', exact: true }).click()
+  const open = () => studioPage(page).more('버전 기록')
   const dialog = page.getByRole('dialog', { name: '버전 기록' })
   const button = (name) => dialog.getByRole('button', { name })
   await open()

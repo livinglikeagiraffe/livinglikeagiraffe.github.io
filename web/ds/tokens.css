@@ -5,6 +5,12 @@
  *   2. Semantic tokens (--color-*, --space-*, --radius-*, …) describe roles.
  *      Components and views use only these.
  * Add a role here before reaching for a new literal value elsewhere.
+ *
+ * Two surfaces share the roles. The visitor site is warm paper and moss; the
+ * studio (body[data-surface='studio']) is a neutral desk that leaves the
+ * scene's own colours alone. A surface swaps primitives and the few roles that
+ * mean something else there. Roles are declared on both elements because a
+ * var() inside a custom property resolves where it is declared.
  */
 @layer tokens {
   :root {
@@ -50,7 +56,10 @@
     --amber-100: #f8e7b9;
     --amber-500: #d99a1e;
     --amber-700: #7f5604;
+  }
 
+  :root,
+  body[data-surface='studio'] {
     /* ---- Color roles ---- */
     --color-bg: var(--gray-50);
     --color-bg-subtle: var(--gray-100);
@@ -96,6 +105,7 @@
 
     --color-success: var(--green-600);
     --color-success-soft: var(--green-50);
+    --color-success-text: var(--green-700);
     --color-warning: var(--amber-500);
     --color-warning-text: var(--amber-700);
     --color-warning-soft: var(--amber-50);
@@ -110,6 +120,23 @@
     --color-backdrop: color-mix(in srgb, var(--gray-950) 48%, transparent);
     --color-scene: #eeeae3;
 
+    /* The one thing chosen right now, and nothing else. */
+    --color-selected: var(--green-100);
+    --color-selected-text: var(--green-700);
+    --color-selected-strong: var(--green-600);
+    /* Editable fields. */
+    --color-field: var(--gray-0);
+    --color-field-hover: var(--gray-0);
+    --color-field-border: var(--gray-200);
+    --color-field-border-hover: var(--gray-300);
+    --color-field-border-focus: var(--color-accent);
+    --color-focus-halo: color-mix(in srgb, var(--color-focus) 22%, transparent);
+    --shadow-field: var(--shadow-xs);
+    --ring-border: 0 0 0 1px var(--color-border);
+    --ring-focus: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus);
+  }
+
+  :root {
     /* ---- Typography ---- */
     --font-sans:
       'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
@@ -164,7 +191,11 @@
     --icon-md: 16px;
     --icon-lg: 20px;
     --header-height: 64px;
-    --studio-bar-height: 52px;
+    --studio-bar-height: 48px;
+    --studio-rail-width: 64px;
+    --studio-list-width: 264px;
+    --studio-inspector-width: 316px;
+    --property-label: 60px;
     --content-width: 1120px;
     --reading-width: 720px;
 
@@ -186,8 +217,6 @@
       0 4px 10px rgb(28 27 24 / 0.06), 0 18px 44px rgb(28 27 24 / 0.14);
     --shadow-xl:
       0 8px 18px rgb(28 27 24 / 0.08), 0 32px 72px rgb(28 27 24 / 0.22);
-    --ring-border: 0 0 0 1px var(--color-border);
-    --ring-focus: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus);
 
     /* ---- Motion ---- */
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -211,6 +240,63 @@
     --z-overlay: 20;
     --z-popover: 30;
     --z-toast: 50;
+  }
+
+  /* ---- Studio ----
+   * Ink on neutral, slightly cool greys. The giraffe's marker yellow is the
+   * only saturated colour and means "selected"; actions and values are ink. */
+  body[data-surface='studio'] {
+    --gray-0: #ffffff;
+    --gray-25: #fafbfb;
+    --gray-50: #f4f5f6;
+    --gray-100: #eff0f2;
+    --gray-150: #e8eaec;
+    --gray-200: #dcdfe2;
+    --gray-300: #c2c7cc;
+    --gray-400: #979da4;
+    --gray-500: #6b7178;
+    --gray-600: #4d5359;
+    --gray-700: #373c41;
+    --gray-800: #2a2d31;
+    --gray-900: #17191c;
+    --gray-950: #0e1012;
+
+    --yellow-200: #ffee9c;
+    --yellow-500: #ffd000;
+
+    --color-accent: var(--gray-900);
+    --color-accent-strong: var(--gray-900);
+    --color-accent-soft: var(--gray-50);
+    --color-accent-soft-strong: var(--gray-100);
+    --color-highlight: var(--gray-150);
+    --color-highlight-strong: var(--gray-200);
+    --color-selected: var(--yellow-200);
+    --color-selected-text: var(--gray-900);
+    --color-selected-strong: var(--yellow-500);
+    --color-success: #1f8a4c;
+    --color-success-soft: #e9f6ee;
+    --color-success-text: #17693a;
+    --color-focus: var(--gray-900);
+    --color-focus-halo: color-mix(in srgb, var(--yellow-500) 45%, transparent);
+    --color-field: var(--gray-50);
+    --color-field-hover: var(--gray-100);
+    --color-field-border: transparent;
+    --color-field-border-hover: transparent;
+    --color-field-border-focus: var(--gray-900);
+    --shadow-field: none;
+
+    --text-h2: 650 1.0625rem/1.35 var(--font-sans);
+    --text-h3: 650 0.9375rem/1.4 var(--font-sans);
+    --tracking-heading: -0.014em;
+
+    --shadow-xs: 0 1px 1px rgb(23 25 28 / 0.05);
+    --shadow-sm: 0 1px 2px rgb(23 25 28 / 0.1);
+    --shadow-md:
+      0 1px 2px rgb(23 25 28 / 0.06), 0 6px 16px rgb(23 25 28 / 0.09);
+    --shadow-lg:
+      0 2px 6px rgb(23 25 28 / 0.07), 0 16px 36px rgb(23 25 28 / 0.15);
+    --shadow-xl:
+      0 6px 14px rgb(23 25 28 / 0.09), 0 28px 64px rgb(23 25 28 / 0.22);
   }
 
   @media (prefers-reduced-motion: reduce) {

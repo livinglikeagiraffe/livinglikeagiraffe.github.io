@@ -311,42 +311,25 @@
   .sign-in {
     display: grid;
     place-items: center;
-    min-height: calc(100svh - var(--header-height));
+    min-height: 100svh;
     padding: var(--space-6) var(--space-4);
-  }
-  .sign-in__card {
-    display: grid;
-    gap: var(--space-5);
-    width: min(400px, 100%);
-    padding: var(--space-8);
-    border-radius: var(--radius-2xl);
     background: var(--color-surface);
-    box-shadow: var(--shadow-lg), var(--ring-border);
+  }
+  .sign-in__column {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-6);
+    width: min(320px, 100%);
+    /* The eye rests a little above the middle. */
+    margin-bottom: 12vh;
   }
   .sign-in__fields {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--space-4);
+    width: 100%;
   }
-  .sign-in__icon {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: var(--radius-lg);
-    background: var(--color-brand);
-    color: var(--color-highlight);
-  }
-  .sign-in__heading {
-    display: grid;
-    gap: var(--space-1-5);
-  }
-  .sign-in__title {
-    font: var(--text-h2);
-    letter-spacing: var(--tracking-heading);
-  }
-  .sign-in__description {
-    font: var(--text-ui);
-    color: var(--color-text-secondary);
+  .sign-in__error:empty {
+    display: none;
   }
 
   /* ---------- Preview dialog viewport ---------- */

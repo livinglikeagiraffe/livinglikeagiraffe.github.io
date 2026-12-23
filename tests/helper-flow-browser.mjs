@@ -3,6 +3,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { bridgePort, publisherVersion } from '../shared/helper-connection.mjs'
 import { helperStudio } from './helper-studio.mjs'
+import { studioPage } from './studio-page.mjs'
 
 const shots = process.argv[2]
 const studio = await helperStudio()
@@ -13,7 +14,7 @@ try {
   const { launches, cdp } = await studio.launchesOf(page)
   await studio.signIn(page)
   const { panel, button, press, sees } = studio.publishPanel(page)
-  const prepare = button('비공개 미리보기 만들기')
+  const prepare = button('공개 전 미리보기 만들기')
   let count = 0
   // One main action at a time, whatever the situation.
   async function look(name) {
@@ -54,12 +55,15 @@ try {
   assert.deepEqual(bridge.runs, [false])
 
   // Cancelling returns to the start without blaming an edit.
-  page.once('dialog', (dialog) => dialog.accept())
   await button('만들기 취소').hover()
   await page.mouse.down()
   // The panel redraws every three seconds, also while a button is held.
   await page.waitForTimeout(3500)
   await page.mouse.up()
+  await page
+    .getByRole('dialog', { name: '결과 만들기를 취소할까요?' })
+    .getByRole('button', { name: '만들기 취소' })
+    .click()
   await prepare.waitFor()
   assert.equal(await panel.getByText('취소되었습니다').count(), 0)
   await look('ready')
@@ -107,7 +111,7 @@ try {
   await page.waitForFunction(() => document.title.startsWith('✓ '))
   await hide(false)
   assert.equal(await page.title(), 'Living Like A Giraffe')
-  await button('공개 전 미리보기').waitFor()
+  await button('공개 전 미리보기 열기').waitFor()
   assert.equal(await panel.getByRole('group', { name: '도우미' }).count(), 0)
   await look('review')
 
@@ -140,7 +144,7 @@ try {
     runs: [],
   })
   await panel.getByText(/이번 한 번만/).waitFor({ state: 'hidden' })
-  await press('비공개 미리보기 만들기')
+  await press('공개 전 미리보기 만들기')
   await sees('도우미를 업데이트하는 중')
   await sees('Blender를 내려받는 중')
   await look('updating')
@@ -175,14 +179,14 @@ try {
   await fresh.getByText(/브라우저가 물으면 ‘허용’을 누르세요/).waitFor()
   assert.equal(bridge.asked, 0)
   bridge.runs = []
-  await fresh.getByRole('button', { name: '비공개 미리보기 만들기' }).click()
+  await fresh.getByRole('button', { name: '공개 전 미리보기 만들기' }).click()
   await fresh.getByText('약 8분 남음').waitFor()
   assert.deepEqual(bridge.runs, [false])
   cloud.job = null
   await fresh.keyboard.press('Escape')
 
   // The Blender dialog mentions the helper only once a file is waiting for it.
-  await fresh.getByRole('button', { name: 'Blender 파일' }).click()
+  await studioPage(fresh).more('Blender 파일')
   const files = fresh.getByRole('dialog', { name: 'Blender 파일' })
   await files.getByText('수정한 파일 올리기').waitFor()
   assert.equal(await files.getByRole('group', { name: '도우미' }).count(), 0)

@@ -322,7 +322,7 @@ export function reviewed(state, id) {
     j.revision !== state.draft.id ||
     j.status !== '검토 가능'
   )
-    reject(409, '최신 초안의 구운 결과를 다시 준비하세요.')
+    reject(409, '최신 초안의 공개 전 미리보기를 다시 만드세요.')
   return {
     ...state.draft,
     asset: j.asset,

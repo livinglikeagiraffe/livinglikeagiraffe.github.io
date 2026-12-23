@@ -1,5 +1,5 @@
-import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { selectedColor } from './studio-marks.js'
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder'
 
 function outline(shape) {
@@ -63,7 +63,7 @@ export function lightGuide(scene, rooms) {
       mesh?.dispose()
       mesh = CreateLineSystem('조명 방향', { lines: outline(shape) }, scene)
       mesh.isPickable = false
-      mesh.color = Color3.FromHexString('#ffc067')
+      mesh.color = selectedColor.clone()
       key = geometry
     }
     mesh.parent = rooms.get(light.room) ?? null

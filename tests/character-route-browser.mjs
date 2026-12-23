@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { studioPage } from './studio-page.mjs'
 
 // Draws a route for a walking giraffe in the studio, turns a point into a
 // stop with a motion, plays it and opens the visitor preview with it.
@@ -7,8 +8,10 @@ export async function checkCharacterRoute(page, origin) {
   const character = async () =>
     (await (await page.request.get(origin + '/api/admin/draft')).json()).layout
       .characters?.[0]
-  await page.getByRole('button', { name: '추가', exact: true }).click()
-  await page.getByRole('menuitem', { name: /두발 점토 기린/ }).click()
+  const studio = studioPage(page)
+  await studio.add('캐릭터', '두발 점토 기린')
+  await page.getByRole('button', { name: '장면에 배치' }).waitFor()
+  // Escape leaves the new character in its room.
   await page.keyboard.press('Escape')
   const draw = page.getByRole('button', { name: '경로 그리기' })
   await draw.waitFor()
@@ -17,7 +20,7 @@ export async function checkCharacterRoute(page, origin) {
 
   // The new character is framed, so the floor around the middle of the
   // scene belongs to its room.
-  const box = await page.locator('.studio-viewport canvas').boundingBox()
+  const box = await page.locator('.studio-viewport .stage canvas').boundingBox()
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   await draw.click()
   await page.getByText('방 바닥을 눌러 지점을 더하세요').waitFor()
@@ -27,6 +30,17 @@ export async function checkCharacterRoute(page, origin) {
   await page.mouse.click(center.x - 20, center.y + 70)
   // Escape drops the points; the draft never saw them.
   await page.keyboard.press('Escape')
+  await draw.waitFor()
+  assert.equal((await character()).route, undefined)
+  // So does opening another area: no drawing goes on behind it.
+  await draw.click()
+  await page.mouse.click(center.x + 60, center.y + 30)
+  await studio.area('콘텐츠')
+  await page.getByRole('button', { name: '그리기 마치기' }).waitFor({
+    state: 'detached',
+  })
+  await studio.area('장면')
+  await studio.row('두발 점토 기린').click()
   await draw.waitFor()
   assert.equal((await character()).route, undefined)
 
@@ -83,7 +97,7 @@ export async function checkCharacterRoute(page, origin) {
   // portrait follows the moving pose.
   const portrait = () =>
     page.evaluate(() =>
-      document.querySelector('.ui-object-preview').toDataURL(),
+      document.querySelector('.ui-object-preview--panel').toDataURL(),
     )
   const still = await portrait()
   await page.waitForTimeout(400)
@@ -92,7 +106,7 @@ export async function checkCharacterRoute(page, origin) {
   await page.getByRole('button', { name: '처음으로' }).waitFor()
   await page.waitForFunction(
     (image) =>
-      document.querySelector('.ui-object-preview').toDataURL() !== image,
+      document.querySelector('.ui-object-preview--panel').toDataURL() !== image,
     still,
   )
   await page.getByRole('button', { name: '처음으로' }).click()
@@ -222,7 +236,8 @@ export async function checkPublishedRoute(browser, origin, errors) {
 // A route across the sauna's bench goes round it. Opening the studio plans
 // a route saved without a plan, the avoid toggle and moving the bench plan
 // it again, and one undo takes the bench and the plan back together.
-export async function checkRouteTerrain(page, origin, tree) {
+export async function checkRouteTerrain(page, origin) {
+  const { row: tree, openRooms } = studioPage(page)
   const saved = () => page.locator('[data-save-state="saved"]').waitFor()
   const draft = async () =>
     (await page.request.get(origin + '/api/admin/draft')).json()
@@ -267,6 +282,7 @@ export async function checkRouteTerrain(page, origin, tree) {
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )
+  await openRooms()
   await tree('벤치 돌기').waitFor()
   await page.waitForTimeout(1000)
   assert.equal(await page.getByText(/경로 \d+개를 지금 월드에/).count(), 0)
@@ -287,10 +303,7 @@ export async function checkRouteTerrain(page, origin, tree) {
   // Moving the bench plans the route again; undo restores both in one step.
   await tree('나무 벤치').click()
   // The character's own fields stay up for a frame after the click.
-  await page
-    .getByRole('navigation', { name: '선택 범위' })
-    .getByText('나무 벤치')
-    .waitFor()
+  await page.getByLabel('이름', { exact: true }).waitFor()
   const x = page.getByLabel('위치 X')
   await x.fill(String(bench.position[0] + 5))
   await x.press('Enter')

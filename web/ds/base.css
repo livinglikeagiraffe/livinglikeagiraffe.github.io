@@ -84,6 +84,7 @@
   }
   body {
     min-height: 100svh;
+    color: var(--color-text);
     background: var(--color-bg);
   }
   ::selection {

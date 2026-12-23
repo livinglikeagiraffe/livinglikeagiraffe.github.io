@@ -552,6 +552,10 @@
     bottom: var(--space-4);
     width: min(300px, 50%);
   }
+  .studio-card-preview .tour-deck {
+    position: static;
+    width: 100%;
+  }
 }
 
 @layer components {

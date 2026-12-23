@@ -15,7 +15,7 @@ try {
   const { launches } = await studio.launchesOf(page)
   await studio.signIn(page)
   const { panel, button, press, sees } = studio.publishPanel(page)
-  const prepare = '비공개 미리보기 만들기'
+  const prepare = '공개 전 미리보기 만들기'
   const shoot = (name) =>
     shots && page.screenshot({ path: path.join(shots, name + '.png') })
   const publish = page.getByRole('button', { name: /^발행/ })
@@ -117,8 +117,11 @@ try {
   // Character files resume in the same way as a bake.
   Object.assign(bridge, { runs: [], jobs: {} })
   cloud.characters = { id: randomUUID(), status: '대기' }
+  await page
+    .getByRole('tab', { name: '자료실', exact: true })
+    .dispatchEvent('click')
   const helper = page
-    .getByLabel('속성', { exact: true })
+    .getByLabel('자료실 목록')
     .getByRole('group', { name: '도우미' })
   await helper.getByText('캐릭터 최적화').waitFor()
   assert.deepEqual(bridge.runs, [false])
@@ -135,7 +138,10 @@ try {
   request('upload')
   cloud.upload = true
   await page
-    .getByRole('button', { name: 'Blender 파일' })
+    .getByRole('button', { name: '더보기', exact: true })
+    .dispatchEvent('click')
+  await page
+    .getByRole('menuitem', { name: 'Blender 파일' })
     .dispatchEvent('click')
   const files = page.getByRole('dialog', { name: 'Blender 파일' })
   await files

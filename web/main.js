@@ -441,7 +441,7 @@ async function visit(data, sceneModule) {
 header()
 try {
   if (route === '/studio' && studioAvailable)
-    await (await import('./studio.js')).studio()
+    await (await import('./studio/index.js')).studio()
   else {
     const id = route.split('/')[2]
     if (route.startsWith('/events') && id && draftView)

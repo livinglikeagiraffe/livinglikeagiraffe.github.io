@@ -6,8 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { validate } from '../server/layout.mjs'
 import { characterLibrary } from '../server/characters.mjs'
-import { setClay, setDefault } from '../web/edit-ops.js'
-import { entityTypes } from '../web/studio-entities.js'
+import { setClay, setDefault } from '../web/studio/edit-ops.js'
+import { entityTypes } from '../web/studio/entities.js'
 import {
   clayField,
   clayFor,
@@ -205,7 +205,7 @@ test('월드 점토 변경과 원본 복원은 GLB 벽과 그 정점 데이터�
   const { Scene } = await import('@babylonjs/core/scene.js')
   const { Mesh } = await import('@babylonjs/core/Meshes/mesh.js')
   const { clayLayer, updateStudioClay } =
-    await import('../web/studio-clay-layer.js')
+    await import('../web/studio/clay-layer.js')
   const doc = new Document()
   const buffer = doc.createBuffer()
   const attribute = (type, data) =>
@@ -386,7 +386,8 @@ test('모델은 파일을 바꿔도 ID를 지키고 쓰는 중이면 지울 수 
 })
 
 test('교체한 모델의 동작은 같은 클립으로 옮기고 캐릭터마다 시작 시점이 다르다', async () => {
-  const { moveMotionFile, motionPhase } = await import('../web/edit-ops.js')
+  const { moveMotionFile } = await import('../web/studio/edit-ops.js')
+  const { motionPhase } = await import('../web/characters/cast.js')
   const layout = {
     defaults: { character: { motion: 'aaaa/Idle' } },
     characters: [
@@ -433,7 +434,7 @@ test('모델의 착용물과 점토 보호 정점을 읽고 캐릭터에 착용�
   ])
   assert.equal(model.protect, true)
 
-  const { setWear } = await import('../web/edit-ops.js')
+  const { setWear } = await import('../web/studio/edit-ops.js')
   const input = draft({
     characters: [{ ...character, room: 'sauna', model: dressed.id }],
     defaults: {
@@ -506,7 +507,7 @@ test('공개본은 처음 조회할 때 쓰는 캐릭터 파일을 고정하고 
 })
 
 test('캐릭터의 연결 페이지는 지운 페이지를 따라 풀린다', async () => {
-  const { deletePage } = await import('../web/edit-ops.js')
+  const { deletePage } = await import('../web/studio/edit-ops.js')
   const page = { id: 'p1', title: '행사', summary: '요약', body: '', url: '' }
   const input = draft({
     characters: [{ ...character, room: 'sauna', page: 'p1' }],
@@ -562,7 +563,7 @@ test('기본 리라지 기린은 자료실의 첫 모델이고 자기 동작을 
   assert.equal(biped.suggestedMotion, gait.id + '/' + gait.clips[0].name)
   assert.ok(gait.clips[0].duration > 1 && gait.matched[biped.id] > 0)
   assert.equal(gait.matched.riragi, 0)
-  const { selectCharacterModel } = await import('../web/edit-ops.js')
+  const { selectCharacterModel } = await import('../web/studio/edit-ops.js')
   const character = {}
   selectCharacterModel({}, character, biped.id, view)
   assert.equal(character.motion, biped.suggestedMotion)
@@ -613,7 +614,7 @@ test('긴 모서리만 나누고 공유 모서리는 같은 점에서 나눠 틈
 
 test('같은 방의 캐릭터 둘에 서로 다른 비율과 배치를 저장한다', async () => {
   const { addCharacter, duplicateCharacter } =
-    await import('../web/edit-ops.js')
+    await import('../web/studio/edit-ops.js')
   const input = draft({})
   const first = addCharacter(input, {
     id: 'one',

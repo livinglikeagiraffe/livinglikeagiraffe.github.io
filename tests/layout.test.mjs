@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeItems, seed, validate } from '../server/layout.mjs'
-import { EditHistory } from '../web/history.js'
+import { EditHistory } from '../web/studio/history.js'
 const bench = {
   id: 'sauna-bench',
   kind: 'bench',

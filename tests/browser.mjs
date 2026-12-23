@@ -1,4 +1,5 @@
 import { checkRoomDeck } from './room-deck-browser.mjs'
+import { studioPage } from './studio-page.mjs'
 import { checkVersionHistory } from './version-history-browser.mjs'
 import {
   checkCharacterRoute,
@@ -75,12 +76,12 @@ try {
   await page.getByLabel('관리자 키').fill(key)
   await page.getByRole('button', { name: '스튜디오 열기' }).click()
   const saved = () => page.locator('[data-save-state="saved"]').waitFor()
-  const tree = (name) =>
-    page.locator('.ui-tree-item__main', { hasText: name }).first()
+  const studio = studioPage(page)
+  const tree = studio.row
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )
-  assert.equal(await page.locator('.studio-viewport canvas').count(), 1)
+  assert.equal(await page.locator('.studio-viewport .stage canvas').count(), 1)
   assert.equal(
     (await page.request.get(origin + '/api/admin/status').then((r) => r.json()))
       .job,
@@ -96,12 +97,19 @@ try {
     assert.equal(await tree('월드').getAttribute('aria-current'), 'true')
   }
   await expectWorld()
+  await studio.area('자료실')
   await page.getByRole('button', { name: '최적화 확인 및 실행' }).click()
   await page.getByText('최적화 확인 완료', { exact: true }).waitFor()
-  await page.getByRole('button', { name: /리라지 점토 기린/ }).waitFor()
+  await page.getByRole('radio', { name: '리라지 점토 기린' }).waitFor()
+  await studio.area('장면')
+  await expectWorld()
+  // Rooms start closed; choosing something inside one opens it.
+  assert.equal(await tree('나무 벤치').count(), 0)
+  await studio.openRooms()
   const draftId = async () =>
     (await (await page.request.get(origin + '/api/admin/draft')).json()).id
   await checkVersionHistory(page, origin)
+  await studio.openRooms()
   const initialId = await draftId()
   const pins = page.locator('.stage__markers .ui-pin--event')
   const pinPositions = () =>
@@ -123,7 +131,7 @@ try {
   await tree('나무 벤치').click()
   await page.getByRole('button', { name: '전체 보기', exact: true }).click()
   await page
-    .locator('.studio-viewport canvas')
+    .locator('.studio-viewport .stage canvas')
     .click({ position: { x: 8, y: 8 } })
   await expectWorld()
   assert.equal(await draftId(), initialId)
@@ -153,7 +161,7 @@ try {
   const pixelsChanged = (before) =>
     page.waitForFunction(
       (image) =>
-        document.querySelector('.ui-object-preview').toDataURL() !== image,
+        document.querySelector('.ui-object-preview--panel').toDataURL() !== image,
       before,
     )
   async function checkOrbit() {
@@ -181,8 +189,7 @@ try {
     assert.equal((await draft()).id, before.id)
   }
   // Adding from the library replaces the stand-in as soon as the rig loads.
-  await page.getByRole('button', { name: '추가', exact: true }).click()
-  await page.getByRole('menuitem', { name: /리라지 점토 기린/ }).click()
+  await studio.add('캐릭터', '리라지 점토 기린')
   // A new character opens 캐릭터 편집 first; its body is shaped there.
   await page.getByRole('tab', { name: '생김새' }).click()
   await page.getByRole('slider', { name: '목 길이' }).waitFor()
@@ -194,7 +201,7 @@ try {
   await portrait.waitFor()
   const hasModel = () =>
     page.waitForFunction(() => {
-      const c = document.querySelector('.ui-object-preview')
+      const c = document.querySelector('.ui-object-preview--panel')
       const pixels = c
         .getContext('2d')
         .getImageData(0, 0, c.width, c.height).data
@@ -257,17 +264,17 @@ try {
   await expectWorld()
   await saved()
   await checkCharacterRoute(page, origin)
-  await checkRouteTerrain(page, origin, tree)
+  await checkRouteTerrain(page, origin)
+  await studio.openRooms()
   await tree('월드').click()
   // Light pins stay hidden until a light is chosen in the outline.
-  await assert.rejects(
-    page
-      .getByRole('button', { name: '조명 · Large_softbox', exact: true })
-      .waitFor({ timeout: 500 }),
-  )
-  await tree('Large_softbox').click()
-  await checkLightHandles(page, origin, 'Large_softbox', true)
-  await tree('Large_softbox').click()
+  assert.equal(await page.locator('.studio-light-pin').count(), 0)
+  // Lights from Blender have readable names here; the file's name finds them.
+  const softbox = await studio.find('Large_softbox')
+  assert.match(softbox, /^기본 면광원 \d+$/)
+  await page.getByText('Blender 이름 Large_softbox').waitFor()
+  await checkLightHandles(page, origin, softbox, true)
+  await tree(softbox).click()
   const output = page.getByLabel('정확한 조명 출력')
   assert.ok(Number(await output.inputValue()) > 10000)
   await output.fill('17300')
@@ -284,7 +291,7 @@ try {
   assert.equal(nativeDraft.layout.sourceLights[0].id, native.id)
   assert.equal(nativeDraft.layout.sourceLights[0].position[1], 18)
   assert.equal(nativeDraft.layout.sourceLights[0].energy, 17300)
-  const canvasBox = await page.locator('.studio-viewport canvas').boundingBox()
+  const canvasBox = await page.locator('.studio-viewport .stage canvas').boundingBox()
   for (const action of ['위치 지정', '비출 곳 지정']) {
     await page.getByRole('button', { name: action, exact: true }).click()
     await page.getByRole('button', { name: '지정 취소' }).waitFor()
@@ -302,10 +309,12 @@ try {
             requestAnimationFrame(() => requestAnimationFrame(done)),
           ),
       )
-      if (await page.getByRole('button', { name: action, exact: true }).count())
+      if (!(await page.getByRole('button', { name: '지정 취소' }).count()))
         break
     }
-    await page.getByRole('button', { name: action, exact: true }).waitFor()
+    await page
+      .getByRole('button', { name: '지정 취소' })
+      .waitFor({ state: 'detached' })
     await saved()
   }
   const moved = (
@@ -323,8 +332,7 @@ try {
   )
   await tree('월드').click()
   const addLight = async (kind) => {
-    await page.getByRole('button', { name: '추가', exact: true }).click()
-    await page.getByRole('menuitem', { name: new RegExp('^' + kind) }).click()
+    await studio.add('조명', kind)
     await page.getByLabel('조명 이름').waitFor()
   }
   await addLight('면광원')
@@ -369,13 +377,15 @@ try {
   await page.getByRole('button', { name: '지정 취소' }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '비출 곳 지정' }).click()
-  const stage = page.locator('.studio-viewport canvas')
+  const stage = page.locator('.studio-viewport .stage canvas')
   const rect = await stage.boundingBox()
   await page.mouse.click(
     rect.x + rect.width * 0.58,
     rect.y + rect.height * 0.58,
   )
-  await page.getByRole('button', { name: '비출 곳 지정' }).waitFor()
+  await page
+    .getByRole('button', { name: '지정 취소' })
+    .waitFor({ state: 'detached' })
   await saved()
   authored = await (await page.request.get(origin + '/api/admin/draft')).json()
   assert.ok(
@@ -387,7 +397,7 @@ try {
   await saved()
   // With one light chosen, every other light's pin is shown too.
   await page
-    .locator('.studio-light-pin[aria-label="조명 · Large_softbox"]')
+    .locator('.studio-light-pin[aria-label="조명 · ' + softbox + '"]')
     .waitFor({ state: 'attached' })
   await checkLightHandles(page, origin, '점광원 1', false)
   await page.getByLabel('조명 이름').waitFor()
@@ -422,7 +432,7 @@ try {
   await saved()
   // Pick an exposed part of the framed bench using the same grab affordance
   // as the editor. Its anchor can be behind a pin or between the two tiers.
-  const viewport = page.locator('.studio-viewport canvas')
+  const viewport = page.locator('.studio-viewport .stage canvas')
   const bounds = await viewport.boundingBox()
   let grabbed
   for (const dx of [0, 16, -16, 32, -32, 48, -48]) {
@@ -454,7 +464,7 @@ try {
   await page.mouse.move(grabbed.x + 90, grabbed.y + 30, { steps: 6 })
   await page.waitForFunction(
     (initial) =>
-      document.querySelector('.ui-object-preview').toDataURL() !== initial,
+      document.querySelector('.ui-object-preview--panel').toDataURL() !== initial,
     initialPortrait,
   )
   assert.equal(
@@ -465,7 +475,7 @@ try {
   await page.mouse.up()
   await page.waitForFunction(
     (initial) =>
-      document.querySelector('.ui-object-preview').toDataURL() === initial,
+      document.querySelector('.ui-object-preview--panel').toDataURL() === initial,
     initialPortrait,
   )
   // Selecting from the list opens the inspector; ⌘/Ctrl+D duplicates.
@@ -501,7 +511,7 @@ try {
   await page.getByLabel('직접 고른 색').fill('#113355')
   await page.waitForFunction(
     (before) =>
-      document.querySelector('.ui-object-preview').toDataURL() !== before,
+      document.querySelector('.ui-object-preview--panel').toDataURL() !== before,
     originalPortrait,
   )
   await resume.click()
@@ -558,6 +568,7 @@ try {
   const reloadDraft = page.waitForResponse(origin + '/api/admin/draft')
   await page.reload()
   const stored = await (await reloadDraft).json()
+  await studio.openRooms()
   await tree('파란 벤치').click()
   const canvasBounds = await viewport.boundingBox()
   const outlineBounds = await page.getByLabel('장면 목록').boundingBox()
@@ -596,11 +607,11 @@ try {
     .getByRole('button', { name: '되돌리기', exact: true })
     .click()
   await tree('파란 벤치').waitFor()
-  await page.getByRole('tab', { name: '행사 페이지' }).click()
+  await studio.area('콘텐츠')
   await page.getByRole('button', { name: '새 페이지', exact: true }).click()
   await page.getByLabel('제목', { exact: true }).fill('벤치 이야기')
   await page.getByLabel('제목', { exact: true }).press('Tab')
-  await page.getByRole('tab', { name: '장면' }).click()
+  await studio.area('장면')
   await tree('파란 벤치').click()
   await page
     .getByRole('button', { name: '클릭 영역 추가', exact: true })
@@ -636,23 +647,23 @@ try {
   )
   await page.getByRole('button', { name: '발행', exact: true }).click()
   await page
-    .getByRole('button', { name: '구운 결과 준비', exact: true })
+    .getByRole('button', { name: '공개 전 미리보기 만들기', exact: true })
     .click()
   // Editing the draft while the result is prepared cancels that result and
   // the publish popover asks for a fresh one.
   await page
-    .getByText(/결과 준비 중|구운 결과 열기/)
+    .getByText(/만드는 중…|공개 전 미리보기 열기/)
     .first()
     .waitFor()
   await tree('새 안내').click()
   await page.getByLabel('클릭 범위 W', { exact: true }).fill('2.5')
   await page.getByLabel('클릭 범위 W', { exact: true }).press('Enter')
   await page.getByRole('button', { name: '발행', exact: false }).click()
-  await page.getByText('준비한 결과가 취소되었습니다').waitFor()
+  await page.getByText('만든 미리보기가 취소되었습니다').waitFor()
   await page
-    .getByRole('button', { name: '구운 결과 준비', exact: true })
+    .getByRole('button', { name: '공개 전 미리보기 만들기', exact: true })
     .click()
-  const openReview = page.getByRole('button', { name: '구운 결과 열기' })
+  const openReview = page.getByRole('button', { name: '공개 전 미리보기 열기' })
   // The plate is baked at visitor density, 24 megapixels for this world.
   await openReview.waitFor({ timeout: 480000 })
   const status = await (
@@ -681,7 +692,7 @@ try {
     409,
   )
   await openReview.click()
-  const review = page.getByRole('dialog', { name: '구운 결과 · 비공개' })
+  const review = page.getByRole('dialog', { name: '공개 전 미리보기' })
   await review.getByRole('button', { name: '멘탈 사우나', exact: true }).click()
   await review.getByRole('button', { name: '새 안내', exact: true }).click()
   await review.getByRole('button', { name: '이 결과 공개' }).click()

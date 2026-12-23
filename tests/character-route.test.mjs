@@ -14,7 +14,7 @@ import {
   strideFromSamples,
   turnBetween,
 } from '../shared/character-route.mjs'
-import * as ops from '../web/edit-ops.js'
+import * as ops from '../web/studio/edit-ops.js'
 import { characterLibrary } from '../server/characters.mjs'
 import { riggedGiraffe } from './giraffe-fixture.mjs'
 import fs from 'node:fs'

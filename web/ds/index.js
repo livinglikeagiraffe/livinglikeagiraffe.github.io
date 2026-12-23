@@ -21,7 +21,7 @@ export {
   Toggle,
   Field,
   RadioCards,
-  ChoiceList,
+  AssetGrid,
   FileButton,
   FileDrop,
 } from './form.js'
@@ -37,10 +37,12 @@ export {
   toast,
   TONES,
 } from './feedback.js'
-export { Popover, Menu, Dialog, overlays } from './overlay.js'
+export { Popover, Menu, Dialog, confirmDialog, overlays } from './overlay.js'
 export {
   Tabs,
+  Rail,
   TreeItem,
+  TreeGroup,
   Breadcrumbs,
   Pin,
   Brand,
@@ -48,16 +50,15 @@ export {
   NavLinks,
 } from './navigation.js'
 export {
-  SceneCaption,
   ObjectPreview,
   PanelHeader,
   PanelSection,
+  PanelList,
+  PanelNote,
   PropertyRow,
-  Disclosure,
   Toolbar,
   ToolbarDivider,
-  Chip,
-  ChipList,
+  ModeBar,
   FileList,
   OrderedList,
 } from './layout.js'

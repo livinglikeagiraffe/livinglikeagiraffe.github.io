@@ -131,13 +131,14 @@ export function TextArea(props) {
   return el('div', { class: 'ui-textarea' }, area, slot)
 }
 
-/** Numeric input with an optional axis or unit prefix (X, Y, m). */
+/** Numeric input with an optional axis before it (X, Y) or unit after (°, W). */
 export function NumberInput(props) {
   const o = options('NumberInput', props, {
     label: is.string().required,
     value: is.number().required,
     key: is.string(),
     prefix: is.string(),
+    suffix: is.string(),
     step: is.number(0.25),
     min: is.number(),
     max: is.number(),
@@ -199,10 +200,22 @@ export function NumberInput(props) {
         )
       : null,
     input,
+    o.suffix
+      ? el(
+          'span',
+          { class: 'ui-number__suffix', 'aria-hidden': 'true' },
+          o.suffix,
+        )
+      : null,
   )
 }
 
-/** Range slider. `onInput` previews while dragging; `onCommit` records once. */
+/**
+ * Range slider. `onInput` previews while dragging; `onCommit` records once.
+ * With `exact` the value beside it is a field to type into, in the slider's
+ * own units: `{ label, unit, min, max, step, key }`. It may reach further
+ * than the slider when only the common range is worth dragging through.
+ */
 export function Slider(props) {
   const o = options('Slider', props, {
     label: is.string().required,
@@ -212,6 +225,7 @@ export function Slider(props) {
     step: is.number(1),
     key: is.string(),
     format: is.func(() => String),
+    exact: is.any(),
     onInput: is.func(),
     onCommit: is.func().required,
   })
@@ -226,7 +240,37 @@ export function Slider(props) {
     step: o.step,
   })
   range.value = String(o.value)
-  const out = el('output', { class: 'ui-slider__value' }, o.format(o.value))
+  const exact =
+    o.exact &&
+    options('Slider.exact', o.exact, {
+      label: is.string().required,
+      unit: is.string(''),
+      min: is.number(o.min),
+      max: is.number(o.max),
+      step: is.number(o.step),
+      key: is.string(),
+    })
+  const digits = (exact && String(exact.step).split('.')[1]?.length) || 0
+  const field =
+    exact &&
+    NumberInput({
+      label: exact.label,
+      suffix: exact.unit,
+      key: exact.key,
+      min: exact.min,
+      max: exact.max,
+      step: exact.step,
+      value: Number(o.value.toFixed(digits)),
+      onCommit: o.onCommit,
+    })
+  const out = exact
+    ? el('div', { class: 'ui-slider__exact' }, field)
+    : el('output', { class: 'ui-slider__value' }, o.format(o.value))
+  const say = (v) => {
+    if (exact)
+      field.querySelector('input').value = String(Number(v.toFixed(digits)))
+    else out.textContent = o.format(v)
+  }
   const paint = () =>
     range.style.setProperty(
       '--fill',
@@ -235,7 +279,7 @@ export function Slider(props) {
   paint()
   range.addEventListener('input', () => {
     const v = Number(range.value)
-    out.textContent = o.format(v)
+    say(v)
     paint()
     o.onInput?.(v)
   })
@@ -348,7 +392,6 @@ export function SwatchPicker(props) {
     key: is.string('color'),
     allowCustom: is.boolean(),
     customLabel: is.string('직접 고른 색'),
-    originalLabel: is.string('원본 색'),
     customFallback: is.string('#ac7958'),
     onPreview: is.func(),
     onChange: is.func().required,
@@ -364,8 +407,8 @@ export function SwatchPicker(props) {
         class: cx('ui-swatch', original && 'ui-swatch--original'),
         'data-key': o.key + ':' + c,
         'aria-checked': String(o.value === c),
-        'aria-label': original ? o.originalLabel : c,
-        title: original ? o.originalLabel : c,
+        'aria-label': original ? '원본 색' : c,
+        title: original ? '원본 색' : c,
         style: original ? null : '--swatch:' + c,
         onclick: () => o.onChange(c),
       })
@@ -388,7 +431,10 @@ export function SwatchPicker(props) {
   return group
 }
 
-/** A two-state button such as "격자 맞춤". Keeps its own pressed state. */
+/**
+ * A two-state switch such as "꿈틀거림". Keeps its own pressed state. `wide`
+ * fills a panel's width with the switch at its end, level with other values.
+ */
 export function Toggle(props) {
   const o = options('Toggle', props, {
     key: is.string(),
@@ -396,6 +442,7 @@ export function Toggle(props) {
     pressed: is.boolean(),
     icon: is.string(),
     hint: is.string(),
+    wide: is.boolean(),
     onChange: is.func().required,
   })
   let pressed = o.pressed
@@ -403,7 +450,7 @@ export function Toggle(props) {
     'button',
     {
       type: 'button',
-      class: 'ui-toggle',
+      class: cx('ui-toggle', o.wide && 'ui-toggle--wide'),
       'data-key': o.key,
       'aria-pressed': String(pressed),
       title: o.hint,
@@ -483,90 +530,99 @@ export function RadioCards(props) {
   )
 }
 
-function choiceThumbnail(load) {
-  const img = el('img', { alt: '', hidden: true })
-  const placeholder = el('span', {}, Icon('preview', 'sm'))
+// A picture is its address, or a function that promises one; the icon stays
+// until it arrives. Loading waits until the picture is near the visible part
+// of the grid, so a hundred items cost only what is seen.
+let sight = null
+const waiting = new WeakMap()
+function whenSeen(node, run) {
+  sight ??= new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue
+        sight.unobserve(target)
+        waiting.get(target)?.()
+        waiting.delete(target)
+      }
+    },
+    { rootMargin: '120px' },
+  )
+  waiting.set(node, run)
+  sight.observe(node)
+}
+function picture(source, icon) {
   const slot = el(
     'span',
-    { class: 'ui-choice-list__thumbnail', 'aria-hidden': 'true' },
-    placeholder,
-    img,
+    { class: 'ui-asset-grid__picture', 'aria-hidden': 'true' },
+    Icon(icon, 'lg'),
   )
-  img.addEventListener('load', () => {
-    img.hidden = false
-    placeholder.hidden = true
-  })
-  // Let the row appear immediately, even if its model cannot be read.
-  Promise.resolve()
-    .then(load)
-    .then((src) => {
-      if (src) img.src = src
-    })
-    .catch(() => {})
+  const show = (src) => {
+    if (src)
+      slot.replaceChildren(el('img', { src, alt: '', draggable: 'false' }))
+  }
+  if (typeof source === 'function')
+    whenSeen(slot, () => source().then(show, () => {}))
+  else show(source)
   return slot
 }
 
 /**
- * Rows to pick one (`multiple: false`, radios) or several (checkboxes) of,
- * each with a name and a detail line. `note` is a warning about what picking
- * the row does (a garment it takes off, say). Shorter than RadioCards, for
- * lists that grow, such as the garments of one category.
+ * Things chosen by how they look: furniture to add, a model, clothes. `mode`
+ * says what a press does — `pick` acts at once and marks nothing, `one` keeps
+ * a single choice, `many` turns each on or off.
  */
-export function ChoiceList(props) {
-  const o = options('ChoiceList', props, {
+export function AssetGrid(props) {
+  const o = options('AssetGrid', props, {
     label: is.string().required,
-    heading: is.boolean(),
     items: is.array().required,
-    multiple: is.boolean(),
+    mode: is.oneOf(['pick', 'one', 'many']).required,
     key: is.string(),
-    onChange: is.func().required,
+    onPick: is.func().required,
   })
+  const role = { pick: null, one: 'radio', many: 'checkbox' }[o.mode]
   return el(
     'div',
     {
-      class: 'ui-choice-list',
-      role: o.multiple ? 'group' : 'radiogroup',
+      class: 'ui-asset-grid',
+      role: o.mode === 'one' ? 'radiogroup' : 'group',
       'aria-label': o.label,
     },
-    o.heading ? el('h4', { class: 'ui-choice-list__heading' }, o.label) : null,
     ...o.items.map((item) => {
-      const i = options('ChoiceList.item', item, {
+      const i = options('AssetGrid.item', item, {
         value: is.string().required,
         label: is.string().required,
-        detail: is.string(),
-        note: is.string(),
+        hint: is.string(),
+        icon: is.string().required,
+        picture: is.any(),
         selected: is.boolean(),
-        thumbnail: is.func(),
+        disabled: is.boolean(),
       })
-      return el(
+      const node = el(
         'button',
         {
           type: 'button',
-          class: cx(
-            'ui-choice-list__item',
-            i.thumbnail && 'ui-choice-list__item--pictured',
-          ),
-          role: o.multiple ? 'checkbox' : 'radio',
-          'aria-checked': String(!!i.selected),
+          class: 'ui-asset-grid__item',
+          role,
+          title: i.label,
+          'aria-label': i.label,
+          'aria-description': i.hint,
+          'aria-checked': role && String(i.selected),
           'data-key': o.key && o.key + ':' + i.value,
-          onclick: () => o.onChange(i.value, !i.selected),
+          onclick: () => o.onPick(i.value, !i.selected),
         },
-        el(
-          'span',
-          { class: 'ui-choice-list__mark', 'aria-hidden': 'true' },
-          i.selected ? Icon('check', 'xs') : null,
-        ),
-        i.thumbnail ? choiceThumbnail(i.thumbnail) : null,
-        el(
-          'span',
-          { class: 'ui-choice-list__copy' },
-          el('span', { class: 'ui-choice-list__label' }, i.label),
-          i.detail
-            ? el('span', { class: 'ui-choice-list__detail' }, i.detail)
-            : null,
-          i.note ? el('span', { class: 'ui-choice-list__note' }, i.note) : null,
-        ),
+        picture(i.picture, i.icon),
+        el('span', { class: 'ui-asset-grid__label' }, i.label),
+        i.hint ? el('span', { class: 'ui-asset-grid__hint' }, i.hint) : null,
+        i.selected
+          ? el(
+              'span',
+              { class: 'ui-asset-grid__check', 'aria-hidden': 'true' },
+              Icon('check', 'xs'),
+            )
+          : null,
       )
+      node.disabled = i.disabled
+      return node
     }),
   )
 }

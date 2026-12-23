@@ -334,7 +334,7 @@ test('단계가 바뀌어 메시가 교체되면 점토는 새 정점을 다시 
   const s = await stage()
   try {
     const { clayLayer, updateStudioClay } =
-      await import('../web/studio-clay-layer.js')
+      await import('../web/studio/clay-layer.js')
     const { clayPresets } = await import('../web/clay-field.js')
     const container = await s.load()
     const view = s.characterView(s.world, {})

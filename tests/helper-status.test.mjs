@@ -6,7 +6,7 @@ import {
   olderBridgeOrigins,
   publisherVersion,
 } from '../shared/helper-connection.mjs'
-import { busy, linkState, pairedStatus } from '../web/helper-status.js'
+import { busy, linkState, pairedStatus } from '../web/studio/helper-status.js'
 
 test('현재 도우미를 우선하고 이전 포트들에는 버전 확인만 보낸다', async () => {
   const secret = randomBytes(32)

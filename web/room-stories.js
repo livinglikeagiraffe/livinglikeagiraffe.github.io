@@ -32,8 +32,11 @@ export function stories(layout) {
   }
   return [...pages.values()]
 }
+const firstRooms = ['sauna', 'sports']
+/** Where a room's card comes in the tour, unless an operator placed it. */
+export const cardOrder = (room, config) =>
+  config?.order ?? (firstRooms.indexOf(room) + 1 || 100)
 export function tourRooms(data, pages) {
-  const order = ['sauna', 'sports']
   return data.rooms
     .map((r) => {
       const config = data.layout.roomTours?.find((t) => t.room === r.id)
@@ -46,9 +49,5 @@ export function tourRooms(data, pages) {
           : pages.filter((p) => p.room === r.id),
       }
     })
-    .sort(
-      (a, b) =>
-        (a.order ?? (order.indexOf(a.id) + 1 || 100)) -
-        (b.order ?? (order.indexOf(b.id) + 1 || 100)),
-    )
+    .sort((a, b) => cardOrder(a.id, a) - cardOrder(b.id, b))
 }

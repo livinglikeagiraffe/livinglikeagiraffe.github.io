@@ -2,17 +2,13 @@ import { el, cx } from './dom.js'
 import { Icon } from './icon.js'
 import { options, is, invariant } from './contract.js'
 
-/**
- * Switches between sibling views inside one panel.
- * `appearance: 'pill'` for compact panels, 'underline' for page sections.
- */
+/** Switches between sibling views inside one panel. */
 export function Tabs(props) {
   const o = options('Tabs', props, {
     label: is.string().required,
     items: is.array().required,
     value: is.string().required,
     onChange: is.func().required,
-    appearance: is.oneOf(['pill', 'underline'], 'pill'),
   })
   invariant(
     o.items.some((t) => t.id === o.value),
@@ -22,7 +18,7 @@ export function Tabs(props) {
   const list = el(
     'div',
     {
-      class: cx('ui-tabs', 'ui-tabs--' + o.appearance),
+      class: 'ui-tabs',
       role: 'tablist',
       'aria-label': o.label,
     },
@@ -61,8 +57,99 @@ export function Tabs(props) {
 }
 
 /**
+ * The main areas of a tool, as labelled icons down its left edge.
+ * ↑/↓ move between them.
+ */
+export function Rail(props) {
+  const o = options('Rail', props, {
+    label: is.string().required,
+    items: is.array().required,
+    value: is.string().required,
+    onChange: is.func().required,
+  })
+  const rail = el(
+    'div',
+    {
+      class: 'ui-rail',
+      role: 'tablist',
+      'aria-label': o.label,
+      'aria-orientation': 'vertical',
+    },
+    ...o.items.map((item) => {
+      const t = options('Rail.item', item, {
+        id: is.string().required,
+        label: is.string().required,
+        icon: is.string().required,
+      })
+      const on = t.id === o.value
+      return el(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: 'ui-rail__tab',
+          'data-key': 'rail:' + t.id,
+          'aria-selected': String(on),
+          tabindex: on ? '0' : '-1',
+          onclick: () => o.onChange(t.id),
+        },
+        el('span', { class: 'ui-rail__icon' }, Icon(t.icon, 'lg')),
+        el('span', { class: 'ui-rail__label' }, t.label),
+      )
+    }),
+  )
+  rail.addEventListener('keydown', (e) => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    e.stopPropagation()
+    const at = o.items.findIndex((t) => t.id === o.value)
+    const next = o.items[(at + step + o.items.length) % o.items.length].id
+    rail.querySelector('[data-key="rail:' + next + '"]').focus()
+    o.onChange(next)
+  })
+  return rail
+}
+
+/**
+ * A named run of rows inside a tree, such as the furniture of one room. Its
+ * heading folds it.
+ */
+export function TreeGroup(props) {
+  const o = options('TreeGroup', props, {
+    label: is.string().required,
+    count: is.number(),
+    depth: is.number(0),
+    open: is.boolean().required,
+    onToggle: is.func().required,
+    children: is.children().required,
+  })
+  return el(
+    'div',
+    { class: 'ui-tree-group', role: 'group', 'aria-label': o.label },
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'ui-tree-group__head',
+        style: '--depth:' + o.depth,
+        'aria-expanded': String(o.open),
+        onclick: () => o.onToggle(!o.open),
+      },
+      Icon(o.open ? 'chevron-down' : 'chevron-right', 'xs'),
+      el('span', {}, o.label),
+      o.count == null
+        ? null
+        : el('span', { class: 'ui-tree-group__count' }, String(o.count)),
+    ),
+    ...(o.open ? o.children : []),
+  )
+}
+
+/**
  * One row of a hierarchical list (scene outline). A row with `expanded`
- * set shows a disclosure chevron that calls `onToggle`.
+ * set shows a disclosure chevron that calls `onToggle`; `flat` rows belong to
+ * a plain list and keep no room for one.
  */
 export function TreeItem(props) {
   const o = options('TreeItem', props, {
@@ -73,6 +160,8 @@ export function TreeItem(props) {
     meta: is.string(),
     selected: is.boolean(),
     expanded: is.boolean(undefined),
+    muted: is.boolean(),
+    flat: is.boolean(),
     onSelect: is.func().required,
     onToggle: is.func(),
   })
@@ -81,14 +170,25 @@ export function TreeItem(props) {
     'TreeItem',
     'expanded와 onToggle은 함께 지정합니다.',
   )
+  invariant(
+    !(o.flat && o.onToggle),
+    'TreeItem',
+    'flat인 줄은 접고 펼 수 없습니다.',
+  )
   const row = el(
     'div',
     {
-      class: cx('ui-tree-item', o.selected && 'ui-tree-item--selected'),
+      class: cx(
+        'ui-tree-item',
+        o.selected && 'ui-tree-item--selected',
+        o.muted && 'ui-tree-item--muted',
+        o.flat && 'ui-tree-item--flat',
+      ),
       style: '--depth:' + o.depth,
     },
     o.expanded === undefined
-      ? el('span', { class: 'ui-tree-item__spacer', 'aria-hidden': 'true' })
+      ? !o.flat &&
+          el('span', { class: 'ui-tree-item__spacer', 'aria-hidden': 'true' })
       : el(
           'button',
           {
@@ -107,6 +207,7 @@ export function TreeItem(props) {
         class: 'ui-tree-item__main',
         'data-key': o.key,
         'aria-current': o.selected ? 'true' : null,
+        title: o.label,
         onclick: o.onSelect,
       },
       o.icon ? Icon(o.icon, 'sm') : null,

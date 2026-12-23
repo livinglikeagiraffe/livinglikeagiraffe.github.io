@@ -1,6 +1,6 @@
 import { el, cx, renderKeepingFocus } from './dom.js'
 import { options, is, invariant } from './contract.js'
-import { IconButton } from './button.js'
+import { Button, IconButton } from './button.js'
 import { Icon } from './icon.js'
 
 // ---- Overlay mediator ----
@@ -8,7 +8,13 @@ import { Icon } from './icon.js'
 // with this mediator, which owns the single outside-click and Escape handlers
 // and closes overlays from the top of the stack down. Views therefore cannot
 // leak listeners or leave two popovers fighting over Escape.
+//
+// A question asked from a popover (confirmDialog) stands above it. While it is
+// open, presses and Escape belong to it, so only overlays inside it react.
 const stack = []
+const dialogs = []
+const reachable = (overlay) =>
+  !dialogs.length || dialogs.at(-1).contains(overlay.element)
 let wired = false
 function wire() {
   if (wired) return
@@ -17,14 +23,16 @@ function wire() {
     'pointerdown',
     (e) => {
       for (const overlay of [...stack])
-        if (!overlay.contains(e.target)) overlay.close()
+        if (reachable(overlay) && !overlay.element.contains(e.target))
+          overlay.close()
     },
     true,
   )
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'Escape' || !stack.length) return
+      if (e.key !== 'Escape' || !stack.length || !reachable(stack.at(-1)))
+        return
       e.preventDefault()
       e.stopImmediatePropagation()
       stack.at(-1).close({ restoreFocus: true })
@@ -63,6 +71,8 @@ export function Popover(props) {
     role: is.oneOf(['dialog', 'menu'], 'dialog'),
     placement: is.oneOf(PLACEMENTS, 'bottom-end'),
     width: is.oneOf(['auto', 'sm', 'md', 'lg'], 'auto'),
+    // Fills the panel to its edges and scrolls inside its own parts.
+    flush: is.boolean(),
     onOpen: is.func(),
     onClose: is.func(),
     className: is.string(),
@@ -77,6 +87,7 @@ export function Popover(props) {
       'ui-popover',
       'ui-popover--' + o.placement,
       'ui-popover--' + o.width,
+      o.flush && 'ui-popover--flush',
     ),
     role: o.role,
     'aria-label': o.label,
@@ -108,7 +119,7 @@ export function Popover(props) {
     addEventListener('pointercancel', release)
   })
   const entry = {
-    contains: (target) => wrap.contains(target),
+    element: wrap,
     close: ({ restoreFocus } = {}) => controller.close({ restoreFocus }),
   }
   const fill = () => {
@@ -276,6 +287,8 @@ export function Dialog(props) {
     footer: is.children(),
     onClose: is.func(),
     flush: is.boolean(),
+    // Asked from an open popover, which stays open behind it.
+    question: is.boolean(),
   })
   const body = el(
     'div',
@@ -316,6 +329,7 @@ export function Dialog(props) {
     footer,
   )
   dialog.addEventListener('close', () => {
+    dialogs.splice(dialogs.indexOf(dialog), 1)
     o.onClose?.()
     dialog.remove()
   })
@@ -336,8 +350,9 @@ export function Dialog(props) {
       return dialog.open
     },
     open() {
-      overlays.closeAll()
+      if (!o.question) overlays.closeAll()
       document.body.append(dialog)
+      dialogs.push(dialog)
       dialog.showModal()
     },
     close() {
@@ -347,5 +362,45 @@ export function Dialog(props) {
       footer.replaceChildren(...nodes.filter(Boolean))
       footer.hidden = !footer.childElementCount
     },
+  })
+}
+
+/**
+ * Asks before something that cannot be undone. Resolves to true only when the
+ * operator pressed `action`; name it after what it does, never "확인".
+ */
+export function confirmDialog(props) {
+  const o = options('confirmDialog', props, {
+    title: is.string().required,
+    message: is.string().required,
+    action: is.string().required,
+    cancel: is.string('취소'),
+  })
+  return new Promise((resolve) => {
+    let agreed = false
+    const dialog = Dialog({
+      title: o.title,
+      description: o.message,
+      size: 'sm',
+      question: true,
+      footer: [
+        Button({
+          label: o.cancel,
+          variant: 'ghost',
+          onClick: () => dialog.close(),
+        }),
+        Button({
+          label: o.action,
+          variant: 'primary',
+          onClick: () => {
+            agreed = true
+            dialog.close()
+          },
+        }),
+      ],
+      onClose: () => resolve(agreed),
+    })
+    dialog.body.hidden = true
+    dialog.open()
   })
 }

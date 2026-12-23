@@ -6,8 +6,6 @@
   body[data-surface='studio'] {
     overflow: hidden;
     background: var(--color-bg);
-    /* Keep toasts above the scene's view toolbar, level with the hint. */
-    --toast-offset: calc(var(--control-xl) + var(--space-6));
   }
   .studio {
     display: grid;
@@ -66,17 +64,13 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  .studio-bar__divider {
-    width: 1px;
-    height: 20px;
-    margin: 0 var(--space-1);
-    background: var(--color-border);
+  .studio-bar__start {
+    gap: var(--space-4);
   }
   .save-status {
     display: flex;
     align-items: center;
-    min-width: 92px;
-    padding: 0 var(--space-1);
+    min-width: 80px;
   }
   .publish-badge:empty {
     display: none;
@@ -85,59 +79,136 @@
   /* ---------- Body ---------- */
   .studio-body {
     display: grid;
-    grid-template-columns: 268px minmax(0, 1fr) 316px;
+    grid-template-columns:
+      var(--studio-rail-width) var(--studio-list-width) minmax(0, 1fr)
+      var(--studio-inspector-width);
     min-height: 0;
   }
-  .studio-outline,
+  .studio-rail,
+  .studio-list,
   .studio-inspector {
     min-height: 0;
-    overflow: auto;
     background: var(--color-surface);
+  }
+  .studio-rail {
+    border-right: 1px solid var(--color-border-subtle);
+  }
+  .studio-list__body,
+  .studio-inspector {
+    overflow: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--color-border) transparent;
   }
-  /* Only the list scrolls, so the 추가 menu in the head can open over the
-     canvas instead of being clipped by the panel. */
-  .studio-outline {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: visible;
-    border-right: 1px solid var(--color-border-subtle);
-  }
+  /* Both columns keep their width when a scrollbar comes and goes: it takes
+     the room beside them instead of theirs. */
   .studio-inspector {
-    padding: var(--space-4) var(--space-4) var(--space-10);
+    display: grid;
+    align-content: start;
+    grid-template-columns: calc(
+      var(--studio-inspector-width) - 2 * var(--space-4) - 1px
+    );
+    padding: var(--space-3) 0 var(--space-12) var(--space-4);
+    overflow-x: hidden;
     border-left: 1px solid var(--color-border-subtle);
   }
 
-  /* ---------- Outline ---------- */
-  .studio-outline__head {
+  /* ---------- List ---------- */
+  /* Only the rows scroll, so the 추가 picker in the head can open over the
+     canvas instead of being clipped by the panel. */
+  .studio-list {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border-right: 1px solid var(--color-border-subtle);
+  }
+  .studio-list__tools {
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-3);
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-border-subtle);
+    padding: var(--space-3) var(--space-3) var(--space-2);
   }
-  .studio-outline__tools {
+  .studio-list__title {
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-1-5);
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-sm);
+    padding-left: var(--space-1);
   }
-  .studio-outline__list {
+  .studio-list__title h2 {
+    font: var(--text-h2);
+    letter-spacing: var(--tracking-heading);
+  }
+  .studio-list__body {
     display: grid;
     align-content: start;
-    min-height: 0;
+    grid-template-columns: calc(
+      var(--studio-list-width) - var(--space-2) - var(--space-3) - 1px
+    );
+    gap: var(--space-0-5);
+    padding: var(--space-1) 0 var(--space-12) var(--space-2);
+    overflow-x: hidden;
+  }
+  .studio-list__section {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-1) var(--space-4);
+  }
+  .studio-list__section + .studio-list__section {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border-subtle);
+  }
+  .studio-list__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-sm);
+    font: var(--text-caption);
+    color: var(--color-text-tertiary);
+  }
+  .studio-list__heading h3 {
+    font: var(--text-ui-strong);
+    color: var(--color-text);
+  }
+  .studio-list__empty {
+    font: var(--text-caption);
+    color: var(--color-text-tertiary);
+  }
+
+  /* ---------- 추가 ---------- */
+  .add-picker {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: min(70svh, 560px);
+  }
+  .add-picker__head {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-2);
+  }
+  .add-picker__place {
+    font: var(--text-caption);
+    color: var(--color-text-tertiary);
+  }
+  .add-picker__body {
     overflow: auto;
+    padding: 0 var(--space-3) var(--space-4);
     scrollbar-width: thin;
     scrollbar-color: var(--color-border) transparent;
-    gap: var(--space-0-5);
-    padding: var(--space-2) var(--space-2) var(--space-8);
   }
-  .studio-outline__group {
+  .add-picker__section {
     display: grid;
-    gap: var(--space-0-5);
+    justify-items: start;
+    gap: var(--space-2);
+    padding-bottom: var(--space-5);
   }
-  .studio-outline__group + .studio-outline__group {
-    margin-top: var(--space-1);
+  .add-picker__section > * {
+    width: 100%;
+  }
+  .add-picker__heading {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-raised);
+    padding: var(--space-1-5) 0;
+    background: var(--color-surface-raised);
+    font: var(--text-ui-strong);
   }
 
   /* ---------- Canvas ---------- */
@@ -154,84 +225,65 @@
   }
   .studio-viewbar {
     position: absolute;
-    left: 50%;
-    bottom: var(--space-4);
-    translate: -50% 0;
+    right: var(--space-3);
+    bottom: var(--space-3);
   }
-  /* ---------- 캐릭터 만들기 ---------- */
-  /* The stage covers the scene: the character alone in the middle, the
-     steps of adding one at the top left, the way out at the bottom. */
-  .studio-creator {
+  .studio-card-preview {
+    position: absolute;
+    left: var(--space-3);
+    bottom: var(--space-3);
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    width: min(300px, calc(100% - var(--space-6)));
+  }
+  .studio-card-preview__title {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-glass);
+    font: var(--text-caption);
+    color: var(--color-text-secondary);
+  }
+  .studio-mode {
+    position: absolute;
+    top: var(--space-3);
+    left: 50%;
+    z-index: var(--z-overlay);
+    translate: -50% 0;
+    width: max-content;
+    max-width: calc(100% - var(--space-6));
+  }
+  /* 캐릭터 편집: the character alone over the scene, on the same ground. */
+  .studio-figure {
     position: absolute;
     inset: 0;
     z-index: var(--z-raised);
     display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    padding: var(--space-6) var(--space-6)
-      calc(var(--control-xl) + var(--space-8));
-    background: var(--color-bg);
+    padding: var(--space-16) var(--space-6) var(--space-6);
+    background: var(--color-scene);
   }
-  .studio-creator[hidden] {
-    display: none;
-  }
-  .studio-creator__preview {
-    position: relative;
-    display: grid;
-    min-height: 0;
-  }
-  .studio-creator__preview > canvas {
+  .studio-figure > canvas {
     position: absolute;
-    inset: 0;
+    inset: var(--space-16) 0 var(--space-6);
+    height: calc(100% - var(--space-16) - var(--space-6));
   }
-  .studio-creator__loading {
+  .studio-figure__loading {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    margin: 0;
     font: var(--text-ui);
     color: var(--color-text-secondary);
   }
-  .studio-creator__preview:has(canvas:not([hidden])) .studio-creator__loading {
+  .studio-figure:has(canvas:not([hidden])) .studio-figure__loading {
     display: none;
   }
-  .studio-creator__steps {
-    position: absolute;
-    z-index: var(--z-raised);
-    top: var(--space-4);
-    left: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface-glass);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+  .studio-inspector > .ui-tabs {
+    margin-bottom: var(--space-4);
   }
-  .studio-creator__bar {
-    position: absolute;
-    left: 50%;
-    bottom: var(--space-4);
-    translate: -50% 0;
-  }
-  .studio-creator__tabs {
-    margin: 0 0 var(--space-2);
-  }
-  /* A worn garment's colour and fit sit under its switch. */
-  .studio-creator__garment {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0 0 var(--space-2) var(--space-3);
-    padding-left: var(--space-3);
-    border-left: 2px solid var(--color-border-subtle);
-  }
-  .studio-creator__footer {
-    display: grid;
-    justify-items: start;
-    gap: var(--space-1);
-    margin-top: var(--space-2);
-  }
-  .studio-creator__value {
-    font: var(--text-ui);
-    color: var(--color-text-secondary);
+  .studio-inspector > .ui-tabs + .ui-panel-section {
+    border-top: 0;
+    padding-top: 0;
   }
   .studio-light-pin {
     position: absolute;
@@ -242,33 +294,11 @@
   .studio-light-pin[aria-pressed='true'] {
     z-index: 1;
   }
-  .stage.is-placing-light canvas {
+  .stage.is-aiming canvas {
     cursor: crosshair;
   }
-  .stage.is-placing-light .stage__markers > * {
+  .stage.is-aiming .stage__markers > * {
     pointer-events: none;
-  }
-  .studio-hint {
-    position: absolute;
-    bottom: calc(var(--control-xl) + var(--space-6));
-    left: var(--space-3);
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-    max-width: calc(100% - 24px);
-    padding: var(--space-1-5) var(--space-3);
-    border-radius: var(--radius-full);
-    background: var(--color-surface-glass);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    font: var(--text-caption);
-    color: var(--color-text-secondary);
-    pointer-events: none;
-  }
-  .studio-hint span + span::before {
-    content: '·';
-    margin-right: var(--space-3);
-    color: var(--color-text-tertiary);
   }
   .float-tools {
     position: absolute;
@@ -283,41 +313,30 @@
     touch-action: none;
   }
 
+  .shortcut-list {
+    padding: var(--space-2);
+  }
   .shortcut-list__title {
-    display: block;
-    padding: var(--space-2) var(--space-2) var(--space-3);
+    padding-bottom: var(--space-2);
     font: var(--text-ui-strong);
   }
-  .shortcut-list {
+  .shortcut-list__rows {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: 1fr auto;
     align-items: center;
     gap: var(--space-2) var(--space-3);
-    padding: 0 var(--space-2) var(--space-2);
-  }
-  .shortcut-list dt {
-    justify-self: start;
-  }
-  .shortcut-list dd {
-    font: var(--text-caption);
+    font: var(--text-ui);
     color: var(--color-text-secondary);
   }
+  .shortcut-list__rows dd {
+    justify-self: end;
+  }
 
-  /* ---------- Inspector ---------- */
-  .studio-inspector__scope {
-    margin: calc(var(--space-1) * -1) 0 var(--space-3)
-      calc(var(--space-1-5) * -1);
-  }
-  .studio-muted {
-    font: var(--text-caption);
-    color: var(--color-text-tertiary);
-  }
-  /* One route point's heading above its rows. */
   /* ---------- Publish popover ---------- */
   .publish-panel__head {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-2) var(--space-2) var(--space-3);
+    padding-block-end: var(--space-3);
     border-bottom: 1px solid var(--color-border-subtle);
   }
   .publish-panel__title {
@@ -326,11 +345,8 @@
   }
   .publish-panel {
     display: grid;
-    gap: var(--space-3);
-    padding: var(--space-1-5);
-  }
-  .publish-panel > .ui-steps {
-    padding: 0 var(--space-2);
+    gap: var(--space-4);
+    padding: var(--space-2-5);
   }
   .publish-meter {
     display: flex;
@@ -351,15 +367,14 @@
     color: var(--color-accent-strong);
   }
   .publish-meter__stage[data-state='current'] {
-    background: var(--color-highlight);
-    color: var(--color-text);
+    background: var(--color-surface-inverse);
+    color: var(--color-text-inverse);
   }
   .publish-panel__foot {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2) var(--space-4);
-    padding: var(--space-2) var(--space-2) var(--space-1);
   }
   .publish-panel__version {
     margin-left: auto;
@@ -374,11 +389,6 @@
   .helper-step__text {
     display: grid;
     gap: var(--space-2);
-  }
-  .publish-panel > p,
-  .publish-panel .helper-step__text,
-  .publish-panel .helper-step__links {
-    padding-inline: var(--space-2);
   }
   .helper-step__links {
     display: flex;
@@ -437,35 +447,63 @@
     color: var(--color-text-secondary);
   }
 
-  .studio-motion-picker {
+  .motion-picker__filter {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 168px);
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-5);
   }
-  .studio-motion-picker__list {
-    max-block-size: 48vh;
+  .motion-picker__body {
+    display: flex;
+    block-size: min(52vh, 480px);
+    border-block-start: 1px solid var(--color-border-subtle);
+  }
+  .motion-picker__list {
+    flex: 1;
+    min-inline-size: 0;
+    padding: var(--space-2) var(--space-3) var(--space-4);
     overflow: auto;
   }
-  .studio-motion-picker__preview canvas {
+  .motion-picker__heading {
+    margin: 0;
+    padding: var(--space-3) var(--space-2) var(--space-1-5);
+    color: var(--color-text-tertiary);
+    font: var(--text-label);
+  }
+  .motion-picker__stage {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    flex: 1;
+    min-inline-size: 0;
+    background: var(--color-scene);
+  }
+  .motion-picker__preview {
+    min-block-size: 0;
+  }
+  .motion-picker__preview canvas {
+    display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
+    object-fit: contain;
+  }
+  .motion-picker__status {
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    color: var(--color-text-secondary);
+    font: var(--text-ui);
+    text-align: center;
   }
 
   @media (max-width: 640px) {
-    .studio-motion-picker {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .studio-motion-picker__list {
-      max-block-size: 30vh;
+    .motion-picker__body {
+      flex-direction: column;
     }
   }
 
   @media (max-width: 1180px) {
-    .studio-body {
-      grid-template-columns: 236px minmax(0, 1fr) 296px;
-    }
-    .studio-hint {
-      display: none;
+    body[data-surface='studio'] {
+      --studio-list-width: 232px;
+      --studio-inspector-width: 288px;
     }
   }
   @media (max-width: 760px) {
@@ -477,26 +515,32 @@
       gap: var(--space-2);
       padding: var(--space-2) var(--space-3);
     }
-    .studio-bar__start,
-    .studio-bar__end {
-      flex-wrap: wrap;
-    }
     .studio-body {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      grid-template-columns: var(--studio-rail-width) minmax(0, 1fr) minmax(
+          0,
+          1.2fr
+        );
       grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     }
     .studio-viewport {
       grid-area: 1 / 1 / 2 / -1;
     }
-    .studio-outline,
+    .studio-rail,
+    .studio-list,
     .studio-inspector {
       grid-row: 2;
     }
-    .studio-body:has(.studio-creator:not([hidden])) .studio-outline {
+    .studio-list__body,
+    .studio-inspector {
+      grid-template-columns: minmax(0, 1fr);
+      padding-right: var(--space-3);
+    }
+    /* The list steps aside while one character is being shaped. */
+    .studio--alone .studio-list {
       display: none;
     }
-    .studio-body:has(.studio-creator:not([hidden])) .studio-inspector {
-      grid-column: 1 / -1;
+    .studio--alone .studio-inspector {
+      grid-column: 2 / -1;
       border-left: 0;
     }
   }

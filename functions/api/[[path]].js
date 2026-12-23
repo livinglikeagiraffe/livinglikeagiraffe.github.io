@@ -575,7 +575,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       return json({ ok: true })
     const snapshot = reviewed(state, review[1])
     if (!await castAvailable(db, snapshot.cast)) {
-      const error = '캐릭터 파일이 없습니다. 구운 결과를 다시 준비하세요.'
+      const error = '캐릭터 파일이 없습니다. 공개 전 미리보기를 다시 만드세요.'
       await commit(db, version, { ...state, job: { ...job, status: '실패', error } })
       reject(409, error)
     }

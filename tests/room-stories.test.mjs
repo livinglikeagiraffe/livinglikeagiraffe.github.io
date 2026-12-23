@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { validate } from '../server/layout.mjs'
 import { stories, tourRooms } from '../web/room-stories.js'
 import { lightingInput } from '../shared/lighting-input.mjs'
-import { deletePage } from '../web/edit-ops.js'
+import { deletePage } from '../web/studio/edit-ops.js'
 
 const catalog = {
   rooms: [{ id: 'other' }, { id: 'sports' }, { id: 'sauna' }],

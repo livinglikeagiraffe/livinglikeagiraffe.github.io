@@ -2,6 +2,7 @@ import { studioRoomFocus } from './studio-room-focus.js'
 import { sceneResolution } from './scene-resolution.js'
 import { clayMotion } from './clay-motion.js'
 import { resolvedSources } from '../shared/source-lights.mjs'
+import { selectedColor } from './studio-marks.js'
 import { MeshoptCompression } from '@babylonjs/core/Meshes/Compression/meshoptCompression'
 import decoderURL from '../node_modules/meshoptimizer/meshopt_decoder.cjs?url'
 MeshoptCompression.Configuration.decoder.url = decoderURL
@@ -1417,7 +1418,7 @@ async function openScene(
         box = MeshBuilder.CreateBox('클릭 범위', { size: 1 }, scene)
         box.isPickable = false
         const mat = new StandardMaterial('클릭 영역', scene)
-        mat.emissiveColor = new Color3(0.5, 0.9, 0.18)
+        mat.emissiveColor = selectedColor
         mat.alpha = 0.28
         box.material = mat
       }

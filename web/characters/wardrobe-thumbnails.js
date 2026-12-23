@@ -11,7 +11,8 @@ import { characterAssets } from './assets.js'
 const SIZE = 96
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
-// One lazy, isolated render surface. Never equip a real character or include
+// Pictures of a library model: one of its wearables on its own, or without an
+// `item` the bare model. One lazy, isolated render surface. Never equip a real character or include
 // the wardrobe model in the editor's render, picking, shadows or undo history.
 export function wardrobeThumbnails(owner, fileUrl) {
   let surface,
@@ -61,7 +62,7 @@ export function wardrobeThumbnails(owner, fileUrl) {
     }
   }
 
-  async function render(model, names) {
+  async function render(model, item) {
     if (disposed) return null
     const s = (surface ??= createSurface())
     s.assets.setLibrary({ models: [model], motions: [] })
@@ -80,12 +81,20 @@ export function wardrobeThumbnails(owner, fileUrl) {
       s.container.addAllToScene()
     }
     if (!s.container) return null
-    const wanted = new Set(names)
+    // The bare model leaves out what can be put on and its reduced copies.
+    const named = new Set(
+      item
+        ? item.nodes
+        : [
+            ...(model.wearables ?? []).flatMap((w) => w.nodes),
+            ...(model.display?.lods ?? model.lods ?? []).map((lod) => lod.node),
+          ],
+    )
     const meshes = s.container.meshes.filter((m) => {
       if (!m.getTotalVertices?.() || !m.material) return false
       for (let node = m; node; node = node.parent)
-        if (wanted.has(node.name)) return true
-      return false
+        if (named.has(node.name)) return !!item
+      return !item
     })
     if (!meshes.length) return null
     const min = new Vector3(Infinity, Infinity, Infinity)
@@ -152,11 +161,12 @@ export function wardrobeThumbnails(owner, fileUrl) {
   })
 
   return (model, item) => {
-    if (disposed || !model || !item?.nodes?.length) return Promise.resolve(null)
-    const key = JSON.stringify([model.display?.file ?? model.file, item.nodes])
+    if (disposed || !model || (item && !item.nodes?.length))
+      return Promise.resolve(null)
+    const key = JSON.stringify([model.display?.file ?? model.file, item?.nodes])
     if (!cache.has(key)) {
       const result = queue
-        .then(() => render(model, item.nodes))
+        .then(() => render(model, item))
         .catch(() => null)
       queue = result
       cache.set(key, result)

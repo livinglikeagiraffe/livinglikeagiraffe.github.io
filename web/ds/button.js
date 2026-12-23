@@ -109,7 +109,6 @@ export function IconButton(props) {
     ),
     icon: is.string().required,
     label: is.string().required,
-    tooltip: is.boolean(true),
   })
   invariant(
     o.label.trim(),
@@ -127,9 +126,7 @@ export function IconButton(props) {
         viewClass('IconButton', o.className),
       ),
       'aria-label': o.label,
-      title: o.tooltip
-        ? o.label + (o.shortcut ? ' (' + o.shortcut + ')' : '')
-        : null,
+      title: o.label + (o.shortcut ? ' (' + o.shortcut + ')' : ''),
       'data-key': o.key,
       'aria-pressed': o.pressed == null ? null : String(o.pressed),
       onclick: o.onClick,
