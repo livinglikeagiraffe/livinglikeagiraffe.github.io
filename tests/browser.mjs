@@ -91,48 +91,53 @@ try {
     (await page.request.get(origin + '/api/world').then((r) => r.json())).id,
     before.id,
   )
-  const worldPanel = page.getByRole('heading', { name: '월드', exact: true })
+  // The inspector's title says what is being worked on.
+  const heading = (name) => page.getByRole('heading', { name, exact: true })
   async function expectWorld() {
-    await worldPanel.waitFor()
-    assert.equal(await tree('월드').getAttribute('aria-current'), 'true')
+    await heading('월드 전체').waitFor()
+    await heading('방').waitFor()
   }
+  const expectRoom = (name) =>
+    page
+      .locator('.studio-inspector')
+      .getByRole('heading', { name, exact: true })
+      .waitFor()
   await expectWorld()
   await studio.area('자료실')
+  await studio.shelf('모델')
   await page.getByRole('button', { name: '최적화 확인 및 실행' }).click()
   await page.getByText('최적화 확인 완료', { exact: true }).waitFor()
-  await page.getByRole('radio', { name: '리라지 점토 기린' }).waitFor()
+  await page.getByRole('button', { name: '리라지 점토 기린', exact: true }).waitFor()
   await studio.area('장면')
   await expectWorld()
-  // Rooms start closed; choosing something inside one opens it.
+  // The list starts with the rooms; choosing something inside one opens it.
   assert.equal(await tree('나무 벤치').count(), 0)
-  await studio.openRooms()
   const draftId = async () =>
     (await (await page.request.get(origin + '/api/admin/draft')).json()).id
   await checkVersionHistory(page, origin)
-  await studio.openRooms()
   const initialId = await draftId()
   const pins = page.locator('.stage__markers .ui-pin--event')
   const pinPositions = () =>
     pins.evaluateAll((nodes) => nodes.map((n) => [n.style.left, n.style.top]))
-  await tree('나무 벤치').click()
+  await studio.find('나무 벤치')
   await page.getByLabel('이름', { exact: true }).waitFor()
   const benchView = await pinPositions()
   assert.ok(benchView.some(([x, y]) => x && y))
+  // Escape steps out: to the room, then to the world. The view stays.
+  await page.keyboard.press('Escape')
+  await expectRoom('멘탈 사우나')
+  assert.deepEqual(await pinPositions(), benchView)
   await page.keyboard.press('Escape')
   await expectWorld()
   assert.deepEqual(await pinPositions(), benchView)
-  await tree('나무 벤치').click()
-  await page.getByLabel('이름', { exact: true }).waitFor()
-  await page
-    .getByLabel('장면 목록')
-    .getByRole('list')
-    .click({ position: { x: 2, y: 2 } })
-  await expectWorld()
-  await tree('나무 벤치').click()
+  await studio.find('나무 벤치')
   await page.getByRole('button', { name: '전체 보기', exact: true }).click()
-  await page
-    .locator('.studio-viewport .stage canvas')
-    .click({ position: { x: 8, y: 8 } })
+  // So does pressing the ground beside the rooms.
+  const ground = page.locator('.studio-viewport .stage canvas')
+  await ground.click({ position: { x: 8, y: 8 } })
+  await expectRoom('멘탈 사우나')
+  await page.waitForTimeout(400)
+  await ground.click({ position: { x: 8, y: 8 } })
   await expectWorld()
   assert.equal(await draftId(), initialId)
   const boil = page.getByRole('button', { name: '꿈틀거림', exact: true })
@@ -260,13 +265,13 @@ try {
     beforeShape,
   )
   await page.getByRole('button', { name: '완료' }).click()
+  // What is deleted leaves the operator in its room.
   await page.getByRole('button', { name: '캐릭터 삭제' }).click()
-  await expectWorld()
+  await expectRoom('멘탈 사우나')
   await saved()
   await checkCharacterRoute(page, origin)
   await checkRouteTerrain(page, origin)
-  await studio.openRooms()
-  await tree('월드').click()
+  await studio.world()
   // Light pins stay hidden until a light is chosen in the outline.
   assert.equal(await page.locator('.studio-light-pin').count(), 0)
   // Lights from Blender have readable names here; the file's name finds them.
@@ -274,7 +279,7 @@ try {
   assert.match(softbox, /^기본 면광원 \d+$/)
   await page.getByText('Blender 이름 Large_softbox').waitFor()
   await checkLightHandles(page, origin, softbox, true)
-  await tree(softbox).click()
+  await studio.find(softbox)
   const output = page.getByLabel('정확한 조명 출력')
   assert.ok(Number(await output.inputValue()) > 10000)
   await output.fill('17300')
@@ -330,7 +335,7 @@ try {
       .layout.sourceLights,
     undefined,
   )
-  await tree('월드').click()
+  await studio.world()
   const addLight = async (kind) => {
     await studio.add('조명', kind)
     await page.getByLabel('조명 이름').waitFor()
@@ -395,10 +400,16 @@ try {
   await page.getByRole('button', { name: '조명 삭제' }).click()
   await addLight('점광원')
   await saved()
-  // With one light chosen, every other light's pin is shown too.
+  // With one light chosen, pins show the lights of its room and no others.
   await page
-    .locator('.studio-light-pin[aria-label="조명 · ' + softbox + '"]')
+    .locator('.studio-light-pin[aria-label="조명 · 점광원 1"]')
     .waitFor({ state: 'attached' })
+  assert.equal(
+    await page
+      .locator(`.studio-light-pin[aria-label="조명 · ${softbox}"]`)
+      .count(),
+    0,
+  )
   await checkLightHandles(page, origin, '점광원 1', false)
   await page.getByLabel('조명 이름').waitFor()
   const energy = page.getByRole('slider', { name: '조명 출력' })
@@ -568,8 +579,7 @@ try {
   const reloadDraft = page.waitForResponse(origin + '/api/admin/draft')
   await page.reload()
   const stored = await (await reloadDraft).json()
-  await studio.openRooms()
-  await tree('파란 벤치').click()
+  await studio.find('파란 벤치')
   const canvasBounds = await viewport.boundingBox()
   const outlineBounds = await page.getByLabel('장면 목록').boundingBox()
   assert.ok(canvasBounds.width > 500 && canvasBounds.height > 100)

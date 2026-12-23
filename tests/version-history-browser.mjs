@@ -21,11 +21,7 @@ export async function checkVersionHistory(page, origin) {
   assert.equal((await read('admin/draft')).id, draft.id)
 
   const bench = draft.layout.items[0]
-  await page
-    .locator('.ui-tree-item__main')
-    .filter({ hasText: bench.label })
-    .first()
-    .click()
+  await studioPage(page).find(bench.label)
   const field = page.getByLabel('이름', { exact: true })
   await field.fill('복원 전 시험용 벤치')
   await field.press('Tab')

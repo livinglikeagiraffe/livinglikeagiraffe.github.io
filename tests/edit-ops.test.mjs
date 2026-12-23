@@ -52,15 +52,32 @@ test('페이지 삭제는 그 페이지에 연결된 영역만 지운다', () =>
   validate(d, catalog)
 })
 
+test('새 캐릭터는 정한 자리 가까이에서 다른 캐릭터와 겹치지 않는다', () => {
+  const d = seed(catalog)
+  const near = [11, 0, -4]
+  const first = ops.addCharacter(d, { id: 'c-1', room: 'sports', near })
+  assert.deepEqual(first.position, near)
+  const second = ops.addCharacter(d, { id: 'c-2', room: 'sports', near })
+  assert.deepEqual(second.position, [13, 0, -4])
+  // A copy stands beside its original, not at the room's origin.
+  const copy = ops.duplicateCharacter(d, 'c-2', 'c-3')
+  assert.deepEqual(copy.position, [15, 0, -4])
+})
+
 test('추가한 가구와 영역은 서버 규칙을 만족한다', () => {
   const d = seed(catalog)
   ops.addItem(d, { id: 'new-1', kind: 'bench', label: '벤치', room: 'sports' })
   const page = ops.addPage(d, { id: 'page-1' })
-  ops.addSpot(d, { id: 'spot-1', anchor: 'new-1', page })
+  ops.addSpot(d, {
+    id: 'spot-1',
+    anchor: 'new-1',
+    page,
+    position: [0, 1, 0],
+  })
   validate(d, catalog)
-  ops.moveToRoom(d, 'sauna-bench', 'sports')
+  ops.moveToRoom(d, 'sauna-bench', 'sports', [4, 0, 2])
   assert.equal(d.items[0].room, 'sports')
-  assert.deepEqual(d.items[0].position, [0, 0, 0])
+  assert.deepEqual(d.items[0].position, [4, 0, 2])
 })
 
 test('회전은 위쪽 축 기준으로 누적되고 기울기를 보존한다', () => {

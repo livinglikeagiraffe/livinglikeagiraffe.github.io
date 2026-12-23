@@ -119,25 +119,24 @@ test('선택하면 그것을 고치는 영역이 열리고 이전 선택의 화�
   state.select(WORLD)
   assert.equal(state.area, 'content')
   state.select({ type: 'card', id: 'sauna' })
+  // An area opens where it was left.
   state.open('scene')
+  assert.deepEqual(state.selection, { type: 'light', id: 'lamp' })
+  state.open('library')
   assert.deepEqual(state.selection, WORLD)
+  state.open('content')
+  assert.deepEqual(state.selection, { type: 'card', id: 'sauna' })
   assert.equal(state.get('query'), '')
   assert.throws(() => state.set({ zoom: 1 }), /알 수 없는 화면 상태/)
 })
 
-test('고른 것이 든 방은 열린 채로 남고 접은 방도 다시 고르면 열린다', () => {
+test('접거나 편 묶음은 그대로 남는다', () => {
   const state = createViewState({ areaOf })
-  assert.equal(state.isOpen('room:sauna', false), false)
-  state.reveal(['room:sauna'])
-  state.reveal(['room:sports'])
-  assert.ok(state.isOpen('room:sauna', false))
-  state.fold('room:sauna', false)
-  assert.equal(state.isOpen('room:sauna', false), false)
-  state.reveal(['room:sauna'])
-  assert.ok(state.isOpen('room:sauna', false))
-  const { version } = state
-  state.reveal(['room:sauna'])
-  assert.equal(state.version, version)
+  assert.equal(state.isOpen('world-lights', false), false)
+  state.fold('world-lights', true)
+  assert.ok(state.isOpen('world-lights', false))
+  state.fold('world-lights', false)
+  assert.equal(state.isOpen('world-lights', true), false)
 })
 
 test('단축키는 입력 중에 끼어들지 않고 도움말에 모두 나온다', () => {

@@ -40,7 +40,6 @@ export async function checkCharacterRoute(page, origin) {
     state: 'detached',
   })
   await studio.area('장면')
-  await studio.row('두발 점토 기린').click()
   await draw.waitFor()
   assert.equal((await character()).route, undefined)
 
@@ -237,7 +236,7 @@ export async function checkPublishedRoute(browser, origin, errors) {
 // a route saved without a plan, the avoid toggle and moving the bench plan
 // it again, and one undo takes the bench and the plan back together.
 export async function checkRouteTerrain(page, origin) {
-  const { row: tree, openRooms } = studioPage(page)
+  const { row: tree, find } = studioPage(page)
   const saved = () => page.locator('[data-save-state="saved"]').waitFor()
   const draft = async () =>
     (await page.request.get(origin + '/api/admin/draft')).json()
@@ -282,13 +281,11 @@ export async function checkRouteTerrain(page, origin) {
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )
-  await openRooms()
-  await tree('벤치 돌기').waitFor()
   await page.waitForTimeout(1000)
   assert.equal(await page.getByText(/경로 \d+개를 지금 월드에/).count(), 0)
   assert.deepEqual((await route()).path, planned)
 
-  await tree('벤치 돌기').click()
+  await find('벤치 돌기')
   const avoid = page.getByRole('button', { name: '가구와 벽 피하기' })
   await avoid.click()
   await page.getByText('1번 → 2번 구간이 가구나 벽을 지나갑니다.').waitFor()
@@ -326,7 +323,7 @@ export async function checkRouteTerrain(page, origin) {
   )
   assert.deepEqual(back.layout.characters[0].route.path, planned)
 
-  await tree('벤치 돌기').click()
+  await find('벤치 돌기')
   await page.getByRole('button', { name: '캐릭터 삭제' }).click()
   await saved()
 }
