@@ -3,6 +3,7 @@ import {
   Brand,
   Button,
   ButtonGroup,
+  DragHandle,
   IconButton,
   Kbd,
   Menu,
@@ -24,7 +25,7 @@ import { libraryPanel } from './panels/library.js'
 import { scenePanel } from './panels/scene.js'
 import { readerPreview } from './reader-preview.js'
 import { GRID, ROTATE_STEP } from './edit-ops.js'
-import { cmd, redoKeys, shortcutHelp } from './shortcuts.js'
+import { alt, cmd, redoKeys, shortcutHelp } from './shortcuts.js'
 import { areas } from './view-state.js'
 
 // The studio's frame and the only code that puts panels on screen:
@@ -75,6 +76,18 @@ export function selectionToolbar(editor) {
       ToolbarDivider(),
       tool('delete', '삭제', 'Delete', () => editor.act('remove'), 'danger'),
     ],
+  })
+}
+
+/** Raises and lowers the selection; canvas.js puts it beside the model. */
+export function heightHandle(editor, onGrab) {
+  return DragHandle({
+    label: '높이 조절',
+    icon: 'height',
+    shortcut: alt + '↑ ' + alt + '↓',
+    className: 'height-handle',
+    onGrab,
+    onStep: (by) => editor.act('raise', by * GRID),
   })
 }
 

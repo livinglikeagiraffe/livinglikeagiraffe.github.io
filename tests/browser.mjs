@@ -489,6 +489,45 @@ try {
       document.querySelector('.ui-object-preview--panel').toDataURL() === initial,
     initialPortrait,
   )
+  // Height: the handle beside the bench, the keys and the inspector agree, and
+  // each is one step to undo.
+  const lift = page.getByLabel('높이', { exact: true })
+  const rested = await lift.inputValue()
+  const handle = page.getByRole('button', { name: '높이 조절' })
+  const undone = async () => {
+    await page.locator('button[aria-label="되돌리기"]').click()
+    await page.waitForFunction(
+      (v) => document.querySelector('[data-key="y"]')?.value === v,
+      rested,
+    )
+  }
+  const pull = async () => {
+    const grip = await handle.boundingBox()
+    const x = grip.x + grip.width / 2,
+      y = grip.y + grip.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 60, { steps: 6 })
+    await page.getByText(/^높이 [\d.]+m$/).waitFor()
+  }
+  await pull()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  assert.equal(await lift.inputValue(), rested)
+  await pull()
+  await page.mouse.up()
+  await page.waitForFunction(
+    (v) => Number(document.querySelector('[data-key="y"]')?.value) > Number(v),
+    rested,
+  )
+  await undone()
+  await page.locator('.studio-viewport .stage canvas').focus()
+  await page.keyboard.press('Alt+ArrowUp')
+  await page.waitForFunction(
+    (v) => Number(document.querySelector('[data-key="y"]')?.value) > Number(v),
+    rested,
+  )
+  await undone()
   // Selecting from the list opens the inspector; ⌘/Ctrl+D duplicates.
   await page.keyboard.press('ControlOrMeta+d')
   // The inspector re-renders on the next frame; act on the duplicate only.

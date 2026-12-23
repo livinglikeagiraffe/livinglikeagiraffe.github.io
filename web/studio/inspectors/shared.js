@@ -1,4 +1,5 @@
 import {
+  Button,
   IconButton,
   NumberInput,
   PanelNote,
@@ -84,21 +85,30 @@ export const links = (editor, selections) =>
   )
 
 /**
- * Three numbers of one vector on a row. `names` label the fields and
- * `letters` mark them.
+ * Numbers of one vector on a row. `names` label the fields and `letters` mark
+ * them; `at` picks some of them.
  */
 export const vectorRow = (
   label,
-  { value, names, letters = ['X', 'Y', 'Z'], keys, onCommit, clamp, ...range },
+  {
+    value,
+    names,
+    letters = ['X', 'Y', 'Z'],
+    at = [0, 1, 2],
+    keys,
+    onCommit,
+    clamp,
+    ...range
+  },
   row = {},
 ) =>
   PropertyRow({
     label,
     ...row,
-    children: letters.map((letter, n) =>
+    children: at.map((n) =>
       NumberInput({
         label: names[n],
-        prefix: letter,
+        prefix: letters[n],
         key: keys[n],
         value: value[n],
         ...range,
@@ -107,6 +117,43 @@ export const vectorRow = (
       }),
     ),
   })
+
+/**
+ * Where something stands: its place on the floor plan, then its height on a
+ * row of its own. `lift`, how far above the floor it stands, is the height
+ * shown when known, and what is off the floor can be put back on it.
+ */
+export function placeRows({ lift, ...vector }, row) {
+  const { value, names, keys, onCommit, clamp, ...range } = vector
+  const grounded = lift !== undefined
+  const floor = grounded ? value[1] - lift : 0
+  const raise = (y) => onCommit([value[0], clamp(floor + y), value[2]])
+  return [
+    vectorRow('위치', { ...vector, at: [0, 2] }, row),
+    PropertyRow({
+      label: '높이',
+      children: [
+        NumberInput({
+          label: names[1],
+          suffix: 'm',
+          key: keys[1],
+          value: grounded ? lift : value[1],
+          ...range,
+          onCommit: raise,
+        }),
+        grounded &&
+          Button({
+            label: '바닥으로',
+            size: 'sm',
+            variant: 'secondary',
+            key: keys[1] + '-floor',
+            disabled: lift === 0,
+            onClick: () => raise(0),
+          }),
+      ].filter(Boolean),
+    }),
+  ]
+}
 
 export const roomRow = (editor, label, value, onChange) =>
   PropertyRow({

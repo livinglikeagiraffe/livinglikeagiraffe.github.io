@@ -12,9 +12,9 @@ import {
   claySection,
   meters,
   objectActions,
+  placeRows,
   roomRow,
   titleInput,
-  vectorRow,
   yawRow,
 } from './shared.js'
 
@@ -101,7 +101,8 @@ const placement = (c, editor, set) =>
       roomRow(editor, '캐릭터가 있는 방', c.room, (room) =>
         editor.characters.place(c.id, { room }),
       ),
-      vectorRow('위치', {
+      ...placeRows({
+        lift: editor.characters.lift(c),
         value: c.position,
         names: ['캐릭터 위치 X', '캐릭터 높이', '캐릭터 위치 Z'],
         keys: ['cx', 'cy', 'cz'],

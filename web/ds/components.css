@@ -1689,6 +1689,42 @@
     flex-wrap: wrap;
   }
 
+  /* ---------- Drag handle ---------- */
+  .ui-drag-handle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ui-drag-handle__grip {
+    display: grid;
+    place-items: center;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    padding: 0;
+    border: 2px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    color: var(--color-text-inverse);
+    box-shadow: var(--shadow-md);
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  .ui-drag-handle__grip:hover {
+    background: var(--color-accent-strong);
+  }
+  .ui-drag-handle__value {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-inverse);
+    color: var(--color-text-inverse);
+    font: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ui-drag-handle__value:empty {
+    display: none;
+  }
+
   /* ---------- Toolbar ---------- */
   .ui-toolbar {
     display: flex;

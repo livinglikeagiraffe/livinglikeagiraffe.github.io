@@ -109,6 +109,12 @@ export function attachCanvas(world, view, hooks) {
     return bounds.find(inside)?.[0] || current
   }
 
+  // What moves to another room stands as far above that floor as above its own.
+  function heightIn(room, x, z, placed) {
+    const [x0, y0, z0] = placed.position
+    const lift = y0 - hooks.floorHeight(placed.room, x0, z0)
+    return round(hooks.floorHeight(room, x, z) + lift)
+  }
   function beginItem(id, at, e) {
     const item = hooks.layout().items.find((i) => i.id === id)
     const node = instances.get(id)
@@ -146,6 +152,8 @@ export function attachCanvas(world, view, hooks) {
             Vector3.TransformCoordinates(local, source),
             inverse(g.node.parent.computeWorldMatrix(true)),
           )
+    if (room !== g.item.room)
+      position.y = heightIn(room, position.x, position.z, g.item)
     if (!changedRoom && g.node.position.equals(position)) return
     g.node.position.copyFrom(position)
     world.itemMoved(changedRoom)
@@ -184,7 +192,13 @@ export function attachCanvas(world, view, hooks) {
       inverse(room.computeWorldMatrix(true)),
     )
     const align = hooks.fits(e) ? snap : round
-    g.position = [align(local.x), g.character.position[1], align(local.z)]
+    const x = align(local.x)
+    const z = align(local.z)
+    const y =
+      g.room === g.character.room
+        ? g.character.position[1]
+        : heightIn(g.room, x, z, g.character)
+    g.position = [x, y, z]
     g.node.parent = room
     g.node.position.set(...g.position)
     hooks.characterMoving(g.room, g.position)
@@ -195,6 +209,65 @@ export function attachCanvas(world, view, hooks) {
       position: g.position,
       ...(g.room !== g.character.room ? { room: g.room } : {}),
     })
+  }
+
+  // Height alone: what stands in a room goes up and down where it is.
+  function beginHeight(at) {
+    const { type, id } = selection
+    const node = nodeOf(type + ':' + id)
+    if (!node) return null
+    const placed =
+      type === 'item'
+        ? hooks.layout().items.find((i) => i.id === id)
+        : hooks.character(id)
+    const room = rooms.get(placed.room).computeWorldMatrix(true)
+    const origin = node.getAbsolutePosition().clone()
+    // Seen from right above, up has no length on screen; the cap keeps the
+    // drag usable there.
+    const perPixel =
+      (camera.orthoTop - camera.orthoBottom) /
+      canvas.clientHeight /
+      Math.max(0.25, Math.abs(camera.getViewMatrix().m[5]))
+    return {
+      kind: 'height',
+      type,
+      id,
+      node,
+      room: placed.room,
+      start: placed.position,
+      position: placed.position,
+      floor: hooks.floorHeight(
+        placed.room,
+        placed.position[0],
+        placed.position[2],
+      ),
+      heightAt: (now) =>
+        Vector3.TransformCoordinates(
+          origin.add(new Vector3(0, (at.y - now.y) * perPixel, 0)),
+          inverse(room),
+        ).y,
+    }
+  }
+  function moveHeight(g, at, e) {
+    const align = hooks.fits(e) ? snap : round
+    const lift = align(g.heightAt(at) - g.floor)
+    const y = clampPosition(g.floor + lift)
+    heightHandle.show('높이 ' + lift + 'm')
+    if (y === g.position[1]) return
+    g.position = [g.start[0], y, g.start[2]]
+    g.node.position.y = y
+    if (g.type === 'item') {
+      world.itemMoved(false)
+      hooks.itemMoved()
+    } else {
+      hooks.characterMoving(g.room, g.position)
+      world.wake()
+    }
+  }
+  function dropHeight(g) {
+    if (g.position[1] === g.start[1]) return
+    const keep = g.type === 'item' ? hooks.commitItem : hooks.commitCharacter
+    keep(g.id, { position: g.position })
   }
 
   function beginLight(id, at) {
@@ -276,11 +349,13 @@ export function attachCanvas(world, view, hooks) {
       return
     if (!gesture.moved) {
       gesture.moved = true
-      canvas.style.cursor = gesture.kind === 'pan' ? 'move' : 'grabbing'
+      canvas.style.cursor =
+        { pan: 'move', height: 'ns-resize' }[gesture.kind] ?? 'grabbing'
       hooks.dragging(true, gesture.kind)
     }
     if (gesture.kind === 'item') moveItem(gesture, at, e)
     else if (gesture.kind === 'character') moveCharacter(gesture, at, e)
+    else if (gesture.kind === 'height') moveHeight(gesture, at, e)
     else if (gesture.kind === 'light') moveLight(gesture, at, e)
     else if (gesture.kind === 'spot') moveSpot(gesture, at, e)
     else if (gesture.kind === 'routePoint')
@@ -294,6 +369,7 @@ export function attachCanvas(world, view, hooks) {
     const g = gesture
     gesture = null
     canvas.style.cursor = ''
+    heightHandle.show('')
     if (g?.moved) hooks.dragging(false, g.kind)
     return g
   }
@@ -307,6 +383,7 @@ export function attachCanvas(world, view, hooks) {
     if (!g) return
     if (g.kind === 'item' && g.moved) dropItem(g)
     else if (g.kind === 'character' && g.moved) dropCharacter(g)
+    else if (g.kind === 'height' && g.moved) dropHeight(g)
     else if (g.kind === 'light' && g.moved)
       hooks.commitLight(g.id, { position: g.position })
     else if (g.kind === 'spot' && g.moved) hooks.commitSpot(g.id, g.position)
@@ -368,6 +445,13 @@ export function attachCanvas(world, view, hooks) {
     start(beginLight(id, point(e)), e)
     if (gesture) canvas.setPointerCapture(e.pointerId)
   }
+  function grabHeight(e) {
+    if (e.button !== 0 || gesture || handles.dragging) return
+    e.preventDefault()
+    canvas.focus({ preventScroll: true })
+    start(beginHeight(point(e)), e)
+    if (gesture) canvas.setPointerCapture(e.pointerId)
+  }
   window.addEventListener('blur', cancel)
   scene.onDisposeObservable.addOnce(() =>
     window.removeEventListener('blur', cancel),
@@ -379,8 +463,10 @@ export function attachCanvas(world, view, hooks) {
   }
 
   // A toolbar hovers above the selected furniture, like design tools do.
+  // The height handle stands at its right side and stays through its own drag.
   const toolbar = hooks.toolbar
-  view.host.append(toolbar)
+  const heightHandle = hooks.heightHandle(grabHeight)
+  view.host.append(toolbar, heightHandle)
   scene.onAfterRenderObservable.add(() => {
     if (scene.activeCamera !== world.camera) return
     if (pending && !gesture) {
@@ -397,8 +483,11 @@ export function attachCanvas(world, view, hooks) {
     const node =
       (selection?.type === 'item' || selection?.type === 'character') &&
       hooks.modelRoot(selection)
-    toolbar.hidden = !node || !!gesture?.moved || !hooks.resting()
-    if (toolbar.hidden) return
+    const placed = !!node && hooks.resting()
+    toolbar.hidden = !placed || !!gesture?.moved
+    heightHandle.hidden =
+      !placed || (!!gesture?.moved && gesture.kind !== 'height')
+    if (heightHandle.hidden) return
     // Sit above the furniture's whole on-screen footprint so the toolbar
     // never covers the part the operator wants to grab.
     const { min, max } = node.getHierarchyBoundingVectors(true)
@@ -408,7 +497,8 @@ export function attachCanvas(world, view, hooks) {
     const transform = scene.getTransformMatrix()
     let left = Infinity,
       right = -Infinity,
-      top = Infinity
+      top = Infinity,
+      bottom = -Infinity
     for (const x of [min.x, max.x])
       for (const y of [min.y, max.y])
         for (const z of [min.z, max.z]) {
@@ -421,11 +511,16 @@ export function attachCanvas(world, view, hooks) {
           left = Math.min(left, p.x)
           right = Math.max(right, p.x)
           top = Math.min(top, p.y)
+          bottom = Math.max(bottom, p.y)
         }
     const half = toolbar.offsetWidth / 2
     toolbar.style.left =
       Math.max(half + 8, Math.min(width - half - 8, (left + right) / 2)) + 'px'
     toolbar.style.top = Math.max(toolbar.offsetHeight + 60, top - 10) + 'px'
+    const side = heightHandle.offsetWidth + 8
+    heightHandle.style.left = Math.min(width - side, right + 8) + 'px'
+    heightHandle.style.top =
+      Math.max(60, Math.min(height - 60, (top + bottom) / 2)) + 'px'
   })
 
   function anchorPosition(sel) {

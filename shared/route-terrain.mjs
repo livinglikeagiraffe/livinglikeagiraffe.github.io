@@ -21,6 +21,10 @@ export const PLANNER = 't1'
 export const CELL = 0.2
 // Floor heights a route follows within this much (metres).
 export const HEIGHT_TOLERANCE = 0.03
+// Cells this close in height (metres) count as one floor, and what rises less
+// than a podium above it is still floor to stand on.
+const FLOOR_BAND = 0.1
+const PODIUM = 0.5
 // Times a corner that cuts too close is split before it is left as it is.
 const CHAMFERS = 3
 // A rounded corner may come this much closer than the body's radius.
@@ -47,6 +51,8 @@ export function walkMap({ origin, cell = CELL, columns, rows, heights }) {
 
 function mapView(grid, heights, items) {
   const { origin, cell, columns, rows } = grid
+  let main
+  const level = () => (main ??= mainFloor(heights))
   const centre = (i) => [
     origin[0] + ((i % columns) + 0.5) * cell,
     origin[1] + (Math.floor(i / columns) + 0.5) * cell,
@@ -87,7 +93,33 @@ function mapView(grid, heights, items) {
      * somewhere to go.
      */
     forBody: (body, from) => walker(grid, heights, items, body, from),
+    /**
+     * The height things stand at over [x, z]: the surface there when it is
+     * near the room's own floor, like a podium or a mat, else that floor. The
+     * top of a wall or a roof is never it.
+     */
+    floorAt(x, z) {
+      const c = Math.floor((x - origin[0]) / cell)
+      const r = Math.floor((z - origin[1]) / cell)
+      const here =
+        c >= 0 && c < columns && r >= 0 && r < rows
+          ? heights[r * columns + c]
+          : NaN
+      return Math.abs(here - level()) <= PODIUM ? here : level()
+    },
   })
+}
+
+// The height most of a room's floor lies at, 0 when it has none.
+function mainFloor(heights) {
+  const cells = new Map()
+  for (const h of heights) {
+    if (Number.isNaN(h)) continue
+    const band = Math.round(h / FLOOR_BAND)
+    cells.set(band, [...(cells.get(band) ?? []), h])
+  }
+  const [most = [0]] = [...cells.values()].sort((a, b) => b.length - a.length)
+  return most.sort((a, b) => a - b)[most.length >> 1]
 }
 
 /**

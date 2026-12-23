@@ -10,7 +10,13 @@ import {
   TextInput,
 } from '../../ds/index.js'
 import * as ops from '../edit-ops.js'
-import { links, objectActions, titleInput, vectorRow } from './shared.js'
+import {
+  links,
+  objectActions,
+  placeRows,
+  titleInput,
+  vectorRow,
+} from './shared.js'
 
 // 방 카드, 행사 페이지 and 클릭 영역: what visitors read and press.
 
@@ -263,7 +269,7 @@ export function spotInspector(spot, editor) {
               }),
             ],
           }),
-          vectorRow('위치', {
+          ...placeRows({
             value: spot.position,
             names: ['상대 위치 X', '상대 위치 높이', '상대 위치 Z'],
             keys: ['p0', 'p1', 'p2'],

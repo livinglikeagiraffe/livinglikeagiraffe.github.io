@@ -38,6 +38,7 @@
 | 캔버스를 눌렀을 때의 뜻 | `modes.js` (한 번에 하나만 켜진다) | 맡은 `commands/*`가 `own`으로 등록하고 `enter`로 켠다 |
 | 개체 종류의 이름·아이콘·상위 범위·영역 | `entities.js`의 `entityTypes` | 표에 항목을 더한다 |
 | 3D 장면에 그려진 것 | `stage.js` (`canvas.js`, `clay-layer.js`, `route-guide.js`, `route-terrain.js`, `selection-preview.js`) | `show(layout)`, `follow(view)` |
+| 방 바닥의 높이 | `stage.floorHeight` (방의 형상에서 재는 `shared/route-terrain.mjs`의 `floorAt`) | 놓기·옮기기·높이는 `ctx.landing`, `ctx.lift`를 쓴다. 방 바닥은 0이 아닐 수 있다(옥상은 4.5m) |
 | 자료실의 무대와 동작 그림 | `characters/showroom.js`. 월드와 다른 장면이라 초안·조명·선택에 닿지 않는다 | `stage.follow`의 `exhibit` |
 | 가구·방·캐릭터 그림 | `selection-preview.js`의 `placedThumbnails`, 옷은 `characters/wardrobe-thumbnails.js`. 한 번 그린 그림은 `stage.js`가 보관한다 | `stage.*Picture` |
 | 방문자가 읽을 카드와 페이지 | `reader-preview.js`. 관람 화면의 `RoomDeck`·`StoryText`를 그대로 쓴다 | — |

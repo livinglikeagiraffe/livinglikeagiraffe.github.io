@@ -445,6 +445,9 @@ export function nudge(row, axis, step) {
   row.position = row.position.map((v, n) => clampPosition(v + axis[n] * step))
 }
 
+/** Up, for `nudge`. */
+export const UP = Object.freeze([0, 1, 0])
+
 // These mirror the server's zod rules so the inspector can explain a rejected
 // value before it reaches the draft.
 export function labelError(value) {

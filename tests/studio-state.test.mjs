@@ -161,10 +161,14 @@ test('단축키는 입력 중에 끼어들지 않고 도움말에 모두 나온�
   assert.ok(press('d', { metaKey: true }))
   assert.ok(press('e', { shiftKey: true }))
   assert.ok(press('ArrowLeft'))
+  assert.ok(press('ArrowUp', { altKey: true }))
+  assert.ok(press('ArrowDown', { altKey: true, shiftKey: true }))
   assert.deepEqual(done, [
     ['duplicate'],
     ['rotate', 90],
     ['nudge', 'ArrowLeft', 0.25],
+    ['raise', 0.25],
+    ['raise', -1],
   ])
   // Nothing to delete: the browser keeps the key.
   assert.equal(press('Delete'), false)
@@ -172,7 +176,7 @@ test('단축키는 입력 중에 끼어들지 않고 도움말에 모두 나온�
   assert.equal(press('d', { ...typing, metaKey: true }), false)
   assert.equal(press('Escape', typing), false)
   assert.equal(press('z', { metaKey: true, defaultPrevented: true }), false)
-  assert.equal(done.length, 3)
+  assert.equal(done.length, 5)
   const says = shortcutHelp.flatMap((group) => group.rows.map((r) => r.says))
   assert.equal(new Set(says).size, says.length)
   assert.ok(says.includes('복제') && says.includes('삭제'))

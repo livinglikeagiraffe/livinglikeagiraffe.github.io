@@ -79,6 +79,7 @@ test('칸 지도는 벽·단 높이를 넘는 턱·가구를 막고, 지도 자�
   assert.deepEqual(Object.keys(map).sort(), [
     'cell',
     'columns',
+    'floorAt',
     'forBody',
     'origin',
     'rows',
@@ -86,6 +87,26 @@ test('칸 지도는 벽·단 높이를 넘는 턱·가구를 막고, 지도 자�
   ])
   assert.throws(() =>
     walkMap({ origin: [0, 0], columns: 2, rows: 2, heights: [0] }),
+  )
+})
+
+test('바닥 높이는 방에서 가장 넓은 면이고 낮은 단은 바닥, 벽 위는 아니다', () => {
+  // A roof 4.5 up with a podium on it, a wall, and a hole.
+  const heights = Array(100).fill(4.5)
+  heights[0] = 4.8
+  heights[1] = 7
+  heights[2] = NaN
+  const map = walkMap({
+    origin: [0, 0],
+    cell: 1,
+    columns: 10,
+    rows: 10,
+    heights,
+  })
+  const at = (x) => map.floorAt(x + 0.5, 0.5)
+  assert.deepEqual(
+    [at(0), at(1), at(2), at(5), at(99)],
+    [4.8, 4.5, 4.5, 4.5, 4.5],
   )
 })
 

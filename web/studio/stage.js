@@ -37,6 +37,10 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
   let cast = null
   let guide = null
   let terrain = null
+  const floorHeight = (room, x, z) =>
+    Math.round((terrain?.floorAt(room, x, z) ?? 0) * 100) / 100
+  // Off the map, where only the room's main floor is known.
+  const mainFloor = (room) => floorHeight(room, Infinity, Infinity)
   let canvas = null
   let small = null
   let large = null
@@ -269,11 +273,22 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
         item: () => world?.instances.get(selection.id),
         character: () => cast?.root(selection.id),
       })[selection?.type]?.() ?? null,
-    floorPoint: (at, room) => world?.floorPoint(at.x, at.y, room) ?? null,
+    /**
+     * The height of the floor of `room` over [x, z]. Rooms do not all have it
+     * at 0: a roof's is a storey up.
+     */
+    floorHeight,
+    floorPoint: (at, room) =>
+      world?.floorPoint(at.x, at.y, room, mainFloor) ?? null,
     /** The floor of `room` in the middle of the view, else its own middle. */
     landing(room) {
       const { clientWidth, clientHeight } = view.canvas
-      const seen = world?.floorPoint(clientWidth / 2, clientHeight / 2, room)
+      const seen = world?.floorPoint(
+        clientWidth / 2,
+        clientHeight / 2,
+        room,
+        mainFloor,
+      )
       if (seen?.room === room) return seen.point
       return world?.floorMiddle(room) ?? [0, 0, 0]
     },

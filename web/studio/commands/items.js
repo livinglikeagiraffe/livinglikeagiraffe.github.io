@@ -40,8 +40,11 @@ export function itemCommands(ctx) {
     const axis = stage.screenAxis(find(id).room, key)
     if (axis) change((d) => ops.nudge(ops.find(d, 'items', id), axis, step))
   }
+  const raise = (id, step) =>
+    change((d) => ops.nudge(ops.find(d, 'items', id), ops.UP, step))
   return Object.freeze({
     kindName,
+    lift: ctx.lift,
     add,
     patch: (id, values, temporary) => patch('items', id, values, temporary),
     /** Colours and finishes the server accepts for a kind of furniture. */
@@ -52,12 +55,12 @@ export function itemCommands(ctx) {
       },
     moveToRoom(id, room) {
       change((d) =>
-        ops.moveToRoom(d, id, room, ctx.landing(room, find(id).position[1])),
+        ops.moveToRoom(d, id, room, ctx.landing(room, ctx.lift(find(id)))),
       )
       stage.frame({ type: 'item', id })
     },
     /** Keeps where a drag left the furniture, or a copy of it. */
-    place(id, values, { copy }) {
+    place(id, values, { copy } = {}) {
       const moved = values.room && values.room !== find(id).room
       if (copy) {
         const next = ctx.newId()
@@ -69,6 +72,6 @@ export function itemCommands(ctx) {
       } else patch('items', id, values)
       if (moved) ctx.movedTo(values.room)
     },
-    verbs: () => ({ duplicate, remove, rotate, nudge }),
+    verbs: () => ({ duplicate, remove, rotate, nudge, raise }),
   })
 }

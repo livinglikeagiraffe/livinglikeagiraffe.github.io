@@ -13,7 +13,12 @@ import { pointerInput } from './pointer.js'
 import { previewLayout } from './preview.js'
 import { publishControl } from './publish.js'
 import { keepSession, showConnected, showLogin } from './session.js'
-import { createShell, createSurfaces, selectionToolbar } from './shell.js'
+import {
+  createShell,
+  createSurfaces,
+  heightHandle,
+  selectionToolbar,
+} from './shell.js'
 import { runShortcut } from './shortcuts.js'
 import { createStage } from './stage.js'
 import { openVersions } from './versions.js'
@@ -343,6 +348,7 @@ async function openStudio(record) {
       { ...record, sourceLights, layout: draft.layout },
       pointerInput(editor, {
         toolbar: selectionToolbar(editor),
+        heightHandle: (onGrab) => heightHandle(editor, onGrab),
         onLightMoved: (position) =>
           showLightPosition(shell.inspector, position),
       }),

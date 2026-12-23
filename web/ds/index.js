@@ -6,6 +6,7 @@ export { Icon, iconNames } from './icon.js'
 export {
   Button,
   IconButton,
+  DragHandle,
   ButtonGroup,
   BUTTON_VARIANTS,
   BUTTON_SIZES,

@@ -1404,9 +1404,10 @@ async function openScene(
      * Where the pointer's ray meets the floor plane of the room under it, as
      * `{ room, point }` in that room's own coordinates, or null when the ray
      * misses every room. Walls and props in front of the floor are ignored,
-     * so a character is placed where the operator sees the floor.
+     * so a character is placed where the operator sees the floor. `level(id)`
+     * is how high a room's floor lies above its origin.
      */
-    floorPoint(x, y, prefer) {
+    floorPoint(x, y, prefer, level = () => 0) {
       const ray = scene.createPickingRay(x, y, Matrix.Identity(), camera)
       if (Math.abs(ray.direction.y) < 1e-6) return null
       const at = (height) =>
@@ -1425,7 +1426,9 @@ async function openScene(
         if (roomFocus && !roomFocus.allows(id)) continue
         const room = rooms.get(id)
         const matrix = room.computeWorldMatrix(true)
-        const p = at(matrix.getTranslation().y)
+        const p = at(
+          Vector3.TransformCoordinates(new Vector3(0, level(id), 0), matrix).y,
+        )
         if (!inside(p, id)) continue
         return {
           room: id,

@@ -44,6 +44,8 @@ export function routeTerrain(world, { model, height }) {
     return planned
   }
   return Object.freeze({
+    /** The height of the floor of `room` over [x, z], in the room's axes. */
+    floorAt: (room, x, z) => terrain.walkMap(room)?.floorAt(x, z) ?? 0,
     /**
      * Plans again, in `layout`, every route whose plan was made on other
      * grounds. Returns the ids of the characters whose path changed.

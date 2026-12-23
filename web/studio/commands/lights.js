@@ -93,7 +93,7 @@ export function lightCommands(ctx, catalog) {
     select({ type: 'light', id }, { frame: true })
   }
   function moveToRoom(id, room) {
-    set(id, { room, position: ctx.landing(room, find(id).position[1]) })
+    set(id, { room, position: ctx.landing(room, ctx.lift(find(id))) })
     stage.frame({ type: 'light', id })
   }
   function remove(id) {

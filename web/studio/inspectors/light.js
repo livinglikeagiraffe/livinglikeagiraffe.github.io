@@ -13,7 +13,7 @@ import {
   SwatchPicker,
   Toggle,
 } from '../../ds/index.js'
-import { objectActions, roomRow, titleInput, vectorRow } from './shared.js'
+import { objectActions, placeRows, roomRow, titleInput } from './shared.js'
 
 const axes = ['X', 'Y', 'Z']
 
@@ -185,8 +185,7 @@ function placement({ light, editor, set, source, original }) {
         roomRow(editor, '조명 위치 기준 방', light.room, (room) =>
           lights.moveToRoom(light.id, room),
         ),
-      vectorRow(
-        '위치',
+      ...placeRows(
         {
           value: light.position,
           names: axes.map((axis) => '조명 위치 ' + axis),

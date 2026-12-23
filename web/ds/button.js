@@ -140,6 +140,51 @@ export function IconButton(props) {
   return node
 }
 
+/**
+ * A handle on the canvas that is dragged up and down to change one value.
+ * The view places it and does the dragging; `show(text)` writes the value
+ * beside it, and an empty text takes that away. `onStep(1 | -1)` is an arrow
+ * key pressed on it.
+ */
+export function DragHandle(props) {
+  const o = options('DragHandle', props, {
+    label: is.string().required,
+    icon: is.string().required,
+    shortcut: is.string(),
+    className: is.string(),
+    onGrab: is.func().required,
+    onStep: is.func().required,
+  })
+  const value = el('output', { class: 'ui-drag-handle__value' })
+  const grip = el(
+    'button',
+    {
+      type: 'button',
+      class: 'ui-drag-handle__grip',
+      'aria-label': o.label,
+      title: o.label + (o.shortcut ? ' (' + o.shortcut + ')' : ''),
+      onpointerdown: o.onGrab,
+      onkeydown(e) {
+        const by = { ArrowUp: 1, ArrowDown: -1 }[e.key]
+        if (!by || e.altKey) return
+        e.preventDefault()
+        o.onStep(by)
+      },
+    },
+    Icon(o.icon, 'sm'),
+  )
+  const node = el(
+    'div',
+    { class: cx('ui-drag-handle', viewClass('DragHandle', o.className)) },
+    grip,
+    value,
+  )
+  node.show = (text) => {
+    if (value.textContent !== text) value.textContent = text
+  }
+  return node
+}
+
 /** Groups related buttons. `attached` joins them into one segmented shape. */
 export function ButtonGroup(props) {
   const o = options('ButtonGroup', props, {

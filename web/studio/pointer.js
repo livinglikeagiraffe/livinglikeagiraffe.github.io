@@ -6,22 +6,25 @@ import * as ops from './edit-ops.js'
 // here, and what a click means by the current mode (see modes.js).
 
 /**
- * `toolbar` floats over the selection. `onLightMoved(position)` follows a
+ * `toolbar` floats over the selection and `heightHandle(onGrab)` makes the
+ * handle beside it. `onLightMoved(position)` follows a
  * light while it is dragged.
  */
-export function pointerInput(editor, { toolbar, onLightMoved }) {
+export function pointerInput(editor, { toolbar, heightHandle, onLightMoved }) {
   const { draft, modes, stage, state } = editor
   const find = (list, id) => ops.find(draft.layout, list, id)
   const selected = (type) =>
     state.selection.type === type ? state.selection.id : null
   return Object.freeze({
     toolbar,
+    heightHandle,
     layout: () => draft.layout,
     light: editor.lights.find,
     isSource: editor.lights.isSource,
     character: (id) => find('characters', id),
     modelRoot: stage.modelRoot,
     fits: (e) => snapping(state, e),
+    floorHeight: stage.floorHeight,
     /** A press on nothing lets go of the selection, one scope at a time. */
     select: (selection) =>
       selection

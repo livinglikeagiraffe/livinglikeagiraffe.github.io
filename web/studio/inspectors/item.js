@@ -10,6 +10,7 @@ import {
   claySection,
   objectActions,
   palette,
+  placeRows,
   roomRow,
   scaleRow,
   spotsSection,
@@ -50,7 +51,8 @@ function placement(item, editor, set) {
       roomRow(editor, '방', item.room, (room) =>
         editor.items.moveToRoom(item.id, room),
       ),
-      vectorRow('위치', {
+      ...placeRows({
+        lift: editor.items.lift(item),
         value: item.position,
         names: ['위치 X', '높이', '위치 Z'],
         keys: ['x', 'y', 'z'],

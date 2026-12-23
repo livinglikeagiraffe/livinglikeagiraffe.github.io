@@ -42,19 +42,24 @@ export function createCommands(base, { sourceLights, cloud, onLibrary }) {
      * origin may lie outside it.
      */
     landing(room, height = 0) {
-      const [x, , z] = stage.landing(room)
-      return [ops.snap(x), height, ops.snap(z)]
+      const [x, , z] = stage.landing(room).map((v) => ops.snap(v))
+      return [x, ops.round(stage.floorHeight(room, x, z) + height), z]
     },
+    /** How far above the floor of its room something placed stands. */
+    lift: ({ room, position: [x, y, z] }) =>
+      ops.round(y - stage.floorHeight(room, x, z)),
     /**
-     * The floor under the pointer as `{ room, position }` at the height of
-     * `c`, or null. Follows the grid like a drag does.
+     * The floor under the pointer as `{ room, position }`, as far above it as
+     * `c` stands, or null. Follows the grid like a drag does.
      */
     floorAt(at, c, e) {
       const hit = c && stage.floorPoint(at, c.room)
       if (!hit) return null
       const align = snapping(state, e) ? ops.snap : ops.round
-      const [x, , z] = hit.point
-      return { room: hit.room, position: [align(x), c.position[1], align(z)] }
+      const x = align(hit.point[0])
+      const z = align(hit.point[2])
+      const y = stage.floorHeight(hit.room, x, z) + ctx.lift(c)
+      return { room: hit.room, position: [x, ops.round(y), z] }
     },
   })
   const library = libraryCommands(ctx, { cloud, onChange: onLibrary })

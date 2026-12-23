@@ -51,15 +51,17 @@ export function characterCommands(ctx, library) {
     patch('characters', id, { yaw: ops.wrapAngle(find(id).yaw + deg) })
   function nudge(id, key, step) {
     const axis = stage.screenAxis(find(id).room, key)
-    if (!axis) return
-    const { position } = find(id)
-    const moved = { position }
+    if (axis) shift(id, axis, step)
+  }
+  const raise = (id, step) => shift(id, ops.UP, step)
+  function shift(id, axis, step) {
+    const moved = { position: find(id).position }
     ops.nudge(moved, axis, step)
     place(id, moved)
   }
   /** Where `c` stands once it is in `room`. */
   const standing = (c, room) =>
-    room === c.room ? c.position : ctx.landing(room, c.position[1])
+    room === c.room ? c.position : ctx.landing(room, ctx.lift(c))
   /** Opens 캐릭터 편집 for a placed character, on tab `tab`. */
   function openEditor(id, tab = 'look') {
     select(sel(id))
@@ -123,6 +125,7 @@ export function characterCommands(ctx, library) {
 
   const model = (c) => characterModel(library.value, c)
   return Object.freeze({
+    lift: ctx.lift,
     add,
     place,
     openEditor,
@@ -195,6 +198,6 @@ export function characterCommands(ctx, library) {
         },
       })
     },
-    verbs: () => ({ duplicate, remove, rotate, nudge }),
+    verbs: () => ({ duplicate, remove, rotate, nudge, raise }),
   })
 }

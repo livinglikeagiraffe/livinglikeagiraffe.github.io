@@ -338,7 +338,8 @@
     bottom: var(--space-3);
   }
   /* What marks the scene has no meaning over a card, a page or a model. */
-  .studio:not([data-area='scene']) :is(.stage__markers, .float-tools) {
+  .studio:not([data-area='scene'])
+    :is(.stage__markers, .float-tools, .height-handle) {
     visibility: hidden;
   }
 
@@ -401,6 +402,11 @@
     position: absolute;
     z-index: var(--z-overlay);
     transform: translate(-50%, -100%);
+  }
+  .height-handle {
+    position: absolute;
+    z-index: var(--z-overlay);
+    transform: translateY(-50%);
   }
   .stage.is-dragging .float-tools {
     display: none;

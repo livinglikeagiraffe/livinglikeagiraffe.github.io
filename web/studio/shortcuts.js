@@ -8,7 +8,7 @@ export const cmd = mac ? '⌘' : 'Ctrl+'
 /** Redo, written for this keyboard. */
 export const redoKeys = cmd + (mac ? '⇧Z' : 'Shift+Z')
 const held = mac ? '⌘' : 'Ctrl'
-const alt = mac ? '⌥' : 'Alt'
+export const alt = mac ? '⌥' : 'Alt'
 
 const plain = (e) => !e.metaKey && !e.ctrlKey
 const withCmd = (e) => e.metaKey || e.ctrlKey
@@ -64,6 +64,19 @@ const keys = [
     run: (editor) => (editor.can('remove') ? editor.act('remove') : false),
   },
   {
+    keys: alt + '↑ · ' + alt + '↓',
+    says: GRID + 'm씩 올리고 내리기, Shift를 누르면 1m',
+    on: (e) =>
+      plain(e) && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'),
+    run: (editor, e) =>
+      editor.can('raise')
+        ? editor.act(
+            'raise',
+            (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 1 : GRID),
+          )
+        : false,
+  },
+  {
     keys: '방향키',
     says: GRID + 'm씩 옮기기, Shift를 누르면 1m',
     on: (e) => plain(e) && e.key.startsWith('Arrow'),
@@ -106,6 +119,7 @@ const save = {
 /** What the pointer does on the canvas (see canvas.js). */
 const gestures = [
   { keys: '끌기', says: '가구·캐릭터·조명·클릭 영역 옮기기' },
+  { keys: '↕ 손잡이 끌기', says: '고른 가구·캐릭터의 높이' },
   { keys: alt + ' + 끌기', says: '가구를 복제하며 옮기기' },
   { keys: held + ' + 끌기', says: '격자 맞춤을 잠시 바꾸기' },
   { keys: '빈 곳 끌기', says: '화면 이동' },

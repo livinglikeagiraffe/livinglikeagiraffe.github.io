@@ -56,6 +56,7 @@ import {
   Newspaper,
   Rotate3d,
   Move3d,
+  MoveVertical,
   Focus,
 } from 'lucide'
 import { DesignSystemError } from './contract.js'
@@ -91,6 +92,7 @@ const glyphs = Object.freeze({
   library: Boxes,
   more: Ellipsis,
   move: Move3d,
+  height: MoveVertical,
   rotate: Rotate3d,
   scene: Box,
   solo: Focus,
