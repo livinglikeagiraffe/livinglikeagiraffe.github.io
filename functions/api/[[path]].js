@@ -628,7 +628,7 @@ export async function onRequest(ctx) {
 function failure(e) {
     if (/^D1_/.test(e.message)) {
       console.error(e.message)
-      return json({ error: '저장소 요청을 완료할 수 없습니다.' }, 503)
+      return json({ error: '저장소가 잠시 응답하지 않았습니다. 조금 뒤에 다시 시도하세요.' }, 503)
     }
     return json({ error: e.message, retry: e.retry, outdated: e.outdated }, e.status || 400)
 }

@@ -26,13 +26,13 @@ const model =
 if (!/^(initial|[a-f0-9-]{36})$/.test(model)) throw Error('모델 ID 확인 필요')
 
 const name = 'editor/' + model
-const stored = () =>
+const stored = (file) =>
   Buffer.concat(
     rows(
-      'SELECT content FROM files WHERE name=' + quote(name) + ' ORDER BY part',
+      'SELECT content FROM files WHERE name=' + quote(file) + ' ORDER BY part',
     ).map((part) => Buffer.from(part.content, 'base64')),
   )
-const before = stored()
+const before = stored(name)
 const [setting] = rows(
   'SELECT value FROM settings WHERE name=' + quote('catalog/' + model),
 )
@@ -46,15 +46,19 @@ const out = path.join(
 const work = path.join(out, 'work')
 fs.mkdirSync(work, { recursive: true })
 const source = path.join(out, 'source.blend')
-wrangler(
-  'r2',
-  'object',
-  'get',
-  BUCKET + '/source/' + model,
-  '--file',
-  source,
-  '--remote',
-)
+// Files from before R2 stay in D1 until their last version is gone.
+const early = stored('source/' + model)
+if (early.length) fs.writeFileSync(source, early)
+else
+  wrangler(
+    'r2',
+    'object',
+    'get',
+    BUCKET + '/source/' + model,
+    '--file',
+    source,
+    '--remote',
+  )
 console.log('편집용 월드 굽기', model)
 const output = path.join(out, 'editor.glb')
 await renderEditor(
@@ -84,6 +88,6 @@ wrangler(
   '--file',
   path.join(out, 'refresh.sql'),
 )
-if (!stored().equals(after))
+if (!stored(name).equals(after))
   throw Error('올린 파일이 다릅니다. restore.sql로 되돌리세요: ' + out)
 console.log('교체했습니다.')
