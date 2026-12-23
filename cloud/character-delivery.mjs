@@ -7,7 +7,7 @@ import {
   publicationRecipes,
 } from '../shared/character-delivery.mjs'
 import { characterProduct } from '../shared/character-product.mjs'
-import { asset, commit, reject } from './state.mjs'
+import { asset, commit, reject, waitingDeadline } from './state.mjs'
 
 export const characterByteLimit = 32 * 1024 * 1024
 const prefix = 'character-delivery/'
@@ -115,7 +115,7 @@ export async function planEditorBuild(db, previous, listing, secret) {
     kind: 'characters',
     recipes,
     token: secret(),
-    deadline: Date.now() + 7200000,
+    deadline: waitingDeadline(),
     status: '대기',
   }
 }

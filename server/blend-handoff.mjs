@@ -10,8 +10,8 @@ export function writeSceneInput(snapshot, dir, band) {
   )
   return input
 }
-export async function exportHandoff(snapshot, source, dir) {
+export async function exportHandoff(snapshot, source, dir, signal) {
   fs.mkdirSync(dir, { recursive: true })
-  await blender('download', source, dir, writeSceneInput(snapshot, dir))
+  await blender('download', source, dir, writeSceneInput(snapshot, dir), signal)
   return path.join(dir, 'world.blend')
 }

@@ -681,6 +681,31 @@ test('도우미가 만든 전달 파일만 검토·발행하고 기존 동작 ID
   assert.equal((await world(db)).state.job.status, '실패')
   const rebuilt = await (await admin('reviews', 'POST', JSON.stringify({revision:'outfit-only'}))).json()
   assert.notEqual(rebuilt.job, fresh.id)
+
+  // The helper baking for the editor keeps asking whether it still should.
+  const { token: secret } = (await world(db)).state.job
+  const attempt = {}
+  const baking = (action, method = 'GET') =>
+    dispatch(
+      new Request(origin + '/api/helper/' + rebuilt.job + '/' + action, {
+        method,
+        headers: {
+          Authorization: 'Bearer ' + secret,
+          'X-Publisher-Version': publisherVersion,
+          ...attempt,
+        },
+      }),
+    )
+  const waiting = (await world(db)).state.job.deadline
+  attempt['X-Publisher-Attempt'] = (await (await baking('start', 'POST')).json()).attempt
+  assert.ok((await world(db)).state.job.deadline > waiting + 3600000)
+  assert.equal((await baking('wanted')).status, 200)
+  const cancel = (job) => admin('reviews/cancel', 'POST', JSON.stringify({ job }))
+  await cancel(fresh.id)
+  assert.equal((await baking('wanted')).status, 200)
+  await cancel(rebuilt.job)
+  assert.equal((await baking('wanted')).status, 403)
+  assert.equal((await world(db)).state.job, null)
 })
 
 test('Blender 후보와 실제 적용이 같은 안내 표시를 사용하고 직전 초안을 보존한다', async () => {

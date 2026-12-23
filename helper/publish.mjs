@@ -6,11 +6,8 @@ import { buildCharacter } from '../server/build-character.mjs'
 import { blender } from '../server/blender.mjs'
 import { renderEditor } from '../server/render-editor.mjs'
 import { renderVisitor } from '../server/render-visitor.mjs'
-import {
-  publisherVersion,
-  studioOrigin,
-  taskURL,
-} from '../shared/helper-connection.mjs'
+import { studioTask } from './studio-task.mjs'
+import { studioOrigin } from '../shared/helper-connection.mjs'
 
 export async function publish(
   ticket,
@@ -23,41 +20,20 @@ export async function publish(
     localURL.hostname === '127.0.0.1'
       ? localURL.origin
       : studioOrigin
-  const url = taskURL(ticket, origin)
-  const headers = {
-    'X-Publisher-Version': publisherVersion,
-    ...(claimWaiting ? { 'X-Publisher-Claim': 'waiting' } : {}),
-    Authorization: 'Bearer ' + url.hash.slice(1),
-  }
-  url.hash = ''
-  async function request(action, method, body) {
-    const response = await fetch(url.href + '/' + action, {
-      method,
-      body,
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(120000),
-    })
-    if (!response.ok)
-      throw Error(
-        (await response.json().catch(() => null))?.error ||
-          '요청 실패 ' + response.status,
-      )
-    return response
-  }
+  const task = studioTask(ticket, origin)
+  const { request, signal } = task
   const {
-    attempt,
     snapshot,
     rooms,
     kind,
     publication,
     reuseLighting,
     characters = [],
-  } = await (await request('start', 'POST')).json()
-  headers['X-Publisher-Attempt'] = attempt
+  } = await task.start(claimWaiting)
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'giraffe-publish-'))
   try {
     for (const [index, { key, recipe }] of characters.entries()) {
+      signal.throwIfAborted()
       onStage('캐릭터 최적화 ' + (index + 1) + ' / ' + characters.length)
       const path = 'characters/' + key
       const source = await (
@@ -77,7 +53,7 @@ export async function publish(
     )
     if (kind === 'inspect') {
       onStage('Blender 파일 확인 중')
-      await blender('inspect', source, work)
+      await blender('inspect', source, work, undefined, signal)
       const bytes = await fs.readFile(path.join(work, 'catalog.json'))
       const catalog = JSON.parse(bytes)
       if (catalog.handoff !== publication)
@@ -90,6 +66,7 @@ export async function publish(
         output,
         catalog.rooms.map((r) => r.id),
         (percent) => onStage('검토용 조명 굽기', percent),
+        signal,
       )
       const length = Buffer.alloc(4)
       length.writeUInt32BE(bytes.length)
@@ -104,7 +81,7 @@ export async function publish(
       )
     } else if (reuseLighting) {
       onStage('기존 조명 사용 · Blender 파일 준비 중')
-      const blend = await exportHandoff(snapshot, source, work)
+      const blend = await exportHandoff(snapshot, source, work, signal)
       await request('blend', 'PUT', await fs.readFile(blend))
       await request('reuse', 'POST')
     } else {
@@ -121,7 +98,7 @@ export async function publish(
             )
           else onStage('모델 최적화 중')
         },
-        undefined,
+        signal,
         true,
       )
       onStage('완성된 파일 올리는 중')
@@ -141,6 +118,7 @@ export async function publish(
     ).catch(() => {})
     throw error
   } finally {
+    task.close()
     await fs.rm(work, { recursive: true, force: true })
   }
 }

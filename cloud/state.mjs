@@ -10,6 +10,12 @@ import { publishedState } from '../server/world-views.mjs'
 export function reject(status, message) {
   throw Object.assign(new Error(message), { status })
 }
+// How long a helper's permission for one job lasts: while nobody has taken it,
+// and once a computer works on it. Slow ones bake for hours, and an editor can
+// cancel or take over a job at any time.
+export const waitingDeadline = () => Date.now() + 2 * 3600000
+export const workingDeadline = () => Date.now() + 8 * 3600000
+
 export async function world(db) {
   const row = await db
     .prepare('SELECT version,data FROM world WHERE id=1')

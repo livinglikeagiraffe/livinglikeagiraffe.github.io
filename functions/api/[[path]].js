@@ -40,6 +40,8 @@ import {
   readVersion,
   saveDraft,
   world,
+  waitingDeadline,
+  workingDeadline,
   useLargeFiles,
   largeFile,
   largeFileLimit,
@@ -138,7 +140,7 @@ async function helper(db, req, route, current) {
     ['start', 'blend', 'result', 'reuse', 'characters'].includes(action) &&
     req.headers.get('X-Publisher-Version') !== publisherVersion
   )
-    reject(409, '스튜디오에서 최신 발행 도우미를 다시 내려받으세요.')
+    reject(409, '작업하는 동안 스튜디오가 업데이트되었습니다. 다시 시도하세요.')
   if (action === 'start' && req.method === 'POST') {
     if (j.attempt && req.headers.get('X-Publisher-Claim') === 'waiting')
       reject(
@@ -151,6 +153,7 @@ async function helper(db, req, route, current) {
       [field]: {
         ...j,
         attempt,
+        deadline: workingDeadline(),
         status: inspecting ? '파일 확인 중' : preparing ? '최적화' : '베이크',
       },
     })
@@ -169,6 +172,8 @@ async function helper(db, req, route, current) {
   }
   if (!equal(req.headers.get('X-Publisher-Attempt'), j.attempt))
     reject(409, '다른 도우미가 이 작업을 이어받았습니다.')
+  // The checks above already refused a job nobody wants any more.
+  if (action === 'wanted' && req.method === 'GET') return json({ ok: true })
   if (!inspecting && action === 'characters') {
     if (!j.attempt) reject(409, '먼저 작업을 시작하세요.')
     const result = await characterTransfer(
@@ -541,10 +546,17 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       ...(reusable && { reuseAsset: reusable.asset }),
       status: '대기',
       token: secret(),
-      deadline: Date.now() + 2 * 3600000,
+      deadline: waitingDeadline(),
     }
     await commit(db, version, { ...state, job: next })
     return json({ job: next.id }, 202)
+  }
+  // The helper notices within seconds and stops baking.
+  if (route === 'admin/reviews/cancel' && method === 'POST') {
+    const { job: id } = await input(req)
+    if (job?.id === id && active(job))
+      await commit(db, version, { ...state, job: null })
+    return json({ ok: true })
   }
   const review = /^admin\/reviews\/([^/]+)(?:\/(asset|publish))?$/.exec(route)
   if (review) {

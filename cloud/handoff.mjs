@@ -1,4 +1,4 @@
-import { asset, commit, largeFile, largeFileLimit, reject, saveDraft } from './state.mjs'
+import { asset, commit, largeFile, largeFileLimit, reject, saveDraft, waitingDeadline } from './state.mjs'
 import {
   compareHandoff,
   handoffCandidate,
@@ -54,7 +54,7 @@ export async function uploadedScene(db, current, req, route, io) {
       status: '대기',
       kind: 'inspect',
       token: secret(),
-      deadline: Date.now() + 2 * 3600000,
+      deadline: waitingDeadline(),
     }
     await commit(
       db,

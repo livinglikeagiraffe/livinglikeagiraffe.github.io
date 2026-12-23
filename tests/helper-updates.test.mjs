@@ -1,0 +1,166 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { setImmediate as turn } from 'node:timers/promises'
+import { updates } from '../helper/updates.mjs'
+import { Installation } from '../helper/installation.mjs'
+import { progress } from '../helper/job-progress.mjs'
+import { studioTask } from '../helper/studio-task.mjs'
+
+test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔 새 릴리스를 확인한다', async () => {
+  let time = 0,
+    latest = 'a',
+    installs = 0,
+    restarts = 0
+  const notice = updates({
+    id: 'a',
+    version: '13',
+    now: () => time,
+    install: async (onStage) => {
+      installs++
+      onStage('Blender를 내려받는 중')
+      await turn()
+      if (latest === 'broken') throw Error('인터넷 연결을 확인하세요.')
+      return latest
+    },
+    restart: async () => restarts++,
+  })
+  assert.equal(notice('13'), undefined)
+  assert.equal(notice('13'), undefined)
+  await turn()
+  await turn()
+  assert.deepEqual([installs, restarts], [1, 0])
+  // Right after a routine look, a studio that moved on is still served at once.
+  latest = 'broken'
+  notice('14')
+  assert.deepEqual(notice('14'), { stage: 'Blender를 내려받는 중' })
+  await turn()
+  await turn()
+  assert.deepEqual(notice('14'), { error: '인터넷 연결을 확인하세요.' })
+  assert.equal(installs, 2)
+  latest = 'b'
+  time += 15000
+  notice('14')
+  await turn()
+  await turn()
+  assert.deepEqual([installs, restarts], [3, 1])
+})
+
+test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는 것만 지운다', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-root-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const home = new Installation(root)
+  let built = 0
+  const build = (dir) => {
+    built++
+    fs.writeFileSync(path.join(dir, 'tool'), '')
+  }
+  await assert.rejects(
+    home.part('python-1', (dir) => {
+      build(dir)
+      throw Error('끊김')
+    }),
+  )
+  await home.part('python-1', build)
+  await home.part('python-1', build)
+  assert.equal(built, 2)
+  await home.part('python-0', build)
+  for (const id of ['old', 'new']) {
+    fs.mkdirSync(home.release(id), { recursive: true })
+    fs.writeFileSync(path.join(home.release(id), 'parts.json'), '["python-1"]')
+  }
+  fs.mkdirSync(path.join(root, 'install.AbCd1234'))
+  fs.symlinkSync(
+    path.join(root, 'install.AbCd1234'),
+    path.join(root, '0123456789abcdef0123'),
+  )
+  for (const name of ['connection.key', 'login-choice', 'mine.txt'])
+    fs.writeFileSync(path.join(root, name), '')
+  assert.equal(home.current, null)
+  await home.sweep()
+  assert.ok(fs.existsSync(path.join(root, 'install.AbCd1234')))
+  home.activate('new', process.execPath)
+  await home.sweep()
+  assert.deepEqual(fs.readdirSync(root).sort(), [
+    'connection.key',
+    'current.json',
+    'login-choice',
+    'mine.txt',
+    'parts',
+    'releases',
+  ])
+  assert.deepEqual(fs.readdirSync(path.join(root, 'releases')), ['new'])
+  assert.deepEqual(fs.readdirSync(path.join(root, 'parts')), ['python-1'])
+})
+
+test('설치는 한 번에 하나만 하고 앞 사람이 끝나면 이어진다', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-root-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const order = []
+  let release
+  const first = new Installation(root).exclusively(
+    () => new Promise((resolve) => (release = resolve)),
+  )
+  const second = new Installation(root).exclusively(() => order.push('second'))
+  await turn()
+  order.push('first')
+  release()
+  await Promise.all([first, second])
+  assert.deepEqual(order, ['first', 'second'])
+})
+
+test('굽는 속도로 남은 시간을 짐작하고 단계가 바뀌면 다시 잰다', () => {
+  let time = 0
+  const job = progress(() => time)
+  job.at('조명 굽기', 2)
+  time = 60000
+  job.at('조명 굽기', 4)
+  assert.equal(job.view.minutesLeft, undefined)
+  time = 300000
+  job.at('조명 굽기', 12)
+  assert.deepEqual(job.view, {
+    stage: '조명 굽기',
+    bakePercent: 12,
+    minutesLeft: 44,
+  })
+  job.at('모델 최적화 중')
+  assert.deepEqual(job.view, { stage: '모델 최적화 중' })
+})
+
+test('잠깐 끊긴 연결은 다시 시도하고 필요 없어진 작업은 멈춘다', async (t) => {
+  const answers = {
+    start: [[200, { attempt: 'mine' }]],
+    result: [[503, {}], 'cut', [200, {}]],
+    wanted: [[200, {}], 'cut', [403, { error: '장면이 바뀌었습니다.' }]],
+  }
+  const seen = []
+  const server = http.createServer((req, res) => {
+    const action = req.url.split('/').pop()
+    seen.push([action, req.headers['x-publisher-attempt']])
+    const answer = answers[action].shift()
+    if (answer === 'cut') return req.socket.destroy()
+    res.writeHead(answer[0], { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(answer[1]))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const task = studioTask(
+    origin + '/api/helper/' + randomUUID() + '#' + 'a'.repeat(64),
+    origin,
+    { delays: [1, 1], every: 10 },
+  )
+  await task.start(true)
+  await task.request('result', 'PUT', Buffer.from('baked'))
+  assert.equal(seen.filter(([action]) => action === 'result').length, 3)
+  if (!task.signal.aborted) await once(task.signal, 'abort')
+  assert.throws(() => task.signal.throwIfAborted(), /장면이 바뀌었습니다/)
+  assert.ok(seen.slice(1).every(([, attempt]) => attempt === 'mine'))
+  task.close()
+})
