@@ -10,6 +10,7 @@ from math import ceil, sqrt
 import bpy
 from mathutils import Vector
 from bake import report_percent
+from device import on_fastest_device
 from model import AXIS, wrap_mesh_anchors, export_glb
 from lighten import lighten, drop_unseen, face_away
 from surfaces import beam_profile
@@ -86,7 +87,6 @@ def render_band(scene, out, index):
     render.image_settings.color_mode = 'RGBA' if render.film_transparent else 'RGB'
     render.image_settings.color_depth = '8'
     render.image_settings.color_management = 'FOLLOW_SCENE'
-    scene.cycles.device = 'CPU'
     render.filepath = str((out / f'plate-{index}.png').resolve())
 
     def progress(stats, *_):
@@ -99,7 +99,7 @@ def render_band(scene, out, index):
 
     bpy.app.handlers.render_stats.append(progress)
     try:
-        bpy.ops.render.render(write_still=True)
+        on_fastest_device(scene, lambda: bpy.ops.render.render(write_still=True))
     finally:
         bpy.app.handlers.render_stats.remove(progress)
 

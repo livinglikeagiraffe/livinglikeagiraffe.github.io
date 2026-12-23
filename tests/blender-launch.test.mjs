@@ -206,3 +206,30 @@ test(
     assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' })
   },
 )
+
+test(
+  '그래픽 처리 중에 갑자기 꺼지면 발행 그림만 CPU로 한 번 더 굽는다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const runtime = await fakeBlender(
+      t,
+      `echo "$1:$RIRAGI_DEVICE" >> "$3/runs"
+[ "$RIRAGI_DEVICE" = CPU ] || kill -BUS $$
+`,
+    )
+    const { blender } = await runtime.load('server/blender.mjs')
+    const source = path.join(runtime.root, 'source.blend')
+    await fs.writeFile(source, '')
+    const runs = async (dir) =>
+      (await fs.readFile(path.join(dir, 'runs'), 'utf8')).trim().split('\n')
+
+    const plate = path.join(runtime.root, 'plate')
+    await blender('publish', source, plate)
+    assert.deepEqual(await runs(plate), ['publish:', 'publish:CPU'])
+
+    const studio = path.join(runtime.root, 'studio')
+    await assert.rejects(blender('studio', source, studio), /갑자기 종료/)
+    assert.deepEqual(await runs(studio), ['studio:'])
+  },
+)

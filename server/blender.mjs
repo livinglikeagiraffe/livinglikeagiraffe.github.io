@@ -11,10 +11,16 @@ const runtime = fileURLToPath(new URL('../', import.meta.url))
 const venv = path.join(runtime, '.venv')
 const python = path.join(venv, 'bin', 'python')
 const worker = path.join(runtime, 'world', 'worker.py')
+// Cycles compiles its graphics programs once per computer, which takes minutes.
+// Every job has a home of its own, so they are kept here between jobs. macOS
+// keeps its half in a system folder; the suffix names one apart from other apps.
+const programs = path.join(os.homedir(), 'Library', 'Caches', 'Giraffe Studio')
+const metalSuffix = 'giraffe-studio-worker'
 const quote = (value) => JSON.stringify(fs.realpathSync(value))
 // A slow computer may take hours for a large picture, so a worker is stopped for
-// standing still and never for the total time it needs.
-const stallTime = 15 * 60 * 1000
+// standing still and never for the total time it needs. Compiling the graphics
+// programs looks the same as standing still; a busy M1 Pro took over 8 minutes.
+const stallTime = 30 * 60 * 1000
 export async function blender(
   mode,
   source,
@@ -27,14 +33,22 @@ export async function blender(
   fs.mkdirSync(dir, { recursive: true })
   const stall = new AbortController()
   const watchdog = awakeTimer(patience, () => stall.abort())
-  const work = () =>
+  const run = (device) =>
     runBlender(
       mode,
       source,
       dir,
       input,
       signal ? AbortSignal.any([signal, stall.signal]) : stall.signal,
+      device,
     )
+  // A graphics driver can take the whole worker down, which it cannot catch.
+  const work = () =>
+    run().catch((error) => {
+      if (!error.crashed || !mode.startsWith('publish')) throw error
+      watchdog.restart()
+      return run('CPU')
+    })
   try {
     if (!onBakePercent) return await work()
     return await reportingPercent(dir, work, (percent) => {
@@ -130,7 +144,7 @@ function failure({ code, signal, stderr = '' }, tooLarge) {
     : 'Blender를 시작하지 못했습니다. 컴퓨터를 다시 시작한 뒤 다시 시도하세요.'
 }
 
-async function runBlender(mode, source, dir, input, signal) {
+async function runBlender(mode, source, dir, input, signal, device = '') {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'riragi-job-'))
   let running,
     tooLarge = false
@@ -152,8 +166,21 @@ async function runBlender(mode, source, dir, input, signal) {
     }
     if (process.platform !== 'darwin')
       throw Error('이 운영체제에는 사용할 수 있는 Blender 도우미가 없습니다.')
+    const caches = await exec('/usr/bin/getconf', ['DARWIN_USER_CACHE_DIR'])
+    const metal = path.join(caches.stdout.trim(), metalSuffix)
+    fs.mkdirSync(programs, { recursive: true })
+    fs.mkdirSync(metal, { recursive: true, mode: 0o700 })
     const prefix = path.dirname(path.dirname(fs.realpathSync(python)))
-    const reads = [venv, prefix, path.dirname(worker), source, dir, tmp]
+    const reads = [
+      venv,
+      prefix,
+      path.dirname(worker),
+      source,
+      dir,
+      tmp,
+      programs,
+      metal,
+    ]
     const except = (paths) =>
       paths.map((p) => '(require-not (subpath ' + quote(p) + '))').join('')
     const policy =
@@ -162,25 +189,24 @@ async function runBlender(mode, source, dir, input, signal) {
       except(reads) +
       '))' +
       '(deny file-write* (require-all ' +
-      except([dir, tmp]) +
+      except([dir, tmp, programs, metal]) +
       '(require-not (literal "/dev/null"))))'
-    running = exec(
-      '/usr/bin/sandbox-exec',
-      ['-p', policy, python, ...args],
-      {
-        signal,
-        cwd: tmp,
-        killSignal: 'SIGKILL',
-        maxBuffer: 16 * 1024 * 1024,
-        env: {
-          PATH: '/usr/bin:/bin',
-          HOME: tmp,
-          TMPDIR: tmp,
-          PYTHONDONTWRITEBYTECODE: '1',
-          PYTHONNOUSERSITE: '1',
-        },
+    running = exec('/usr/bin/sandbox-exec', ['-p', policy, python, ...args], {
+      signal,
+      cwd: tmp,
+      killSignal: 'SIGKILL',
+      maxBuffer: 16 * 1024 * 1024,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: tmp,
+        TMPDIR: tmp,
+        XDG_CACHE_HOME: programs,
+        DIRHELPER_USER_DIR_SUFFIX: metalSuffix,
+        RIRAGI_DEVICE: device,
+        PYTHONDONTWRITEBYTECODE: '1',
+        PYTHONNOUSERSITE: '1',
       },
-    )
+    })
     // macOS does not enforce RLIMIT_AS. Measure the separate Blender process.
     const watch = setInterval(async () => {
       try {
@@ -215,7 +241,9 @@ async function runBlender(mode, source, dir, input, signal) {
       e.signal ?? e.code ?? e.message,
       e.stderr?.slice(-6000) ?? '',
     )
-    throw Error(failure(e, tooLarge))
+    throw Object.assign(Error(failure(e, tooLarge)), {
+      crashed: process.platform === 'darwin' && !!e.signal && !tooLarge,
+    })
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
