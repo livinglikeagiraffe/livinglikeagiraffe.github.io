@@ -71,10 +71,28 @@ try {
       .dispatchEvent('click')
     await dialog.waitFor({ state: 'detached' })
   }
+  // Signing in from another tab is enough.
+  const topBar = page.locator('.save-status')
+  await topBar.getByText('다시 로그인').waitFor()
+  cloud.signedOut = false
+  await sees('조명 굽기 · 35%')
+  await topBar.getByText('저장됨').waitFor()
+  cloud.signedOut = true
+  await sees('로그인이 만료되었습니다')
   await press('다시 로그인')
   await answer()
   await openPanel()
   await sees('조명 굽기 · 35%')
+
+  // A helper that will be replaced still reports the job it is finishing.
+  Object.assign(bridge, {
+    version: 'older',
+    update: { stage: '하던 작업을 마치는 대로 업데이트합니다' },
+  })
+  bridge.jobs[cloud.job.id].bakePercent = 36
+  await sees('조명 굽기 · 36%')
+  assert.equal(await panel.getByText('업데이트').count(), 0)
+  Object.assign(bridge, { version: publisherVersion, update: undefined })
 
   // Someone else cancelled: nobody blames an edit.
   cloud.job.status = '취소'
@@ -112,6 +130,26 @@ try {
   await helper.getByText('캐릭터 최적화').waitFor()
   assert.deepEqual(bridge.runs, [false, true])
   cloud.characters = null
+
+  // The Blender dialog neither stands still nor hides that the session ended.
+  request('upload')
+  cloud.upload = true
+  await page
+    .getByRole('button', { name: 'Blender 파일' })
+    .dispatchEvent('click')
+  const files = page.getByRole('dialog', { name: 'Blender 파일' })
+  await files
+    .getByRole('button', { name: '이 컴퓨터에서 처리' })
+    .dispatchEvent('click')
+  await files.getByText('조명 굽기 · 34%').waitFor()
+  cloud.signedOut = true
+  await files.getByText('로그인이 만료되었습니다').waitFor()
+  await shoot('files-signed-out')
+  bridge.jobs[cloud.job.id].bakePercent = 80
+  cloud.signedOut = false
+  await files.getByText('조명 굽기 · 80%').waitFor()
+  await files.getByRole('button', { name: '닫기' }).dispatchEvent('click')
+  cloud.upload = false
 
   // A newer studio was released while this tab stayed open.
   Object.assign(bridge, { version: '99', update: { studioChanged: true } })

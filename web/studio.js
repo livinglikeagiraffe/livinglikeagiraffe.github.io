@@ -7,7 +7,7 @@ import {
 } from '../shared/source-lights.mjs'
 import { lightKinds } from '../shared/studio-lights.mjs'
 import './views/studio.css'
-import { app, api, onSignedOut, stage } from './ui.js'
+import { app, api, session, stage } from './ui.js'
 import {
   el,
   renderKeepingFocus,
@@ -363,7 +363,6 @@ export async function studio() {
     flush,
     revision: () => saved.id,
     onError: fail,
-    signIn,
     helper: cloud,
   })
 
@@ -583,8 +582,7 @@ export async function studio() {
   // ---- Session ----
   // The one place that asks for the key again. Whatever was asked for meanwhile
   // waits for the answer and then goes on.
-  let signedOut = false,
-    signingIn = null
+  let signingIn = null
   function signIn() {
     signingIn ??= new Promise((resolve) => {
       let done = false
@@ -604,12 +602,7 @@ export async function studio() {
         onClose() {
           signingIn = null
           resolve(done)
-          if (!done) return
-          signedOut = false
-          renderSave()
-          if (autosave.state === 'unauthorized')
-            autosave.flush().catch(() => {})
-          publish.refresh().catch(() => {})
+          if (done) publish.refresh().catch(() => {})
         },
       })
       dialog.open()
@@ -617,21 +610,18 @@ export async function studio() {
     })
     return signingIn
   }
-  // Saving and looking go on by themselves, so they only leave a button in the
-  // top bar instead of covering what someone is doing.
-  onSignedOut((path, method) => {
-    if (!path.startsWith('admin/')) return false
-    if (method !== 'GET' && path !== 'admin/draft') return signIn()
-    signedOut = true
+  session.host(signIn)
+  session.subscribe(() => {
     renderSave()
-    return false
+    if (!session.ended && autosave.state === 'unauthorized')
+      autosave.flush().catch(() => {})
   })
 
   function renderSave() {
     const s = autosave.state
     saveStatus.dataset.saveState = s
     saveStatus.title = autosave.error || '편집하면 초안에 자동으로 저장됩니다.'
-    if (saveStates[s] && !signedOut) {
+    if (saveStates[s] && !session.ended) {
       const [label, tone] = saveStates[s]
       saveStatus.replaceChildren(
         StatusText({ label, tone, pulse: s === 'saving' }),

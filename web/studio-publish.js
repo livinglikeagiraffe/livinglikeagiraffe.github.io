@@ -1,5 +1,5 @@
 import { helperControls, rememberTask } from './helper-controls.js'
-import { api } from './ui.js'
+import { api, session } from './ui.js'
 import {
   el,
   Badge,
@@ -79,13 +79,7 @@ function classify(status, revision) {
 
 // The publish control lives in the top bar. Its popover walks through
 // prepare → review → publish and always says what the visitor sees now.
-export function publishControl({
-  flush,
-  revision,
-  onError,
-  signIn,
-  helper = false,
-}) {
+export function publishControl({ flush, revision, onError, helper = false }) {
   const controls =
     helper &&
     helperControls('publish', {
@@ -97,7 +91,6 @@ export function publishControl({
     cancelled = false,
     // The result became ready while the editor was in another tab.
     unseen = false,
-    signedOut = false,
     shown = null
   const title = document.title
   document.addEventListener('visibilitychange', () => {
@@ -111,6 +104,8 @@ export function publishControl({
     variant: 'primary',
     badge: badgeSlot,
   })
+  // Reads out each new stage, wherever the panel is; percentages stay silent.
+  const announcer = el('span', { class: 'sr-only', role: 'status' })
   const popover = Popover({
     trigger,
     label: '발행',
@@ -125,7 +120,7 @@ export function publishControl({
     } catch (e) {
       onError(e.message)
     }
-    await refresh().catch((e) => signedOut || onError(e.message))
+    await refresh().catch((e) => session.ended || onError(e.message))
   }
   const actions = {
     async prepare() {
@@ -165,14 +160,7 @@ export function publishControl({
   let confirmed = null
   async function refresh() {
     const before = building(status?.job) && status.job.id
-    try {
-      status = await api('admin/status')
-      signedOut = false
-    } catch (e) {
-      signedOut = e.status === 401
-      if (signedOut) render()
-      throw e
-    }
+    status = await api('admin/status')
     if (status.published && confirmed !== status.published) {
       const published = status.published
       try {
@@ -216,7 +204,7 @@ export function publishControl({
       revision(),
       confirmed,
       cancelled,
-      signedOut,
+      session.ended,
       controls?.view,
     ])
     if (helper) showTitle()
@@ -225,7 +213,7 @@ export function publishControl({
     const key = classify(status, revision())
     const state = states[key]
     const badge =
-      (signedOut && ['로그인 필요', 'warning']) ||
+      (session.ended && ['로그인 필요', 'warning']) ||
       (controls?.stuck &&
         building(status.job) &&
         status.job.status === '대기' && ['도우미 필요', 'warning']) ||
@@ -234,13 +222,21 @@ export function publishControl({
     badgeSlot.replaceChildren(
       badge ? Badge({ label: badge[0], tone: badge[1] }) : '',
     )
+    const [stage] = session.ended ? [''] : statusOf(key)
+    if (building(status.job) && announcer.textContent !== stage)
+      announcer.textContent = stage
     popover.refresh()
   }
+
+  const statusOf = (key) =>
+    helper && status.job?.status === '대기' && !controls.available
+      ? ['도우미를 기다리는 중입니다', 'warning']
+      : states[key].status
 
   // A bake takes minutes, so the browser tab says how far it is.
   function showTitle() {
     const percent =
-      building(status.job) && !signedOut ? controls.bakePercent : null
+      building(status.job) && !session.ended ? controls.bakePercent : null
     document.title =
       (unseen
         ? '✓ 미리보기 준비됨 · '
@@ -305,7 +301,7 @@ export function publishControl({
       return [
         el('p', { class: 'publish-panel__loading' }, '상태를 불러오는 중…'),
       ]
-    if (signedOut)
+    if (session.ended)
       return el(
         'div',
         { class: 'publish-panel' },
@@ -325,17 +321,12 @@ export function publishControl({
           label: '다시 로그인',
           variant: 'primary',
           wide: true,
-          onClick: () => signIn(),
+          onClick: () => session.signIn(),
         }),
       )
     const key = classify(status, revision())
     const state = states[key]
-    const idleHelper =
-      helper && status.job?.status === '대기' && !controls.available
-    const [statusLabel, tone] =
-      building(status.job) && idleHelper
-        ? ['도우미를 기다리는 중입니다', 'warning']
-        : state.status
+    const [statusLabel, tone] = statusOf(key)
     const busy = key === 'preparing' || key === 'publishing'
     const text = helper && helperText(key)
     // With a helper, the panel shows one main action: the connection step
@@ -457,6 +448,8 @@ export function publishControl({
     )
   }
 
+  session.subscribe(() => status && render())
+  popover.element.append(announcer)
   return {
     element: popover.element,
     refresh,

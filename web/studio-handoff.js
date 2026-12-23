@@ -4,7 +4,7 @@ import {
   pendingTask,
   forgetTask,
 } from './helper-controls.js'
-import { api, withSession } from './ui.js'
+import { api, session, withSession } from './ui.js'
 import {
   el,
   Button,
@@ -125,6 +125,7 @@ export function openHandoff({
     onClose: () => {
       clearTimeout(timer)
       controls.dispose()
+      unwatch()
       invalidateInspection()
     },
     description: cloud
@@ -132,6 +133,8 @@ export function openHandoff({
       : '제작자와 전체 .blend 파일을 주고받고, 바뀐 점을 확인해 초안에 합칩니다.',
     size: 'lg',
   })
+
+  const unwatch = session.subscribe(() => dialog.isOpen && render())
 
   async function task(message, fn) {
     busy = message
@@ -212,6 +215,15 @@ export function openHandoff({
   async function checkUpload() {
     const number = ++checkNumber
     clearTimeout(timer)
+    try {
+      await readUpload(number)
+    } finally {
+      // Also after a failed look: the connection or the session comes back.
+      if (dialog.isOpen && number === checkNumber && !candidate)
+        timer = setTimeout(() => checkUpload().catch(() => {}), 3000)
+    }
+  }
+  async function readUpload(number) {
     const current = await api('admin/upload-status')
     if (number !== checkNumber) return
     await controls.check(current?.helper, current?.status === '대기')
@@ -229,11 +241,6 @@ export function openHandoff({
       replacements = {}
     }
     render()
-    if (!candidate)
-      timer = setTimeout(
-        () => checkUpload().catch((e) => onError(e.message)),
-        3000,
-      )
   }
   async function compare() {
     invalidateInspection()

@@ -36,9 +36,9 @@ export async function helperStudio() {
   // An exception inside a route handler skips `finally`; never leave the server.
   process.on('exit', () => server.kill('SIGKILL'))
   const limit = setTimeout(() => {
-    console.error('75초 안에 끝나지 않았습니다.')
+    console.error('90초 안에 끝나지 않았습니다.')
     process.exit(1)
-  }, 75000)
+  }, 90000)
   const [line] = await once(server.stdout, 'data')
   const origin = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
   const browser = await chromium.launch({

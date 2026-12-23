@@ -3,17 +3,43 @@
 // live in ./ds; import them from './ds/index.js'.
 import { brandName, el, IconButton, Spinner, Toolbar } from './ds/index.js'
 
-// A session ends after some hours. The studio decides whether to ask for the key
-// again right away; the request that found out is then sent once more.
-let signInAgain = async () => false
-export const onSignedOut = (handler) => {
-  signInAgain = handler
+// The studio session, which ends after some hours. Every answer from the server
+// says whether it still stands, also after someone signed in from another tab.
+let ended = false,
+  ask = null
+const watchers = new Set()
+function settle(path, { ok, status }) {
+  if (!path.startsWith('admin/') && path !== 'login') return
+  const next = path !== 'login' && status === 401
+  if (next === ended || !(ok || next)) return
+  ended = next
+  for (const watcher of watchers) watcher()
 }
+export const session = Object.freeze({
+  get ended() {
+    return ended
+  },
+  /** `form` opens the sign-in form; resolves to whether it succeeded. */
+  host(form) {
+    ask = form
+  },
+  signIn: () => ask(),
+  subscribe(watcher) {
+    watchers.add(watcher)
+    return () => watchers.delete(watcher)
+  },
+})
+// What someone asked for waits for the form and is then sent once more. Saving
+// and looking go on by themselves, so they never open it over someone's work.
 export async function withSession(path, method, send) {
   const response = await send()
-  return response.status === 401 && (await signInAgain(path, method))
-    ? send()
-    : response
+  settle(path, response)
+  const quiet = method === 'GET' || path === 'admin/draft'
+  if (response.status !== 401 || quiet || !ask || !(await ask()))
+    return response
+  const again = await send()
+  settle(path, again)
+  return again
 }
 
 export async function api(path, method = 'GET', data, signal) {

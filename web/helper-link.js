@@ -133,7 +133,9 @@ async function check(job) {
     if (found?.status.update?.stage) begin('update')
     else settle()
   }
-  return result?.compatible ? result.status : null
+  // A helper waiting to be replaced still finishes, and reports, its job.
+  const { stage, error } = result?.status ?? {}
+  return result?.compatible || (stage && !error) ? result.status : null
 }
 
 const answers = (patienceMs) =>

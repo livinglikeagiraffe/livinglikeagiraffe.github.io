@@ -1,6 +1,7 @@
 import { Button, el, StatusText, Steps } from './ds/index.js'
 import { helperLink, system } from './helper-link.js'
 import { busy } from './helper-status.js'
+import { session } from './ui.js'
 
 export const pairedHelper = () => helperLink.paired
 
@@ -236,8 +237,6 @@ export function helperControls(kind, { onError, onChange } = {}) {
 
   // `waiting`: no helper has taken the job yet.
   function panel({ ticket = null, waiting = false, refresh }) {
-    const id = jobId(ticket)
-    const mine = !!id && taskOf(kind)?.id === id
     const then = (work) => async () => {
       try {
         await work()
@@ -246,6 +245,15 @@ export function helperControls(kind, { onError, onChange } = {}) {
         onError?.(e.message)
       }
     }
+    if (session.ended)
+      return layout({
+        title: '로그인이 만료되었습니다',
+        tone: 'warning',
+        text: '맡긴 작업은 계속됩니다. 로그인하면 진행 상황이 보입니다.',
+        actions: [{ label: '다시 로그인', act: then(session.signIn) }],
+      })
+    const id = jobId(ticket)
+    const mine = !!id && taskOf(kind)?.id === id
     if (id && !mine && !detail?.stage) {
       const claim = then(() => rememberTask(kind, id, !waiting))
       return layout(
@@ -264,7 +272,7 @@ export function helperControls(kind, { onError, onChange } = {}) {
       )
     }
     const state = helperLink.state
-    if (state !== 'ready')
+    if (state !== 'ready' && !detail?.stage)
       return layout({
         ...steps[state],
         next:
@@ -331,7 +339,12 @@ export function helperControls(kind, { onError, onChange } = {}) {
     },
     /** Changes whenever the panel would. */
     get view() {
-      return JSON.stringify([helperLink.state, helperLink.update, detail])
+      return JSON.stringify([
+        session.ended,
+        helperLink.state,
+        helperLink.update,
+        detail,
+      ])
     },
     get working() {
       return !!detail?.stage && !detail.error
