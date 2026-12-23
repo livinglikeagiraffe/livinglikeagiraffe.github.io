@@ -26,6 +26,8 @@ export async function publish(
     // The draft moved on while its light was baked; pack the current one.
     while (again) again = await perform(task, false, onStage)
   } catch (error) {
+    // The job keeps waiting for the helper that replaces this one.
+    if (error.outdated) throw error
     await task
       .request('fail', 'POST', JSON.stringify({ error: error.message }))
       .catch(() => {})

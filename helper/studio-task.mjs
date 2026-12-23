@@ -35,17 +35,23 @@ export function studioTask(
     const answer = await response.json().catch(() => null)
     throw Object.assign(
       Error(answer?.error || '요청 실패 ' + response.status),
-      { status: response.status, retry: answer?.retry },
+      {
+        status: response.status,
+        retry: answer?.retry,
+        outdated: answer?.outdated,
+      },
     )
   }
 
-  async function request(action, method, body) {
+  // `once`: repeating it when no answer came could look like a second helper.
+  async function request(action, method, body, { extra, once } = {}) {
     for (const delay of [...delays, null])
       try {
-        return await send(action, method, body)
+        return await send(action, method, body, extra)
       } catch (error) {
         // An answer below 500 is the studio's decision, not the connection's.
         if (error.status < 500 && !error.retry) throw error
+        if (once && !error.retry) throw error
         if (delay === null)
           throw error.status
             ? error
@@ -66,15 +72,12 @@ export function studioTask(
   return {
     request,
     signal: stopped.signal,
-    // Asking twice could look like a second helper, so this is never repeated.
     async start(claimWaiting) {
       const answer = await (
-        await send(
-          'start',
-          'POST',
-          undefined,
-          claimWaiting && { 'X-Publisher-Claim': 'waiting' },
-        )
+        await request('start', 'POST', undefined, {
+          extra: claimWaiting && { 'X-Publisher-Claim': 'waiting' },
+          once: !headers['X-Publisher-Attempt'],
+        })
       ).json()
       headers['X-Publisher-Attempt'] = answer.attempt
       clearTimeout(timer)

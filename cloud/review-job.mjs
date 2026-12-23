@@ -1,7 +1,7 @@
 // What a publishing job is baked from, and what an edit does to one. Light
 // depends on furniture and lamps only, so other edits keep the bake.
 import { createHash } from 'node:crypto'
-import { castKey } from '../shared/character-delivery.mjs'
+import { castKey, publicationRecipes } from '../shared/character-delivery.mjs'
 import { characterSheet } from '../shared/character-sheet.mjs'
 import { publisherVersion } from '../shared/helper-connection.mjs'
 import { lightingInput } from '../shared/lighting-input.mjs'
@@ -9,14 +9,11 @@ import { characterListing } from './characters.mjs'
 
 export const active = (job) => job?.token && job.deadline > Date.now()
 
-export const bakeKey = (draft) =>
+// `version`: the helper that bakes, which may be older than this studio.
+export const bakeKey = (draft, version = publisherVersion) =>
   createHash('sha256')
     .update(
-      JSON.stringify([
-        publisherVersion,
-        draft.model,
-        ...lightingInput(draft.layout),
-      ]),
+      JSON.stringify([version, draft.model, ...lightingInput(draft.layout)]),
     )
     .digest('hex')
 
@@ -28,27 +25,33 @@ export async function castOf(db, draft) {
   return { cast, castKey: castKey(cast) }
 }
 
-/** A finished bake with this light, whichever revision it was made for. */
-export const finishedBake = ({ published, previous, job }, key) =>
-  [published, previous, job].find((s) => s?.asset && s.bakeKey === key)?.asset
+/** A finished bake with this light. The latest one is kept in the state by
+    itself, so nothing that happens to its job can lose it. */
+export const finishedBake = ({ published, previous, baked }, key) =>
+  [published, previous, baked].find((s) => s?.asset && s.bakeKey === key)?.asset
 
 export function jobAfterEdit(job, draft) {
-  if (job?.kind !== 'review' || job.bakeKey !== bakeKey(draft)) return null
-  // A running job moves on to the new revision and fills in the rest at the
-  // end. A finished one stays behind, so its light can be used again.
-  if (active(job)) return { ...job, revision: draft.id }
-  return job.asset ? job : null
+  const same =
+    job?.kind === 'review' &&
+    active(job) &&
+    job.bakeKey === bakeKey(draft, job.version)
+  // The job moves on to the new revision. When it has started already, the
+  // helper starts once more after the bake and only packs the current draft.
+  return same ? { ...job, revision: draft.id } : null
 }
 
-/** The baked light for a draft that was edited meanwhile: the helper starts
-    once more, now only to pack the current draft with it. */
-export async function continueWith(db, job, draft, asset) {
+/** Everything a start settles, from the draft as it is at that moment. A job may
+    have waited, moved on or changed hands since, so none of it is older. */
+export async function workFor(db, state, version) {
+  const { draft } = state
+  const key = bakeKey(draft, version)
+  const sheet = await castOf(db, draft)
   return {
-    ...job,
-    ...(await castOf(db, draft)),
-    reuseAsset: asset,
-    recipes: undefined,
-    startedFor: undefined,
+    ...sheet,
+    recipes: publicationRecipes(sheet.cast, draft.layout),
+    startedFor: draft.id,
+    bakeKey: key,
+    reuseAsset: finishedBake(state, key),
     blend: undefined,
   }
 }

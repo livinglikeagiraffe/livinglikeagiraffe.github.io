@@ -208,6 +208,7 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
     AND name NOT IN (
       SELECT 'baked/' || coalesce(json_extract(data,'$.published.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.previous.asset'),'') FROM world
+      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.baked.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.reuseAsset'),'') FROM world
     )`),

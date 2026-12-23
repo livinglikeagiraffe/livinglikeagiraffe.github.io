@@ -4,8 +4,8 @@ import {
   active,
   bakeKey,
   castOf,
-  continueWith,
   finishedBake,
+  workFor,
 } from '../../cloud/review-job.mjs'
 import {
   characterByteLimit,
@@ -123,6 +123,16 @@ async function login(db, request) {
   })
 }
 
+// Packs the job's light with the draft it started for, or asks the helper to
+// start again when the draft moved on meanwhile.
+async function finishJob(db, { state, version }, light) {
+  const { job, draft } = state
+  if (job.startedFor !== draft.id) return json({ again: true })
+  const cast = await finishCast(db, job.cast, draft.layout)
+  await commit(db, version, complete({ ...state, job: { ...job, cast } }, light))
+  return json({ ok: true })
+}
+
 async function helper(db, req, route, current) {
   const { state, version } = current
   const [, id, action] = route.split('/')
@@ -140,48 +150,53 @@ async function helper(db, req, route, current) {
     reject(403, '작업 시간이 끝났거나 장면이 바뀌었습니다.')
   if (!preparing && action === 'source' && req.method === 'GET')
     return asset(db, 'source/' + (inspecting ? id : state.draft.model))
+  const mine =
+    !!j.attempt && equal(req.headers.get('X-Publisher-Attempt'), j.attempt)
+  const helperVersion = req.headers.get('X-Publisher-Version')
   if (
     ['start', 'blend', 'result', 'reuse', 'characters'].includes(action) &&
+    helperVersion !== publisherVersion &&
     // A studio deployed meanwhile still takes what it had asked for.
-    ![publisherVersion, action !== 'start' && j.version].includes(
-      req.headers.get('X-Publisher-Version'),
-    )
+    !(mine && helperVersion === j.version)
   )
-    reject(409, '작업하는 동안 스튜디오가 업데이트되었습니다. 다시 시도하세요.')
+    throw Object.assign(
+      Error('스튜디오가 업데이트되었습니다. 도우미도 업데이트한 뒤 이어집니다.'),
+      { status: 409, outdated: true },
+    )
   if (action === 'start' && req.method === 'POST') {
-    if (j.attempt && req.headers.get('X-Publisher-Claim') === 'waiting')
+    if (j.attempt && !mine && req.headers.get('X-Publisher-Claim') === 'waiting')
       reject(
         409,
         '다른 도우미가 처리 중입니다. 이어서 처리하려면 스튜디오에서 선택하세요.',
       )
     const attempt = secret()
-    const recipes = inspecting ? undefined : recipesFor(j, state.draft.layout)
+    const work =
+      field === 'job' ? await workFor(db, state, helperVersion) : {}
     await commit(db, version, {
       ...state,
       [field]: {
         ...j,
         attempt,
-        // An edit during the job changes neither what it converts nor its bake.
-        ...(field === 'job' && { recipes, startedFor: state.draft.id }),
-        version: publisherVersion,
+        ...work,
+        version: helperVersion,
         deadline: workingDeadline(),
         status: inspecting ? '파일 확인 중' : preparing ? '최적화' : '베이크',
       },
     })
-    const characters = inspecting ? undefined : await remaining(db, recipes)
+    const characters = inspecting ? undefined : await remaining(db, work.recipes ?? j.recipes)
     if (preparing) return json({attempt,kind:j.kind,characters})
     const model = await catalog(db,state.draft.model)
     return json({
       attempt,
       characters,
-      reuseLighting: !!j.reuseAsset,
+      reuseLighting: !!work.reuseAsset,
       kind: j.kind,
       publication: state.published.id,
       snapshot: inspecting ? undefined : state.draft,
       rooms: model.rooms.map((r) => r.id),
     })
   }
-  if (!equal(req.headers.get('X-Publisher-Attempt'), j.attempt))
+  if (!mine)
     reject(409, '다른 도우미가 이 작업을 이어받았습니다.')
   // The checks above already refused a job nobody wants any more.
   if (action === 'wanted' && req.method === 'GET') return json({ ok: true })
@@ -240,18 +255,7 @@ async function helper(db, req, route, current) {
   if (action === 'reuse' && req.method === 'POST' && j.status === '베이크') {
     if (!j.blend || !j.reuseAsset)
       reject(409, '재사용할 조명과 이 개정의 Blender 파일을 확인하세요.')
-    if (j.startedFor !== state.draft.id) {
-      const job = await continueWith(db, j, state.draft, j.reuseAsset)
-      await commit(db, version, { ...state, job })
-      return json({ again: true })
-    }
-    const fixed = await finishCast(db, j.cast, state.draft.layout)
-    await commit(
-      db,
-      version,
-      complete({ ...state, job: { ...j, cast: fixed } }, j.reuseAsset),
-    )
-    return json({ ok: true })
+    return finishJob(db, current, j.reuseAsset)
   }
   if (action === 'result' && req.method === 'PUT' && j.status === '베이크') {
     const bytes = await body(req, limit)
@@ -259,22 +263,11 @@ async function helper(db, req, route, current) {
     const model = await catalog(db, state.draft.model)
     validateResult(bytes, model.rooms, state.draft.layout.items)
     const hash = digest(bytes)
-    if (j.startedFor !== state.draft.id) {
-      const job = await continueWith(db, j, state.draft, hash)
-      await commit(db, version, { ...state, job }, { name: 'baked/' + hash, bytes })
-      return json({ again: true })
-    }
-    const fixed = await finishCast(db, j.cast, state.draft.layout)
-    await commit(
-      db,
-      version,
-      complete({ ...state, job: { ...j, cast: fixed } }, hash),
-      {
-        name: 'baked/' + hash,
-        bytes,
-      },
-    )
-    return json({ ok: true })
+    // Kept first and by itself: whatever happens next, this light is not baked
+    // again.
+    const kept = { ...state, baked: { bakeKey: j.bakeKey, asset: hash } }
+    await commit(db, version, kept, { name: 'baked/' + hash, bytes })
+    return finishJob(db, { state: kept, version: version + 1 }, hash)
   }
   reject(404, '작업을 찾을 수 없습니다.')
 }
@@ -535,14 +528,14 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     if (revision !== draft.id) reject(409, '저장된 최신 초안을 확인하세요.')
     const kind = route.endsWith('reviews') ? 'review' : 'publish'
     const { cast, castKey: signature } = await castOf(db, draft)
-    const key = bakeKey(draft)
-    const reuseAsset = finishedBake(state, key)
     if (active(job) || job?.status === '검토 가능') {
       if (job.kind !== kind) reject(409, '준비 중인 결과를 먼저 확인하세요.')
       if (
         job.revision === revision &&
-        (job.castKey ?? castKey(job.cast)) === signature &&
-        (active(job) || await castAvailable(db, job.cast))
+        // A job that starts, or starts again, takes the cast of that moment.
+        ((active(job) && job.startedFor !== revision) ||
+          ((job.castKey ?? castKey(job.cast)) === signature &&
+            (active(job) || (await castAvailable(db, job.cast)))))
       )
         return json({ job: job.id }, 202)
     }
@@ -552,8 +545,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       kind,
       cast,
       castKey: signature,
-      bakeKey: key,
-      ...(reuseAsset && { reuseAsset }),
+      bakeKey: bakeKey(draft),
+      version: publisherVersion,
       status: '대기',
       token: secret(),
       deadline: waitingDeadline(),
@@ -609,13 +602,25 @@ async function handle({ request: req, env, params, waitUntil, next }) {
 }
 
 export async function onRequest(ctx) {
-  try {
-    return await handle(ctx)
-  } catch (e) {
+  const { env, params, waitUntil, next } = ctx
+  // The helper and an editor often write at the same moment. The one who came
+  // second wrote nothing, so a small request simply runs again on the new state.
+  // The helper repeats its own uploads.
+  const small = ctx.request.headers.get('Content-Type') === 'application/json'
+  for (let round = 0; ; round++)
+    try {
+      const request = small ? ctx.request.clone() : ctx.request
+      return await handle({ request, env, params, waitUntil, next })
+    } catch (e) {
+      if (e.retry && small && round < 5) continue
+      return failure(e)
+    }
+}
+
+function failure(e) {
     if (/^D1_/.test(e.message)) {
       console.error(e.message)
       return json({ error: '저장소 요청을 완료할 수 없습니다.' }, 503)
     }
-    return json({ error: e.message, retry: e.retry }, e.status || 400)
-  }
+    return json({ error: e.message, retry: e.retry, outdated: e.outdated }, e.status || 400)
 }
