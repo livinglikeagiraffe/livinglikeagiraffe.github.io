@@ -60,7 +60,7 @@ function awakeTimer(patience, onEnd) {
     last = Date.now()
   const timer = setInterval(() => {
     const now = Date.now()
-    waited += Math.min(now - last, 2 * tick)
+    if (now - last < 2 * tick) waited += now - last
     last = now
     if (waited >= patience) onEnd()
   }, tick)

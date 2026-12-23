@@ -148,6 +148,58 @@ test('탭이 만든 번호를 이 컴퓨터의 앱이 확인했을 때만 한 �
   assert.deepEqual(await post('/pair', { code }), [200, {}])
 })
 
+test('스튜디오가 이 버전을 거절하면 실패로 끝내지 않고 새 버전을 찾는다', async (t) => {
+  const key = randomBytes(32)
+  let refused = 0
+  const srv = bridge({
+    key,
+    port: 0,
+    run: async () => {
+      throw Object.assign(Error('업데이트'), { outdated: true })
+    },
+    notice: Object.assign(() => undefined, { refused: () => refused++ }),
+  })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  const id = randomUUID()
+  await submit(srv, key, id)
+  await srv.afterJobs(() => {})
+  const response = await fetch(
+    'http://127.0.0.1:' + srv.address().port + '/status',
+    {
+      method: 'POST',
+      headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge: randomUUID(), job: id }),
+    },
+  )
+  const { stage, error } = await response.json()
+  assert.match(stage, /업데이트한 뒤/)
+  assert.deepEqual([error, refused], [undefined, 1])
+})
+
+async function submit(srv, key, id = randomUUID()) {
+  const iv = randomBytes(12)
+  const aes = createCipheriv('aes-256-gcm', key, iv)
+  const ticket =
+    studioOrigin + '/api/helper/' + id + '#' + randomBytes(32).toString('hex')
+  const sealed = Buffer.concat([
+    iv,
+    aes.update(ticket),
+    aes.final(),
+    aes.getAuthTag(),
+  ]).toString('base64')
+  const response = await fetch(
+    'http://127.0.0.1:' + srv.address().port + '/run',
+    {
+      method: 'POST',
+      headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sealed }),
+    },
+  )
+  assert.equal(response.status, 202)
+}
+
 test('다시 시작은 그사이 받은 작업까지 끝낸 뒤에 한다', async (t) => {
   const key = randomBytes(32)
   const done = []
@@ -163,34 +215,9 @@ test('다시 시작은 그사이 받은 작업까지 끝낸 뒤에 한다', asyn
   srv.listen(0, '127.0.0.1')
   await once(srv, 'listening')
   t.after(() => srv.close())
-  const submit = async () => {
-    const iv = randomBytes(12)
-    const aes = createCipheriv('aes-256-gcm', key, iv)
-    const ticket =
-      studioOrigin +
-      '/api/helper/' +
-      randomUUID() +
-      '#' +
-      randomBytes(32).toString('hex')
-    const sealed = Buffer.concat([
-      iv,
-      aes.update(ticket),
-      aes.final(),
-      aes.getAuthTag(),
-    ]).toString('base64')
-    const response = await fetch(
-      'http://127.0.0.1:' + srv.address().port + '/run',
-      {
-        method: 'POST',
-        headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sealed }),
-      },
-    )
-    assert.equal(response.status, 202)
-  }
-  await submit()
+  await submit(srv, key)
   const restarted = srv.afterJobs(() => done.length)
-  await submit()
+  await submit(srv, key)
   finish[0]()
   while (finish.length < 2) await new Promise(setImmediate)
   finish[1]()

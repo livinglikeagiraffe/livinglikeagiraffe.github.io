@@ -111,6 +111,20 @@ try {
     downloads,
   ])
   const app = path.join(downloads, 'Giraffe Studio.app')
+  // A disk that fills up while Node is unpacked must not leave a broken one.
+  const full = path.join(temp, 'full')
+  fs.mkdirSync(full)
+  fs.writeFileSync(path.join(full, 'tar'), '#!/bin/sh\nexit 1\n', {
+    mode: 0o755,
+  })
+  await assert.rejects(
+    exec(path.join(app, 'Contents/Resources/bootstrap.sh'), ['open'], {
+      env: { HOME: home, PATH: full + ':/usr/bin:/bin', TMPDIR: temp },
+    }),
+    (error) => /저장 공간/.test(error.stderr.trim().split('\n').pop()),
+  )
+  step('공간이 모자라면 이유를 알리고 처음부터 다시 받는다')
+
   // The first try fails, as it would without a connection, and says so.
   const online = served
   served = null
@@ -198,6 +212,12 @@ try {
     .readdirSync(path.join(root, 'parts'))
     .find((name) => name.startsWith('modules-'))
   fs.rmSync(path.join(root, 'parts', modules), { recursive: true })
+  served = null
+  for (const mode of ['start', 'open'])
+    await assert.rejects(open(installed, mode), (error) =>
+      /인터넷 연결을 확인/.test(error.stderr.trim().split('\n').pop()),
+    )
+  served = newest
   await open(installed, 'start')
   assert.equal((await status()).publisherVersion, '99')
   step('없어진 부품을 다시 받아 켰다')

@@ -24,7 +24,7 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
     now: () => time,
     install: async (onStage) => {
       installs++
-      onStage('Blender를 내려받는 중')
+      if (latest !== 'a') onStage('Blender를 내려받는 중')
       await turn()
       if (latest === 'broken') throw Error('인터넷 연결을 확인하세요.')
       return latest
@@ -42,6 +42,14 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
   await turn()
   assert.deepEqual(notice('12'), { studioChanged: true })
   assert.deepEqual([installs, restarts], [2, 0])
+  time += 15000
+  assert.deepEqual(notice('12'), { studioChanged: true })
+  await turn()
+  await turn()
+  // A newer one asks next and is not told to reload.
+  assert.ok(notice('13.5').stage)
+  await turn()
+  await turn()
   // Right after a routine look, a studio that moved on is still served at once.
   latest = 'broken'
   notice('14')
@@ -49,13 +57,22 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
   await turn()
   await turn()
   assert.deepEqual(notice('14'), { error: '인터넷 연결을 확인하세요.' })
-  assert.equal(installs, 3)
+  assert.equal(installs, 5)
   latest = 'b'
   time += 15000
   notice('14')
   await turn()
   await turn()
-  assert.deepEqual([installs, restarts], [4, 1])
+  assert.deepEqual([installs, restarts], [6, 1])
+  // Until the running job ends, it says what it is waiting for.
+  assert.deepEqual(notice('14'), {
+    stage: '하던 작업을 마치는 대로 업데이트합니다',
+  })
+  // The studio refused a job of this version, right after a routine look.
+  notice.refused()
+  await turn()
+  await turn()
+  assert.deepEqual([installs, restarts], [7, 2])
 })
 
 test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는 것만 지운다', async (t) => {

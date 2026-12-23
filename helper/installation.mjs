@@ -160,7 +160,8 @@ async function openFolders() {
   const { stdout } = await exec(
     '/usr/sbin/lsof',
     ['-a', '-u', String(process.getuid()), '-d', 'cwd,txt', '-Fn'],
-    { maxBuffer: 64 << 20 },
+    // Without a locale lsof escapes the letters of a Korean folder name.
+    { maxBuffer: 64 << 20, env: { LC_ALL: 'en_US.UTF-8' } },
   ).catch((error) => error)
   if (!stdout)
     throw Error('실행 중인 프로그램을 확인하지 못해 정리를 미룹니다.')

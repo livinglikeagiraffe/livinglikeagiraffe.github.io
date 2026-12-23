@@ -14,22 +14,27 @@ export function updates({ id, version, install, restart, now = Date.now }) {
     const latest = await install((stage) => {
       state = { stage }
     })
-    if (latest !== id) return restart()
+    if (latest !== id) {
+      state = { stage: '하던 작업을 마치는 대로 업데이트합니다' }
+      return restart()
+    }
     // This is what the studio serves now, so the asking tab is an older studio.
     state = { studioChanged: true }
   }
 
   // `wanted` is the version the asking studio works with. The answer is what to
   // tell it, or undefined when this helper can already take its jobs.
-  return function notice(wanted) {
+  function notice(wanted) {
     const outdated = wanted !== undefined && wanted !== version
     const due =
       (outdated && wanted !== checkedFor) ||
       now() - checked >= (outdated ? soon : routine)
     if (!working && due) {
+      // Looking again for the same older tab changes nothing for it.
+      if (!state.studioChanged || wanted !== checkedFor)
+        state = { stage: '새 버전을 확인하는 중' }
       checked = now()
       checkedFor = wanted
-      state = { stage: '새 버전을 확인하는 중' }
       working = update()
         .catch((error) => {
           state = { error: error.message }
@@ -40,4 +45,10 @@ export function updates({ id, version, install, restart, now = Date.now }) {
     }
     return outdated ? state : undefined
   }
+  /** The studio refused this version: look now, whoever asked last. */
+  notice.refused = () => {
+    checked = -Infinity
+    notice(version)
+  }
+  return notice
 }

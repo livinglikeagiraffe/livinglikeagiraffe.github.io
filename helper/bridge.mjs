@@ -127,8 +127,15 @@ export function bridge({
               })
               entry.progress.at('완료')
             } catch (e) {
-              entry.error = String(e.message).slice(0, 300)
-              entry.progress.at('처리 중단')
+              if (e.outdated) {
+                // The tab hands the job over again, by then to the new release.
+                entry.progress.at('도우미를 업데이트한 뒤 이어서 합니다')
+                notice.refused?.()
+                setTimeout(() => jobs.delete(id), 20000).unref()
+              } else {
+                entry.error = String(e.message).slice(0, 300)
+                entry.progress.at('처리 중단')
+              }
             } finally {
               rest()
               entry.finished = Date.now()

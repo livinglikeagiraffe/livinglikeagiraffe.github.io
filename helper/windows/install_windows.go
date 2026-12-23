@@ -250,9 +250,10 @@ func launch() error {
 	// Opening the app by hand also repairs or updates it. A link or the login
 	// only starts it, and without a connection the installed release still does.
 	_, _, ok := current(root)
+	var failed error
 	if !background || !ok {
-		if err := install(root); err != nil && !ok {
-			return err
+		if failed = install(root); failed != nil && !ok {
+			return failed
 		}
 	}
 	now, dir, ok := current(root)
@@ -278,10 +279,13 @@ func launch() error {
 	link, err := start()
 	if err != nil && background {
 		// A release that no longer starts is replaced by the one being served.
-		if err = install(root); err == nil {
+		if failed = install(root); failed == nil {
 			now, dir, _ = current(root)
 			link, err = start()
 		}
+	}
+	if err != nil && failed != nil {
+		return failed
 	}
 	if err != nil {
 		return fmt.Errorf("도우미가 응답하지 않습니다. 컴퓨터를 다시 시작한 뒤 열어 주세요.")
