@@ -946,7 +946,8 @@ test('비교할 수 없는 조명이 든 파일은 검사에서 이유를 알리
     return (await result.json()).error
   }
   const bright = { ...lamp, label: '창가 등', energy: 20000 }
-  assert.match(await submit([bright]), /‘창가 등’ 조명의 세기를 10000W 이하로/)
+  assert.match(await submit([bright]), /‘창가 등’ 조명의 세기를 0~10000W로/)
+  assert.match(await submit([{ ...bright, energy: -5 }]), /0~10000W로/)
   assert.match(await submit(Array(17).fill(lamp)), /16개까지/)
   assert.doesNotMatch((await submit([{ ...bright, energy: 500 }])) ?? '', /조명/)
 })

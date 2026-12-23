@@ -156,7 +156,7 @@ function requireStudioLights(lights) {
   reject(
     422,
     issue.path[1] === 'energy'
-      ? `‘${name}’ 조명의 세기를 10000W 이하로 낮춰 다시 올리세요.`
+      ? `‘${name}’ 조명의 세기를 0~10000W로 맞춰 다시 올리세요.`
       : `‘${name}’ 조명에 스튜디오가 쓸 수 없는 값이 있습니다(${issue.path.slice(1).join('.')}). Blender에서 고쳐 다시 올리세요.`,
   )
 }
