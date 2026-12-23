@@ -40,7 +40,7 @@
 | 3D 장면에 그려진 것 | `stage.js` (`canvas.js`, `clay-layer.js`, `route-guide.js`, `route-terrain.js`, `selection-preview.js`) | `show(layout)`, `follow(view)` |
 | 방 바닥의 높이 | `stage.floorHeight` (방의 형상에서 재는 `shared/route-terrain.mjs`의 `floorAt`) | 놓기·옮기기·높이는 `ctx.landing`, `ctx.lift`를 쓴다. 방 바닥은 0이 아닐 수 있다(옥상은 4.5m) |
 | 자료실의 무대와 동작 그림 | `characters/showroom.js`. 월드와 다른 장면이라 초안·조명·선택에 닿지 않는다 | `stage.follow`의 `exhibit` |
-| 가구·방·캐릭터 그림 | `selection-preview.js`의 `placedThumbnails`, 옷은 `characters/wardrobe-thumbnails.js`. 한 번 그린 그림은 `stage.js`가 보관한다 | `stage.*Picture` |
+| 가구·방·캐릭터 그림 | `selection-preview.js`의 `placedThumbnails`, 옷은 `characters/wardrobe-thumbnails.js`. 멀리 흩어진 가구는 `main-part.js`가 가장 큰 부분을 골라 크게 그린다. 한 번 그린 그림은 `stage.js`가 보관한다 | `stage.*Picture` |
 | 방문자가 읽을 카드와 페이지 | `reader-preview.js`. 관람 화면의 `RoomDeck`·`StoryText`를 그대로 쓴다 | — |
 | 새로 놓는 자리 | `commands/index.js`의 `landing`(보고 있는 바닥, 없으면 방의 한가운데) | — |
 | 끌기·누르기를 명령으로 바꾸기 | `pointer.js` | — |

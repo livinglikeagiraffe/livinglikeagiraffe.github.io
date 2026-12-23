@@ -4,6 +4,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
+import { mainPart } from './main-part.js'
 
 // Shared placement-relative camera and fitting. Posing is done by the cast;
 // framing only needs the skinned bounds when the model or its shape changes.
@@ -115,6 +116,17 @@ function previewFraming(world, canvas) {
     },
     fitSurface(scale, ratio) {
       setFrustum(halfHeight * scale, ratio)
+    },
+    /** Fills the picture with `box`: its middle and half side, 0 to 1, from
+     * the bottom left. */
+    closeUp({ x, y, half }) {
+      const { orthoLeft: left, orthoBottom: bottom } = camera
+      const wide = camera.orthoRight - left
+      const tall = camera.orthoTop - bottom
+      camera.orthoLeft = left + (x - half) * wide
+      camera.orthoRight = left + (x + half) * wide
+      camera.orthoBottom = bottom + (y - half) * tall
+      camera.orthoTop = bottom + (y + half) * tall
     },
     select(node, next) {
       canvas.hidden = !node
@@ -266,8 +278,15 @@ export function placedThumbnails(world, nodeOf, { width, height }) {
         if (disposed || node.isDisposed()) return null
       }
       target.render()
-      const bytes = await target.readPixels()
+      let bytes = await target.readPixels()
       if (disposed || !bytes) return null
+      const part = mainPart(bytes, width, height)
+      if (part) {
+        framing.closeUp(part)
+        target.render()
+        bytes = await target.readPixels()
+        if (disposed || !bytes) return null
+      }
       const image = ctx.createImageData(width, height)
       const row = width * 4
       for (let y = 0; y < height; y++) {
