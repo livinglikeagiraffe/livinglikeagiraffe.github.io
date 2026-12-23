@@ -11,7 +11,9 @@ export function itemCommands(ctx) {
   function add(kind, room = ctx.targetRoom()) {
     const id = ctx.newId()
     const label = kindName(kind)
-    change((d) => ops.addItem(d, { id, kind, label, room }))
+    change((d) =>
+      ops.addItem(d, { id, kind, label, room, position: ctx.landing(room) }),
+    )
     select({ type: 'item', id }, { frame: true })
     notify(ctx.roomName(room) + '에 ' + label + ' 추가')
   }
@@ -49,7 +51,9 @@ export function itemCommands(ctx) {
         finishes: ['original', 'matte', 'gloss'],
       },
     moveToRoom(id, room) {
-      change((d) => ops.moveToRoom(d, id, room))
+      change((d) =>
+        ops.moveToRoom(d, id, room, ctx.landing(room, find(id).position[1])),
+      )
       stage.frame({ type: 'item', id })
     },
     /** Keeps where a drag left the furniture, or a copy of it. */

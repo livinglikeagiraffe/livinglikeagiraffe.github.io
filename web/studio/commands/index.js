@@ -37,6 +37,15 @@ export function createCommands(base, { sourceLights, cloud, onLibrary }) {
     /** New objects go into the room that contains the selection. */
     targetRoom: () => entities.roomOf(state.selection) || rooms[0].id,
     /**
+     * Where something new stands in `room`: what the operator is looking at,
+     * or the middle of the room, `height` above its floor. A room's own
+     * origin may lie outside it.
+     */
+    landing(room, height = 0) {
+      const [x, , z] = stage.landing(room)
+      return [ops.snap(x), height, ops.snap(z)]
+    },
+    /**
      * The floor under the pointer as `{ room, position }` at the height of
      * `c`, or null. Follows the grid like a drag does.
      */

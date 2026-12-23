@@ -21,14 +21,13 @@ const scopeNames = { world: '방', objects: '가구', characters: '캐릭터' }
 export function worldInspector(_, editor) {
   return {
     header: {
-      title: '월드',
-      description: '여기서 정한 값을 모든 방과 물건이 따릅니다.',
-      path: undefined,
+      title: '월드 전체',
+      description: '모든 방과 물건이 따르는 기본값입니다.',
     },
     body: [
+      characterSection(editor),
       claySections(editor),
       surfaceSection(editor),
-      characterSection(editor),
       lightSection(editor),
     ],
   }

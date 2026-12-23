@@ -8,7 +8,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { characterAssets } from './assets.js'
 
-const SIZE = 96
+const SIZE = 224
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
 // Pictures of a library model: one of its wearables on its own, or without an
@@ -39,12 +39,13 @@ export function wardrobeThumbnails(owner, fileUrl) {
       '옷 기본광',
       new Vector3(0, 1, -0.25),
       scene,
-    ).intensity = 1.1
+    ).intensity = 1.35
     new DirectionalLight('옷 윤곽광', new Vector3(-1, -2, 1), scene).intensity =
-      1.4
+      1.9
     const target = new RenderTargetTexture('옷 썸네일', SIZE, scene)
     target.activeCamera = camera
     target.clearColor = new Color4(0, 0, 0, 0)
+    target.samples = 4
     target.renderParticles = false
     target.renderSprites = false
     const assets = characterAssets(scene, { fileUrl })

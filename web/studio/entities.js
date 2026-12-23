@@ -97,12 +97,13 @@ export const entityTypes = Object.freeze({
     name: (m) => m.name,
     parent: () => null,
   },
+  // One motion of a motion file, by the value characters keep it under.
   motion: {
     area: 'library',
-    noun: '동작 파일',
+    noun: '동작',
     icon: () => 'motion',
-    find: (s, id) => s.library.motions.find((m) => m.id === id),
-    name: (m) => m.name,
+    find: (s, id) => s.library.clips.find((m) => m.value === id),
+    name: (m) => m.label,
     parent: () => null,
   },
 })
@@ -112,7 +113,8 @@ export const areaOf = (sel) => entityTypes[sel.type].area
 
 /**
  * Read-only queries over one snapshot of the studio. `source` provides
- * `layout` (the shown draft), `rooms`, `light(id)` and `library`.
+ * `layout` (the shown draft), `rooms`, `light(id)` and `library` (its `models`
+ * and `clips`).
  */
 export function entities(source) {
   const typeOf = (sel) => {
@@ -149,6 +151,11 @@ export function entities(source) {
         at = typeOf(at).parent(e, source)
       }
       return chain
+    },
+    /** What directly contains `sel`; the world contains itself. */
+    parent(sel) {
+      const e = find(sel)
+      return (e && typeOf(sel).parent(e, source)) || WORLD
     },
     /** The room that contains `sel`, if any. */
     roomOf(sel) {

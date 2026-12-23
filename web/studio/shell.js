@@ -9,30 +9,33 @@ import {
   ModeBar,
   ObjectPreview,
   Popover,
-  Rail,
   Spinner,
   StatusText,
+  Tabs,
   Toolbar,
   ToolbarDivider,
+  Turntable,
   el,
   renderKeepingFocus,
 } from '../ds/index.js'
-import { cardPreview } from './card-preview.js'
 import { inspect } from './inspectors/index.js'
 import { contentPanel } from './panels/content.js'
 import { libraryPanel } from './panels/library.js'
 import { scenePanel } from './panels/scene.js'
+import { readerPreview } from './reader-preview.js'
 import { GRID, ROTATE_STEP } from './edit-ops.js'
 import { cmd, redoKeys, shortcutHelp } from './shortcuts.js'
 import { areas } from './view-state.js'
 
 // The studio's frame and the only code that puts panels on screen:
 //
-//   top bar      saving, undo, preview, publishing
-//   rail         장면 · 콘텐츠 · 자료실
+//   top bar      saving, the areas 장면 · 콘텐츠 · 자료실, undo, publishing
 //   list         what the open area holds
-//   canvas       the scene, with the mode bar, view tools and selection tools
+//   canvas       what is worked on: the world, what visitors read, a model
 //   inspector    what is selected
+//
+// The areas share these places but not their sizes: the 자료실 is shelves with
+// a stage beside them, so its list is the wide part.
 //
 // Panels are functions of the editor. They run again when something they can
 // say changed, and never while the pointer is down inside them.
@@ -158,6 +161,12 @@ function saveStatus(draft, { onSignIn, onRetry, onReopen }) {
   return { node, render }
 }
 
+/** What pressing the scene does while a whole scope is selected. */
+const hints = {
+  world: '방을 누르면 들어갑니다',
+  room: '가구를 누르면 고르고, 끌면 옮깁니다',
+}
+
 const helpContent = () =>
   shortcutHelp.map(({ title, rows }) =>
     el(
@@ -217,15 +226,20 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       { label: files.handoffLabel, icon: 'handoff', onSelect: files.handoff },
     ],
   })
+  const areaTabs = el('nav', {
+    class: 'studio-bar__areas',
+    'aria-label': '영역',
+  })
   const bar = el(
     'header',
     { class: 'studio-bar' },
     el(
       'div',
       { class: 'studio-bar__start' },
-      Brand({ product: '스튜디오' }),
+      Brand({ product: '스튜디오', compact: true }),
       status.node,
     ),
+    areaTabs,
     el(
       'div',
       { class: 'studio-bar__end' },
@@ -293,6 +307,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
   })
   view.host.append(viewTools)
   const modeBar = el('div', { class: 'studio-mode' })
+  const hint = el('p', { class: 'studio-hint', hidden: true })
   const figure = el(
     'section',
     { class: 'studio-figure', 'aria-label': '캐릭터 편집', hidden: true },
@@ -305,18 +320,59 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       '캐릭터를 여는 중…',
     ),
   )
-  const card = cardPreview(editor)
+  const reader = readerPreview(editor)
+  const caption = el('p', { class: 'studio-exhibit__caption' })
+  const exhibit = el(
+    'section',
+    { class: 'studio-exhibit', 'aria-label': '무대', hidden: true },
+    Turntable({
+      label: '무대에 선 모델',
+      className: 'studio-exhibit__sheet',
+      onOrbit: stage.turnExhibit,
+      onZoom: stage.zoomExhibit,
+      onReset: stage.faceExhibit,
+    }),
+    el(
+      'p',
+      { class: 'studio-figure__loading' },
+      Spinner('모델을 여는 중'),
+      '모델을 여는 중…',
+    ),
+    caption,
+    Toolbar({
+      label: '무대 도구',
+      className: 'studio-exhibit__tools',
+      children: [
+        IconButton({
+          icon: 'reset',
+          label: '정면으로',
+          onClick: stage.faceExhibit,
+        }),
+        IconButton({
+          icon: 'minus',
+          label: '무대 축소',
+          onClick: () => stage.zoomExhibit(1 / 1.3),
+        }),
+        IconButton({
+          icon: 'add',
+          label: '무대 확대',
+          onClick: () => stage.zoomExhibit(1.3),
+        }),
+      ],
+    }),
+  )
   const viewport = el(
     'div',
     { class: 'studio-viewport' },
     view.host,
+    hint,
     figure,
     modeBar,
-    card.node,
+    ...reader.nodes,
+    exhibit,
   )
 
   // ---- Panels ----
-  const rail = el('nav', { class: 'studio-rail', 'aria-label': '영역' })
   const panels = {
     scene: scenePanel(editor),
     content: contentPanel(editor),
@@ -326,7 +382,6 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
   const listBody = el('div', {
     class: 'studio-list__body',
     role: 'list',
-    onclick: (e) => e.target === e.currentTarget && editor.select(null),
   })
   const list = el('aside', { class: 'studio-list' }, listHead, listBody)
   const inspector = el('aside', {
@@ -334,9 +389,10 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     'aria-label': '속성',
   })
   const listPanel = panel(listBody, () => panels[state.area].build())
-  const railPanel = panel(rail, () => [
-    Rail({
+  const areaPanel = panel(areaTabs, () => [
+    Tabs({
       label: '영역',
+      size: 'lg',
       value: state.area,
       items: Object.entries(areas).map(([id, area]) => ({ id, ...area })),
       onChange: editor.open,
@@ -400,8 +456,8 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       listBody.scrollTop = 0
     }
     panels[area].update?.()
-    card.update()
-    railPanel.update(area)
+    reader.update()
+    areaPanel.update(area)
     listPanel.update(versions)
     inspectorPanel.update(versions)
     if (selection !== state.selection) {
@@ -426,6 +482,16 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
           ),
         }),
     ])
+    root.dataset.area = area
+    exhibit.hidden = area !== 'library'
+    exhibit.dataset.ready = String(stage.exhibiting)
+    caption.textContent =
+      state.selection.type === 'motion'
+        ? editor.entities.name(state.selection)
+        : (library.exhibited()?.name ?? '')
+    viewTools.hidden = area !== 'scene'
+    hint.textContent = hints[state.selection.type] ?? ''
+    hint.hidden = area !== 'scene' || !modes.idle || !hint.textContent
     const alone = modes.is('create')
     figure.hidden = !alone
     root.classList.toggle('studio--alone', alone)
@@ -445,7 +511,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     'div',
     { class: 'studio' },
     bar,
-    el('div', { class: 'studio-body' }, rail, list, viewport, inspector),
+    el('div', { class: 'studio-body' }, list, viewport, inspector),
   )
   app.replaceChildren(root)
   return Object.freeze({

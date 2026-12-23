@@ -1,4 +1,6 @@
 import { characterClips } from '../../../shared/character-route.mjs'
+import { dressWith } from '../../../shared/wear-slots.mjs'
+import { motionChoices, motionGroups } from '../../../shared/motion-picker.mjs'
 import { characterModel } from '../../characters/index.js'
 import { api } from '../../ui.js'
 import { characterPreparation } from '../character-preparation.js'
@@ -12,8 +14,10 @@ const initial = Object.freeze({ models: [], motions: [], fallback: null })
 
 /** `onChange` runs when the files, or how far preparing them is, changed. */
 export function libraryCommands(ctx, { cloud, onChange }) {
-  const { change, notify, fail, stage } = ctx
+  const { change, notify, fail, stage, state, select } = ctx
   let value = initial
+  // Every motion of every file, replaced ones too: they can still be removed.
+  let clips = []
   let version = 0
   const watchers = new Set()
   const changed = () => {
@@ -22,6 +26,7 @@ export function libraryCommands(ctx, { cloud, onChange }) {
   }
   function apply(next) {
     value = next
+    clips = motionChoices(next, { previous: true })
     stage.useLibrary(next)
     for (const watcher of watchers) watcher(next)
     changed()
@@ -43,15 +48,59 @@ export function libraryCommands(ctx, { cloud, onChange }) {
     }
   }
   const model = (id) => value.models.find((m) => m.id === id)
-  /** What uses a file: characters, and the world default for motions. */
+  /**
+   * What uses a `model`, one `motion` or any motion of a `file`: characters,
+   * and for motions the world default.
+   */
   function users(kind, id) {
     const characters = ctx.layout.characters ?? []
-    return kind === 'model'
-      ? characters.filter((c) => characterModel(value, c) === id)
-      : [ctx.layout.defaults?.character, ...characters].filter((c) =>
-          characterClips(c).some((clip) => clip.startsWith(id + '/')),
-        )
+    if (kind === 'model')
+      return characters.filter((c) => characterModel(value, c) === id)
+    const same =
+      kind === 'file'
+        ? (clip) => clip.startsWith(id + '/')
+        : (clip) => clip === id
+    return [ctx.layout.defaults?.character, ...characters].filter((c) =>
+      characterClips(c).some(same),
+    )
   }
+  /** The model on the 자료실's stage: the one chosen last that still exists. */
+  const exhibited = () =>
+    model(state.get('figure')) ?? model(value.fallback) ?? value.models[0]
+  /**
+   * The clips the model on the stage can do. Replaced ones stay out of sight
+   * unless a character still plays them.
+   */
+  const playable = () => {
+    const m = exhibited()?.id
+    return clips.filter(
+      (clip) =>
+        (!clip.previous || users('motion', clip.value).length) &&
+        value.motions.find((file) => file.id === clip.fileId)?.matched[m],
+    )
+  }
+  /** Shows a shelf's subject: a motion under way, or the model itself. */
+  function exhibit(shelf = state.get('shelf')) {
+    if (shelf === 'motion') {
+      if (state.selection.type === 'motion') return
+      const [first] = playable().sort(
+        (a, b) => motionGroups.indexOf(a.group) - motionGroups.indexOf(b.group),
+      )
+      if (first) return select({ type: 'motion', id: first.value })
+    }
+    const m = exhibited()
+    if (m) select({ type: 'model', id: m.id })
+  }
+  /** Puts garment `id` on the model on the stage, or takes it off. */
+  function tryOn(id) {
+    const fitting = state.get('fitting')
+    state.set({
+      fitting: fitting.includes(id)
+        ? fitting.filter((x) => x !== id)
+        : dressWith(fitting, id, exhibited().wearables).wear,
+    })
+  }
+
   // Files in use stay; the panel says so instead of offering the button.
   const drop = (kind, id) =>
     attempt(async () => {
@@ -98,11 +147,18 @@ export function libraryCommands(ctx, { cloud, onChange }) {
     get motions() {
       return value.motions
     },
+    get clips() {
+      return clips
+    },
     get fallback() {
       return value.fallback
     },
     model,
     users,
+    exhibited,
+    playable,
+    exhibit,
+    tryOn,
     use,
     /** `watcher(library)` runs after the files changed. */
     subscribe: (watcher) => watchers.add(watcher),

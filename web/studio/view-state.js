@@ -15,6 +15,15 @@ export const areas = Object.freeze({
 const initial = Object.freeze({
   // Text typed into the area's search field.
   query: '',
+  // 장면: which kind of thing the open room lists.
+  show: 'all',
+  // 자료실: which shelf is open and what narrows it, the model on the stage
+  // and what it is trying on. Trying on edits nothing.
+  shelf: 'motion',
+  motionGroup: '',
+  wardrobe: '',
+  figure: null,
+  fitting: Object.freeze([]),
   // Foldable parts the operator opened or closed, by key. A part that is not
   // listed keeps the default its panel gives it.
   folds: Object.freeze({}),
@@ -34,6 +43,8 @@ const initial = Object.freeze({
 export function createViewState({ areaOf, onChange = () => {} }) {
   let area = 'scene'
   let selection = WORLD
+  // What each area was busy with when it was last open.
+  const kept = {}
   let values = initial
   // Inspector field (by data-key) that takes focus once it is on screen.
   let focus = null
@@ -72,6 +83,7 @@ export function createViewState({ areaOf, onChange = () => {} }) {
       if (next.type !== WORLD.type) area = areaOf(next)
       if (!same) {
         selection = Object.freeze({ type: next.type, id: next.id })
+        kept[area] = selection
         values = Object.freeze({
           ...values,
           routePlay: false,
@@ -82,13 +94,13 @@ export function createViewState({ areaOf, onChange = () => {} }) {
       changed()
       return !same
     },
-    /** Opens an area. A selection another area edits is let go. */
+    /** Opens an area where it was left. */
     open(next) {
       if (!areas[next]) throw Error('알 수 없는 영역: ' + next)
       if (next === area) return
       area = next
       values = Object.freeze({ ...values, query: '' })
-      if (areaOf(selection) !== next) selection = WORLD
+      selection = kept[next] ?? WORLD
       changed()
     },
     /** Draws the panels again, as when a typed value was refused. */
@@ -109,19 +121,6 @@ export function createViewState({ areaOf, onChange = () => {} }) {
       values = Object.freeze({
         ...values,
         folds: Object.freeze({ ...values.folds, [key]: open }),
-      })
-      changed()
-    },
-    /**
-     * Opens parts so what was selected inside is seen. They stay open: a list
-     * that closed the last room would move the rows under the pointer.
-     */
-    reveal(keys) {
-      if (keys.every((key) => values.folds[key] === true)) return
-      const opened = Object.fromEntries(keys.map((key) => [key, true]))
-      values = Object.freeze({
-        ...values,
-        folds: Object.freeze({ ...values.folds, ...opened }),
       })
       changed()
     },

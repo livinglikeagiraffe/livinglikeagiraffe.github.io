@@ -157,6 +157,7 @@ export function selectionPreview(world, canvas, playing) {
   )
   target.activeCamera = framing.camera
   target.clearColor = new Color4(0, 0, 0, 0)
+  target.samples = 4
   target.renderParticles = false
   target.renderSprites = false
   let busy = false,
@@ -222,19 +223,23 @@ export function selectionPreview(world, canvas, playing) {
   }
 }
 
-// Still pictures of placed furniture for the 추가 picker, drawn once per kind
-// from the first piece in the draft so its material and light are the real
-// ones. One at a time, between frames, so the scene keeps moving.
-const PICTURE = 160
-export function furnitureThumbnails(world) {
+// Still pictures of what stands in the world — furniture, a dressed character,
+// a whole room — drawn from the thing itself so its material and light are the
+// real ones. One at a time, between frames, so the scene keeps moving.
+export function placedThumbnails(world, nodeOf, { width, height }) {
   const { scene } = world
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = PICTURE
+  Object.assign(canvas, { width, height })
   const ctx = canvas.getContext('2d')
   const framing = previewFraming(world, canvas)
-  const target = new RenderTargetTexture('가구 그림', PICTURE, scene)
+  const target = new RenderTargetTexture(
+    '놓인 것의 그림',
+    { width, height },
+    scene,
+  )
   target.activeCamera = framing.camera
   target.clearColor = new Color4(0, 0, 0, 0)
+  target.samples = 4
   target.renderParticles = false
   target.renderSprites = false
   let disposed = false
@@ -247,11 +252,11 @@ export function furnitureThumbnails(world) {
       scene.onAfterRenderObservable.addOnce(resolve)
       world.wake()
     })
-  async function draw(id) {
+  async function draw(selection) {
     await afterFrame()
-    const node = world.instances.get(id)
+    const node = nodeOf(selection)
     if (disposed || !node) return null
-    framing.select(node, { type: 'picture', id })
+    framing.select(node, { ...selection, type: 'picture' })
     target.renderList = framing.update()
     try {
       if (!target.renderList.length) return null
@@ -263,10 +268,10 @@ export function furnitureThumbnails(world) {
       target.render()
       const bytes = await target.readPixels()
       if (disposed || !bytes) return null
-      const image = ctx.createImageData(PICTURE, PICTURE)
-      const row = PICTURE * 4
-      for (let y = 0; y < PICTURE; y++) {
-        const from = (PICTURE - 1 - y) * row
+      const image = ctx.createImageData(width, height)
+      const row = width * 4
+      for (let y = 0; y < height; y++) {
+        const from = (height - 1 - y) * row
         image.data.set(bytes.subarray(from, from + row), y * row)
       }
       ctx.putImageData(image, 0, 0)
@@ -277,8 +282,9 @@ export function furnitureThumbnails(world) {
     }
   }
   let queue = Promise.resolve()
-  /** Resolves to a picture of placed furniture `id`, or null. */
-  return (id) => (queue = queue.then(() => draw(id)).catch(() => null))
+  /** Resolves to a picture of the placed `selection`, or null. */
+  return (selection) =>
+    (queue = queue.then(() => draw(selection)).catch(() => null))
 }
 
 /** Radius in metres of the shadow under a character. */
@@ -286,8 +292,10 @@ const STANDING = 0.6
 
 // Full character editor. Selecting the character owns both its animation
 // focus and the exclusive render pass; leaving it releases both together.
-export function characterStage(world, canvas, cast) {
+// `backdrop` is the colour behind it, as a hex string.
+export function characterStage(world, canvas, cast, { backdrop }) {
   const { scene } = world
+  const behind = Color4.FromHexString(backdrop + 'ff')
   const framing = previewFraming(world, canvas)
   const ctx = canvas.getContext('2d')
   let release
@@ -317,6 +325,7 @@ export function characterStage(world, canvas, cast) {
     if (!h) return
     framing.fitSurface(source.height / h, source.width / source.height)
     const previousCamera = scene.activeCamera
+    const { clearColor } = scene
     const candidates = scene.getActiveMeshCandidates
     const renderTargets = scene.renderTargetsEnabled
     // Disabling render targets skips their refresh, but Babylon can still
@@ -328,6 +337,7 @@ export function characterStage(world, canvas, cast) {
     try {
       for (const layer of otherCameraLayers) layer.isEnabled = false
       scene.activeCamera = framing.camera
+      scene.clearColor = behind
       scene.getActiveMeshCandidates = () => ({
         data: meshes,
         length: meshes.length,
@@ -351,6 +361,7 @@ export function characterStage(world, canvas, cast) {
       scene.renderTargetsEnabled = renderTargets
       scene.getActiveMeshCandidates = candidates
       scene.activeCamera = previousCamera
+      scene.clearColor = clearColor
     }
   }
   scene.onDisposeObservable.addOnce(() => release?.())

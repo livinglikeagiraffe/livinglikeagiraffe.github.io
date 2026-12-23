@@ -7,18 +7,13 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { INK, selectedColor } from '../studio-marks.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import {
-  CreateLineSystem,
-  CreateLines,
-} from '@babylonjs/core/Meshes/Builders/linesBuilder'
+import { CreateRibbon } from '@babylonjs/core/Meshes/Builders/ribbonBuilder'
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 // The path and its marks appear the moment a character is selected, on a
 // scene that draws only when asked. Register their shaders up front so the
 // first frame does not ask the site root for them.
-import '@babylonjs/core/Shaders/color.vertex'
-import '@babylonjs/core/Shaders/color.fragment'
 import '@babylonjs/core/Shaders/default.vertex'
 import '@babylonjs/core/Shaders/default.fragment'
 
@@ -28,6 +23,10 @@ const warnColor = Color3.FromHexString('#b43c22')
 const WARN = '#b43c22'
 const MARK = 0.55
 const SPACING = 0.15
+// Width of the path on the floor, and of the white edge that keeps it apart
+// from a floor of any colour.
+const WIDTH = 0.14
+const EDGE = 0.26
 
 // The selected character's route in the editing scene: the path it walks,
 // corners rounded as it will round them, and a numbered mark on the floor at
@@ -51,9 +50,11 @@ export function routeGuide(world) {
   scene.onDisposeObservable.addOnce(() =>
     scene.onBeforeRenderObservable.remove(facing),
   )
+  // Drawn over the scene, but the outline around the selection is cut out by
+  // the stencil of the first group, so that one stays.
+  scene.setRenderingAutoClearDepthStencil(1, true, true, false)
   const materials = new Map()
-  let line = null
-  let warned = null
+  let strips = []
   let marks = []
   let key = ''
 
@@ -89,11 +90,41 @@ export function routeGuide(world) {
     return made
   }
   function clear() {
-    line?.dispose()
-    warned?.dispose()
+    for (const mesh of strips) mesh.dispose()
     for (const mark of marks) mark.dispose()
-    line = warned = null
+    strips = []
     marks = []
+  }
+  const paints = new Map()
+  function paint(color) {
+    const id = color.toHexString()
+    if (!paints.has(id))
+      paints.set(
+        id,
+        Object.assign(new StandardMaterial('경로 ' + id, scene), {
+          emissiveColor: color,
+          disableLighting: true,
+          backFaceCulling: false,
+        }),
+      )
+    return paints.get(id)
+  }
+  // A flat strip along `points`, `width` across and `lift` above them.
+  function strip(name, points, color, width, lift) {
+    const sides = [-1, 1].map((side) =>
+      points.map((p, i) => {
+        const along = (points[i + 1] ?? p).subtract(points[i - 1] ?? p)
+        const length = Math.hypot(along.x, along.z) || 1
+        const out = (side * width) / 2 / length
+        return new Vector3(p.x - along.z * out, p.y + lift, p.z + along.x * out)
+      }),
+    )
+    const mesh = CreateRibbon(name, { pathArray: sides }, scene)
+    mesh.material = paint(color)
+    mesh.isPickable = false
+    mesh.renderingGroupId = 1
+    mesh.parent = root
+    strips.push(mesh)
   }
   // The path as the character walks it, its corners rounded and its floor
   // heights followed, as samples that know their leg.
@@ -125,7 +156,7 @@ export function routeGuide(world) {
     marks.forEach((mark, i) => {
       const at = new Vector3(
         position[0] + offsets[i][0],
-        position[1] + offsets[i][1] + 0.06,
+        position[1] + offsets[i][1] + 0.09,
         position[2] + offsets[i][2],
       )
       mark.position.copyFrom(
@@ -163,21 +194,12 @@ export function routeGuide(world) {
       clear()
       const points = path(c.route, c.scale)
       if (points.length > 1) {
-        line = CreateLines('경로', { points }, scene)
-        line.color = selectedColor
-        line.isPickable = false
-        line.renderingGroupId = 1
-        line.parent = root
+        strip('경로 테두리', points, Color3.White(), EDGE, 0)
+        strip('경로', points, selectedColor, WIDTH, 0.01)
       }
       const legs = new Set(warnings.flatMap((w) => [w.leg ?? []].flat()))
-      const bad = runs(points, legs)
-      if (bad.length) {
-        warned = CreateLineSystem('경로 경고', { lines: bad }, scene)
-        warned.color = warnColor
-        warned.isPickable = false
-        warned.renderingGroupId = 1
-        warned.parent = root
-      }
+      for (const bad of runs(points, legs))
+        strip('경로 경고', bad, warnColor, WIDTH, 0.02)
       const inside = new Set(warnings.map((w) => w.point))
       // A mark sits on the floor the route found under its point.
       const heights = routePath(c.route)?.y
@@ -195,6 +217,7 @@ export function routeGuide(world) {
         mark.rotation.x = -Math.PI / 2
         mark.material = material(i + 1, !!p.stop, inside.has(i))
         mark.isPickable = false
+        mark.renderingGroupId = 1
         mark.parent = floor
         return mark
       })

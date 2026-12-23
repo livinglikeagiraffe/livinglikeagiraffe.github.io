@@ -8,17 +8,19 @@
 
 | 영역 | 하는 일 | 자주 하는 순서 |
 | --- | --- | --- |
-| **장면** | 방에 가구·캐릭터·조명·클릭 영역을 놓고 맞춘다 | 방 고르기 → 추가 → 끌어서 옮기기 → 속성에서 다듬기 |
-| **콘텐츠** | 방문자가 읽는 방 카드와 행사 페이지를 쓴다 | 카드나 페이지 고르기 → 쓰기 → 캔버스 위 방문자 카드로 확인 |
-| **자료실** | 모든 캐릭터가 함께 쓰는 모델과 동작 파일을 올린다 | 올리기 → 이름·크기 맞추기 |
+| **장면** | 방에 가구·캐릭터·조명·클릭 영역을 놓고 맞춘다 | 방 그림 고르기 → 추가 → 끌어서 옮기기 → 속성에서 다듬기 |
+| **콘텐츠** | 방문자가 읽는 방 카드와 행사 페이지를 쓴다 | 카드나 페이지 고르기 → 쓰면서 가운데의 방문자 화면으로 확인 |
+| **자료실** | 모든 캐릭터가 함께 쓰는 동작·옷·모델을 살펴보고 올린다 | 그림 고르기 → 무대에서 움직임·착용 확인 → 올리기 |
 
 어느 영역에서든 마지막은 같다. 저장은 저절로 되고, `미리보기`로 배치를 보고, `발행`으로 공개한다. 버전 기록과 Blender 인계는 가끔 쓰므로 `더보기`에 둔다.
+
+영역은 떠날 때의 선택을 기억한다. 콘텐츠를 고치고 장면으로 돌아오면 고르던 가구와 시점이 그대로다. 장면의 목록은 한 번에 한 단계만 보여준다. 방을 고르기 전에는 방, 고른 뒤에는 그 방에 있는 것이다. Esc와 빈 곳 누르기는 한 단계씩 나온다(가구 → 방 → 월드).
 
 ### 무엇을 어디에 보여주는가
 
 | 정도 | 두는 곳 | 예 |
 | --- | --- | --- |
-| 항상 필요 | 상단 막대, 목록, 캔버스 | 저장 상태, 되돌리기, 발행, 방 목록 |
+| 항상 필요 | 상단 막대, 목록, 캔버스 | 영역, 저장 상태, 되돌리기, 발행, 방 그림 |
 | 고른 것에만 필요 | 오른쪽 속성, 고른 것 위 도구 | 위치, 색, 복제 |
 | 하던 일에만 필요 | 캔버스 위 조작 안내 막대 | 경로 그리기, 캐릭터 놓기 |
 | 가끔 필요 | 접힌 구역, `더보기` | 점토 질감, 파일 정보, 버전 기록 |
@@ -32,10 +34,14 @@
 | --- | --- | --- |
 | 초안: 기록·되돌리기·미리 보이는 값·자동 저장 | `draft.js` (`history.js`, `autosave.js`) | `commands/*`가 `change`·`preview`를 부른다 |
 | 배치 데이터의 편집 규칙 | `edit-ops.js` (화면을 모르는 순수 함수) | 같은 파일에 함수를 더한다 |
-| 열린 영역, 선택, 접힘, 검색어 | `view-state.js` | `select`, `open`, `set`, `fold` |
+| 열린 영역, 영역마다의 선택, 접힘, 검색어, 자료실에서 입혀 보는 옷 | `view-state.js` | `select`, `open`, `set`, `fold` |
 | 캔버스를 눌렀을 때의 뜻 | `modes.js` (한 번에 하나만 켜진다) | 맡은 `commands/*`가 `own`으로 등록하고 `enter`로 켠다 |
 | 개체 종류의 이름·아이콘·상위 범위·영역 | `entities.js`의 `entityTypes` | 표에 항목을 더한다 |
 | 3D 장면에 그려진 것 | `stage.js` (`canvas.js`, `clay-layer.js`, `route-guide.js`, `route-terrain.js`, `selection-preview.js`) | `show(layout)`, `follow(view)` |
+| 자료실의 무대와 동작 그림 | `characters/showroom.js`. 월드와 다른 장면이라 초안·조명·선택에 닿지 않는다 | `stage.follow`의 `exhibit` |
+| 가구·방·캐릭터 그림 | `selection-preview.js`의 `placedThumbnails`, 옷은 `characters/wardrobe-thumbnails.js`. 한 번 그린 그림은 `stage.js`가 보관한다 | `stage.*Picture` |
+| 방문자가 읽을 카드와 페이지 | `reader-preview.js`. 관람 화면의 `RoomDeck`·`StoryText`를 그대로 쓴다 | — |
+| 새로 놓는 자리 | `commands/index.js`의 `landing`(보고 있는 바닥, 없으면 방의 한가운데) | — |
 | 끌기·누르기를 명령으로 바꾸기 | `pointer.js` | — |
 | 단축키와 조작 방법 도움말 | `shortcuts.js`의 표 하나 | 표에 줄을 더하면 키와 도움말이 함께 바뀐다 |
 | 화면 틀과 다시 그리는 시점 | `shell.js` | — |
@@ -58,7 +64,7 @@
 | 클릭 영역 | `commands/content.js` | `inspectors/content.js` | `panels/scene.js` |
 | 캐릭터 모델·동작 파일 | `commands/library.js` | `inspectors/library.js` | `panels/library.js` |
 
-`추가` 창은 `panels/add.js`, 여러 속성 화면이 함께 쓰는 줄은 `inspectors/shared.js`와 `inspectors/motion-rows.js`에 있다.
+`추가` 창은 `panels/add.js`, 여러 속성 화면이 함께 쓰는 줄은 `inspectors/shared.js`와 `inspectors/motion-rows.js`에 있다. 동작 그림 목록은 `motion-shelf.js` 하나를 자료실과 `동작 고르기` 창이 함께 쓴다.
 
 ## 의존 방향
 
@@ -75,6 +81,7 @@ flowchart TD
   draft --> ops[edit-ops.js · shared/*]
   draft -. onShow .-> stage
   stage --> scene[web/scene.js · characters/]
+  shell --> reader[reader-preview.js] --> editor
 ```
 
 - 편집은 한 길로만 흐른다: 화면·키·캔버스 → 명령 → 초안 → 장면과 패널. 장면은 초안을 고치지 않고, 패널은 장면을 직접 고치지 않는다. 명령이 장면을 부르는 것은 화면 이동, 놓을 자리 계산처럼 초안에 남지 않는 일뿐이다.
@@ -95,6 +102,7 @@ flowchart TD
 | 캐릭터 모델 파일 교체 | 파일 안의 동작을 쓰던 캐릭터와 지점이 새 파일의 같은 동작으로 옮겨 간다. 쓰는 중인 모델과 동작은 지울 수 없다 | `commands/library.js` |
 | 월드의 점토·동작 기본값 | 따로 바꾸지 않은 모든 개체 | `edit-ops.js`의 `defaults`·`overrides` |
 | 편집 저장 | 만들어 둔 공개 전 미리보기가 취소된다 | 서버, 표시는 `publish.js` |
+| 고른 것 삭제 | 그것이 있던 방이 선택된다 | `index.js`의 `settleSelection` |
 | 선택 변경 | 켜진 조작 방식이 끝난다(캐릭터 편집은 유지) | `index.js`의 `select` |
 
 ## 기능을 더할 때

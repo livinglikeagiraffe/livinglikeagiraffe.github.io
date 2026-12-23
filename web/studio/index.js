@@ -9,7 +9,6 @@ import { openHandoff, resumeUpload } from './handoff.js'
 import { answerNewTabs, openedBesideStudio } from './helper-link.js'
 import { showLightPosition } from './inspectors/light.js'
 import { createModes } from './modes.js'
-import { foldsAround } from './panels/scene.js'
 import { pointerInput } from './pointer.js'
 import { previewLayout } from './preview.js'
 import { publishControl } from './publish.js'
@@ -82,6 +81,8 @@ async function openStudio(record) {
   })
 
   // ---- Selection ----
+  // What contains the selection, known even after the selection is gone.
+  let holder = WORLD
   function select(target, { frame = false } = {}) {
     const next = target ?? WORLD
     // Choosing something else ends what the canvas was in the middle of; a
@@ -89,22 +90,51 @@ async function openStudio(record) {
     if (!modes.is('create', next.id)) modes.leave()
     if (!isSelected(next)) stage.cancelDrag()
     state.select(target)
-    if (target) state.reveal(foldsAround(editor, next))
+    holder = entities.parent(next)
+    if (next.type === 'model' && next.id !== state.get('figure'))
+      state.set({ figure: next.id, fitting: [] })
+    if (state.area === 'scene') reveal(next)
     if (frame) stage.frame(next)
+  }
+  /** The list never hides what was just chosen behind a filter or a fold. */
+  function reveal({ type, id }) {
+    if (!['world', 'room', state.get('show')].includes(type))
+      state.set({ show: 'all' })
+    if (type === 'light' && !entities.roomOf({ type, id }))
+      state.fold('world-lights', true)
   }
   /** Opens an area of the studio; what the canvas was doing ends with it. */
   function open(area) {
-    if (area === state.area) return
+    const from = state.area
+    if (area === from) return
     modes.leave()
     stage.cancelDrag()
     state.open(area)
+    if (!entities.exists(state.selection)) select(null)
+    if (isSelected(WORLD)) arrive()
+    holder = entities.parent(state.selection)
+    // 장면 and 콘텐츠 share the camera, so each brings its own subject back.
+    // The 자료실 leaves it alone.
+    if (area === 'content' || from === 'content') stage.frame(state.selection)
   }
+  /** An area opens on something to look at, never on an empty page. */
+  function arrive() {
+    const first = { content: content.first, library: library.exhibit }
+    first[state.area]?.()
+  }
+  /** Lets go of the selection: what holds it is selected instead. */
+  const leave = () => select(entities.parent(state.selection))
   const isSelected = ({ type, id }) =>
     state.selection.type === type && state.selection.id === id
-  // An edit, an undo or a removed file can take the selection away.
+  // An edit, an undo or a removed file can take the selection away; what held
+  // it, like the room of deleted furniture, is what is left to work on.
   function settleSelection() {
-    if (entities.exists(state.selection)) render()
-    else select(null)
+    if (entities.exists(state.selection)) {
+      holder = entities.parent(state.selection)
+      return render()
+    }
+    select(entities.exists(holder) ? holder : null)
+    if (isSelected(WORLD)) arrive()
   }
 
   // ---- History ----
@@ -161,7 +191,7 @@ async function openStudio(record) {
     },
     { sourceLights, cloud, onLibrary: settleSelection },
   )
-  const { library } = commands
+  const { library, content } = commands
   /** What panels, keys and the canvas work with. */
   const editor = Object.freeze({
     ...commands,
@@ -179,6 +209,7 @@ async function openStudio(record) {
       return state.selection
     },
     select,
+    leave,
     open,
     isSelected,
     undo,
@@ -191,7 +222,7 @@ async function openStudio(record) {
       // A new character is kept where it stands; only 취소 throws it away.
       if (modes.is('create')) return modes.leave()
       if (modes.cancel() || stage.cancelDrag()) return
-      select(null)
+      if (state.area === 'scene') leave()
     },
     help: () => shell.toggleHelp(),
     saveNow: () => flush().catch(() => {}),
@@ -242,6 +273,17 @@ async function openStudio(record) {
   // Everything asks for the same frame, so one action draws once. Waiting for
   // it also lets a Tab press finish moving focus before panels are rebuilt.
   let frame = 0
+  /** What the 자료실 puts on its stage in place of the world. */
+  function exhibit() {
+    const model = state.area === 'library' && library.exhibited()
+    if (!model) return null
+    const { type, id } = state.selection
+    return {
+      model: model.id,
+      wear: state.get('fitting'),
+      motion: type === 'motion' ? id : null,
+    }
+  }
   function render() {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
@@ -252,6 +294,9 @@ async function openStudio(record) {
         routing: modes.is('route'),
         routePlay: state.get('routePlay'),
         aiming: modes.aiming,
+        exhibit: exhibit(),
+        // A page is read on paper of its own, over the canvas.
+        covered: state.area === 'content' && state.selection.type === 'page',
       })
       shell.update()
     })

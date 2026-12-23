@@ -375,12 +375,13 @@ async function openScene(
       })
       mark(node, { pos, room })
     }
-    // Light pins appear only while a light is chosen in the outline; then every
-    // lamp shows so the author can switch between them. Choosing furniture, a
+    // Light pins appear only while a light is chosen; then every lamp of its
+    // room shows so the author can switch between them. Choosing furniture, a
     // spot, a character or the world hides them all.
     if (editing && activeLight()) {
+      const lit = activeLight().room ?? null
       for (const lamp of [...(layout.lights ?? []), ...sourceRows]) {
-        if (roomFocus && !roomFocus.allows(lamp.room)) continue
+        if ((lamp.room ?? null) !== lit) continue
         const id = lamp.id,
           label = '조명 · ' + lamp.label
         const selected = id === selectedLight
@@ -649,6 +650,30 @@ async function openScene(
     keepInWorld()
     zoom = Math.min(10, Math.max(0.5, nextZoom))
     resize()
+  }
+  /** Brings the whole of room `id` into view, however large it is. */
+  function lookAtRoom(id) {
+    const bounds = roomBounds.get(id)
+    if (!bounds) return
+    const { min, max } = bounds
+    const toView = camera.getViewMatrix(true)
+    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
+    for (const x of [min.x, max.x])
+      for (const y of [min.y, max.y])
+        for (const z of [min.z, max.z]) {
+          const p = Vector3.TransformCoordinates(new Vector3(x, y, z), toView)
+          left = Math.min(left, p.x)
+          right = Math.max(right, p.x)
+          bottom = Math.min(bottom, p.y)
+          top = Math.max(top, p.y)
+        }
+    // The view at zoom 1, with some of the surroundings left around the room.
+    const wide = (camera.orthoRight - camera.orthoLeft) * zoom
+    const high = (camera.orthoTop - camera.orthoBottom) * zoom
+    look(
+      roomCenter(id),
+      0.88 * Math.min(wide / (right - left), high / (top - bottom)),
+    )
   }
   function magnify(factor, point) {
     if (tour) return
@@ -1258,7 +1283,7 @@ async function openScene(
       illumination?.focusRoom(id != null ? showsRoomNode : null)
       if (id != null) {
         selectRoom(id)
-        look(roomCenter(id), 2.2)
+        lookAtRoom(id)
       } else {
         markers()
         wake()
@@ -1322,6 +1347,7 @@ async function openScene(
       wake()
     },
     look,
+    lookAtRoom,
     get zoomLevel() {
       return zoom
     },
@@ -1361,6 +1387,17 @@ async function openScene(
       return Vector3.TransformCoordinates(
         hit.pickedPoint,
         room.getWorldMatrix().clone().invert(),
+      ).asArray()
+    },
+    /** The middle of the floor of room `id`, in the room's own coordinates. */
+    floorMiddle(id) {
+      const middle = roomCenter(id)
+      if (!middle) return null
+      const matrix = rooms.get(id).computeWorldMatrix(true)
+      middle.y = matrix.getTranslation().y
+      return Vector3.TransformCoordinates(
+        middle,
+        matrix.clone().invert(),
       ).asArray()
     },
     /**

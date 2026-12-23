@@ -9,7 +9,11 @@ const display = new Map([
   ['b12c58de69aadd34/옥상 춤 · 느긋한 그루브', '옥상 그루브 · 기본'],
   ['928ca3d9ccefdf1b/옥상 춤 · 상하 바운스 강한 실험', '옥상 그루브 · 강한 바운스'],
 ])
-export const motionName = (ref) => ref.slice(ref.indexOf('/') + 1)
+// Where a clip was made is not part of what an operator calls it.
+const plain = (name) => name.replace(/^Kimodo · /, '')
+/** What a motion value (`file/clip`) is called. */
+export const motionName = (ref) =>
+  display.get(ref) ?? plain(ref.slice(ref.indexOf('/') + 1))
 function category(name) {
   if (clubDance.test(name) || /DJ|춤|그루브|파티|리듬|큰 스텝|환호/.test(name)) return motionGroups[3]
   if (/벤치|방석|앉|일어나|의자|영사기/.test(name)) return motionGroups[2]
@@ -26,7 +30,13 @@ const roomNames = {
   vintage: /진열대|소맷단|핏/, plaza: /스트레칭|어깨 리듬|큰 스텝/,
 }
 const normalized = (x) => x.normalize('NFKC').toLocaleLowerCase('ko')
-export function motionChoices(library, { model, current, room, query = '' } = {}) {
+/**
+ * The motions of `library`, each with what it is called and its group. `model`
+ * keeps those that fit it, `room` puts what suits it first and `query` narrows
+ * them. A motion replaced by a newer one shows only as the `current` value, or
+ * with `previous`.
+ */
+export function motionChoices(library, { model, current, room, query = '', previous = false } = {}) {
   const terms = normalized(query).trim().split(/\s+/).filter(Boolean)
   const all = new Map()
   for (const file of library.motions)
@@ -34,7 +44,7 @@ export function motionChoices(library, { model, current, room, query = '' } = {}
       for (const clip of file.clips) {
         const value = file.id + '/' + clip.name
         all.set(value, {
-          value, name: clip.name, label: display.get(value) ?? clip.name,
+          value, name: clip.name, label: motionName(value), fileId: file.id,
           file: file.name, duration: clip.duration, group: category(clip.name),
           recommended: !!roomNames[room]?.test(clip.name) || (room === 'rooftop' && clubDance.test(clip.name)),
         })
@@ -48,7 +58,7 @@ export function motionChoices(library, { model, current, room, query = '' } = {}
     return false
   }
   const rows = [...all.values()].map(x => ({...x, previous: replaced(x.value)}))
-    .filter(x => (!x.previous || x.value === current) &&
+    .filter(x => (previous || !x.previous || x.value === current) &&
       terms.every(q => normalized(x.label+' '+x.name+' '+x.group+' '+x.file).includes(q)))
   const counts = new Map(), fileCounts = new Map()
   for (const x of rows) {

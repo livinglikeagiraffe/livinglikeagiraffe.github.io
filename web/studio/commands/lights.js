@@ -74,7 +74,7 @@ export function lightCommands(ctx, catalog) {
     const item =
       state.selection.type === 'item' &&
       ops.find(ctx.layout, 'items', state.selection.id)
-    const [x, y, z] = item ? item.position : [0, 0, 0]
+    const [x, y, z] = item ? item.position : ctx.landing(room)
     const taken = new Set(added().map((l) => l.label))
     let n = 1
     while (taken.has(kind.label + ' ' + n)) n++
@@ -91,6 +91,10 @@ export function lightCommands(ctx, catalog) {
       }),
     )
     select({ type: 'light', id }, { frame: true })
+  }
+  function moveToRoom(id, room) {
+    set(id, { room, position: ctx.landing(room, find(id).position[1]) })
+    stage.frame({ type: 'light', id })
   }
   function remove(id) {
     const { label } = find(id)
@@ -133,6 +137,7 @@ export function lightCommands(ctx, catalog) {
     catalog,
     limit: lightLimit,
     find,
+    moveToRoom,
     isSource,
     /** Every light of `room`, or of the whole world with null. */
     inRoom: (room) => [

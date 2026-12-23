@@ -33,12 +33,16 @@ export function contentCommands(ctx) {
   /** `pageId`: the page the new area opens; the first page otherwise. */
   function addSpot(anchor, pageId) {
     const id = ctx.newId()
+    // Over the furniture it belongs to, or a metre above a room's floor.
+    const position = ctx.rooms.some((r) => r.id === anchor)
+      ? ctx.landing(anchor, 1)
+      : [0, 1, 0]
     change((d) => {
       const target =
         (pageId && ops.find(d, 'pages', pageId)) ||
         d.pages[0] ||
         ops.addPage(d, { id: ctx.newId() })
-      ops.addSpot(d, { id, anchor, page: target })
+      ops.addSpot(d, { id, anchor, page: target, position })
     })
     select({ type: 'spot', id }, { frame: true })
     notify('클릭 영역을 추가했습니다. 끌어서 위치를 맞추세요.')
@@ -62,6 +66,11 @@ export function contentCommands(ctx) {
 
   return Object.freeze({
     page,
+    /** Opens the card visitors meet first. */
+    first() {
+      const [room] = tour()
+      if (room) select({ type: 'card', id: room.id }, { frame: true })
+    },
     linkedSpots,
     addPage,
     patchPage: (id, values) => patch('pages', id, values),

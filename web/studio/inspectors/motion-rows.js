@@ -5,7 +5,7 @@ import {
   Select,
   Slider,
 } from '../../ds/index.js'
-import { motionChoices } from '../../../shared/motion-picker.mjs'
+import { motionChoices, motionName } from '../../../shared/motion-picker.mjs'
 import { openMotionPicker } from '../motion-picker.js'
 import { times } from './shared.js'
 
@@ -16,12 +16,11 @@ const MOTION_LIMIT = 8
 /** Clips of a motion value: one string, a list, or null for standing still. */
 export const clipsOf = (motion) => (motion == null ? [] : [motion].flat())
 const motionOf = (list) => (list.length > 1 ? list : (list[0] ?? null))
-const clipName = (value) => value.split('/').slice(1).join('/')
 /** The first clip and how many follow, in a few words. */
 export function motionSummary(motion) {
   const [first, ...rest] = clipsOf(motion)
   if (!first) return '서 있기'
-  return clipName(first) + (rest.length ? ' 외 ' + rest.length : '')
+  return motionName(first) + (rest.length ? ' 외 ' + rest.length : '')
 }
 
 /**

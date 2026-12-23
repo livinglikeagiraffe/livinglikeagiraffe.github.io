@@ -28,6 +28,7 @@ export function characterCommands(ctx, library) {
         room,
         model: model ?? undefined,
         name: info?.name ?? '캐릭터',
+        near: ctx.landing(room),
       })
       if (info) ops.selectCharacterModel(d, added, model, library.value)
     })
@@ -56,6 +57,9 @@ export function characterCommands(ctx, library) {
     ops.nudge(moved, axis, step)
     place(id, moved)
   }
+  /** Where `c` stands once it is in `room`. */
+  const standing = (c, room) =>
+    room === c.room ? c.position : ctx.landing(room, c.position[1])
   /** Opens 캐릭터 편집 for a placed character, on tab `tab`. */
   function openEditor(id, tab = 'look') {
     select(sel(id))
@@ -72,7 +76,8 @@ export function characterCommands(ctx, library) {
    */
   function place(id, values) {
     const c = find(id)
-    const { room = c.room, position = c.position } = values
+    const { room = c.room } = values
+    const position = values.position ?? standing(c, room)
     if (!fits(c, room, position)) {
       ctx.draft.settle()
       stage.show(ctx.layout)

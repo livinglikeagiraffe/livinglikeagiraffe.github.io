@@ -1,21 +1,16 @@
 import {
   Button,
+  Chips,
   Dialog,
   EmptyState,
-  Select,
   TextInput,
-  TreeItem,
   el,
   renderKeepingFocus,
 } from '../ds/index.js'
 import { motionChoices, motionGroups } from '../../shared/motion-picker.mjs'
+import { motionShelf, seconds } from './motion-shelf.js'
 
 // 동작 고르기: a clip is searched, seen on a figure and only then used.
-
-const RECOMMENDED = '이 방 추천'
-
-const duration = (choice) =>
-  typeof choice.duration === 'number' ? choice.duration.toFixed(1) + '초' : ''
 
 /**
  * `model` limits the clips to those that fit it. `actor`, a character of the
@@ -26,7 +21,9 @@ export function openMotionPicker(editor, { model, actor, onSelect }) {
   let query = ''
   let group = ''
   let choice = null
+  const pictured = editor.library.model(model) ?? editor.library.models[0]
   const list = el('div', { class: 'motion-picker__list' })
+  const filter = el('div')
   const preview = el('div', { class: 'motion-picker__preview' })
   const status = el(
     'p',
@@ -47,44 +44,23 @@ export function openMotionPicker(editor, { model, actor, onSelect }) {
 
   function choose(next) {
     choice = next
-    status.textContent = [next.label, duration(next)]
+    status.textContent = [next.label, seconds(next)]
       .filter(Boolean)
-      .join(' · ')
+      .join(', ')
     apply.disabled = false
     audition?.play(next.value)
     render()
   }
-  const row = (item) =>
-    TreeItem({
-      label: item.label,
-      key: 'pick-motion-' + item.value,
-      meta: duration(item),
-      flat: true,
-      selected: choice?.value === item.value,
-      onSelect: () => choose(item),
-    })
   // Until something is searched or filtered, what suits the room comes first
   // and is not repeated in its own group.
-  function sections() {
-    const choices = motionChoices(editor.library.value, {
-      model,
-      room: audition?.room,
-      query,
-    }).filter((item) => !group || item.group === group)
-    const browsing = !group && !query
-    const recommended = browsing ? choices.filter((c) => c.recommended) : []
-    return [
-      [RECOMMENDED, recommended],
-      ...motionGroups.map((name) => [
-        name,
-        choices.filter((c) => c.group === name && !recommended.includes(c)),
-      ]),
-    ].filter(([, items]) => items.length)
-  }
   function render() {
     renderKeepingFocus(list, () => {
-      const shown = sections()
-      if (!shown.length)
+      const choices = motionChoices(editor.library.value, {
+        model,
+        room: audition?.room,
+        query,
+      }).filter((item) => !group || item.group === group)
+      if (!choices.length)
         return [
           EmptyState({
             icon: 'search',
@@ -92,20 +68,35 @@ export function openMotionPicker(editor, { model, actor, onSelect }) {
             description: '다른 말로 찾거나 분류를 전체로 바꿔 보세요.',
           }),
         ]
-      return shown.map(([name, items]) =>
-        el(
-          'section',
-          { class: 'motion-picker__group', 'aria-label': name },
-          el('h3', { class: 'motion-picker__heading' }, name),
-          ...items.map(row),
-        ),
-      )
+      return motionShelf(editor, {
+        model: pictured,
+        choices,
+        current: choice?.value,
+        first: !group &&
+          !query && { label: '이 방 추천', takes: (c) => c.recommended },
+        onPick: (value) => choose(choices.find((c) => c.value === value)),
+      })
     })
+    renderKeepingFocus(filter, () => [
+      Chips({
+        label: '동작 분류',
+        value: group,
+        options: [
+          { value: '', label: '전체' },
+          ...motionGroups.map((name) => ({ value: name, label: name })),
+        ],
+        onChange(value) {
+          group = value
+          list.scrollTop = 0
+          render()
+        },
+      }),
+    ])
   }
 
   const dialog = Dialog({
     title: '동작 고르기',
-    size: audition ? 'lg' : 'sm',
+    size: audition ? 'xl' : 'lg',
     flush: true,
     children: [
       el(
@@ -120,18 +111,7 @@ export function openMotionPicker(editor, { model, actor, onSelect }) {
             render()
           },
         }),
-        Select({
-          label: '동작 분류',
-          value: '',
-          options: [
-            { value: '', label: '전체' },
-            ...motionGroups.map((name) => ({ value: name, label: name })),
-          ],
-          onChange(value) {
-            group = value
-            render()
-          },
-        }),
+        filter,
       ),
       el(
         'div',

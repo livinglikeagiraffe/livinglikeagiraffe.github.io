@@ -48,14 +48,13 @@
     .version-history__stage { height: 36svh; }
     .version-history__sidebar { max-height: 24svh; }
   }
+  /* The areas sit in the middle of the window whatever stands beside them. */
   .studio-bar {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-4);
     padding: 0 var(--space-3) 0 var(--space-4);
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-border-subtle);
   }
   .studio-bar__start,
   .studio-bar__end {
@@ -67,6 +66,9 @@
   .studio-bar__start {
     gap: var(--space-4);
   }
+  .studio-bar__end {
+    justify-content: flex-end;
+  }
   .save-status {
     display: flex;
     align-items: center;
@@ -77,39 +79,44 @@
   }
 
   /* ---------- Body ---------- */
+  /* White sheets on the desk: gaps part them, not lines. */
   .studio-body {
     display: grid;
     grid-template-columns:
-      var(--studio-rail-width) var(--studio-list-width) minmax(0, 1fr)
+      var(--studio-list-width) minmax(0, 1fr)
       var(--studio-inspector-width);
+    gap: var(--desk-gap);
     min-height: 0;
+    padding: 0 var(--desk-gap) var(--desk-gap);
   }
-  .studio-rail,
+  /* 자료실: the shelves are what is read, the stage shows one thing on them. */
+  .studio[data-area='library'] .studio-body {
+    grid-template-columns:
+      minmax(0, 1fr) var(--studio-stage-width)
+      var(--studio-inspector-width);
+  }
   .studio-list,
   .studio-inspector {
+    min-width: 0;
     min-height: 0;
+    border-radius: var(--radius-xl);
     background: var(--color-surface);
-  }
-  .studio-rail {
-    border-right: 1px solid var(--color-border-subtle);
   }
   .studio-list__body,
   .studio-inspector {
-    overflow: auto;
+    overflow: hidden auto;
+    /* A redraw replaces every row, which would move an anchored scroll. */
+    overflow-anchor: none;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--color-border) transparent;
   }
-  /* Both columns keep their width when a scrollbar comes and goes: it takes
-     the room beside them instead of theirs. */
   .studio-inspector {
     display: grid;
     align-content: start;
-    grid-template-columns: calc(
-      var(--studio-inspector-width) - 2 * var(--space-4) - 1px
-    );
-    padding: var(--space-3) 0 var(--space-12) var(--space-4);
-    overflow-x: hidden;
-    border-left: 1px solid var(--color-border-subtle);
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-4) calc(var(--panel-pad) - 11px) var(--space-12)
+      var(--panel-pad);
   }
 
   /* ---------- List ---------- */
@@ -118,70 +125,102 @@
   .studio-list {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    border-right: 1px solid var(--color-border-subtle);
   }
   .studio-list__tools {
     display: grid;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) var(--space-2);
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-3) var(--panel-pad);
   }
   .studio-list__title {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: var(--control-sm);
-    padding-left: var(--space-1);
+    gap: var(--space-2);
+    min-height: var(--control-md);
+  }
+  .studio-list__place {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .studio-list__place .ui-icon-button {
+    margin-left: calc(-1 * var(--space-2));
   }
   .studio-list__title h2 {
-    font: var(--text-h2);
+    overflow: hidden;
+    font: var(--text-h1);
     letter-spacing: var(--tracking-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .studio-list__body {
     display: grid;
     align-content: start;
-    grid-template-columns: calc(
-      var(--studio-list-width) - var(--space-2) - var(--space-3) - 1px
-    );
-    gap: var(--space-0-5);
-    padding: var(--space-1) 0 var(--space-12) var(--space-2);
-    overflow-x: hidden;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-1-5) calc(var(--space-4) - 11px) var(--space-12)
+      var(--panel-pad);
   }
   .studio-list__section {
     display: grid;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-1) var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
   }
-  .studio-list__section + .studio-list__section {
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--color-border-subtle);
+  .studio-list__section > .ui-ordered-list {
+    margin-left: calc(-1 * var(--space-2));
+    width: calc(100% + var(--space-2));
+  }
+  .studio-list__section > .ui-tree-item,
+  .studio-list__section > div > .ui-tree-item {
+    margin-left: calc(-1 * var(--space-2));
   }
   .studio-list__heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    min-height: var(--control-sm);
+    gap: var(--space-2);
+    min-height: 24px;
     font: var(--text-caption);
+    font-variant-numeric: tabular-nums;
     color: var(--color-text-tertiary);
   }
   .studio-list__heading h3 {
-    font: var(--text-ui-strong);
+    font: var(--text-title);
+    letter-spacing: var(--tracking-heading);
     color: var(--color-text);
   }
-  .studio-list__empty {
+  .studio-list__heading > .ui-icon-button {
+    margin-left: auto;
+  }
+  .studio-list__hint {
+    margin-top: calc(-1 * var(--space-2));
     font: var(--text-caption);
     color: var(--color-text-tertiary);
+  }
+  .studio-list__prepare {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+  }
+  /* The shelves and their search share a line. */
+  .studio-list__shelves {
+    display: grid;
+    grid-template-columns: minmax(0, 340px) minmax(0, 280px);
+    justify-content: space-between;
+    gap: var(--space-3);
   }
 
   /* ---------- 추가 ---------- */
   .add-picker {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    max-height: min(70svh, 560px);
+    max-height: min(74svh, 640px);
   }
   .add-picker__head {
     display: grid;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) var(--space-2);
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-3);
   }
   .add-picker__place {
     font: var(--text-caption);
@@ -189,7 +228,7 @@
   }
   .add-picker__body {
     overflow: auto;
-    padding: 0 var(--space-3) var(--space-4);
+    padding: 0 var(--space-4) var(--space-4);
     scrollbar-width: thin;
     scrollbar-color: var(--color-border) transparent;
   }
@@ -216,6 +255,9 @@
     position: relative;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
+    border-radius: var(--radius-xl);
+    background: var(--color-scene);
   }
   .studio-body .stage {
     height: 100%;
@@ -228,22 +270,78 @@
     right: var(--space-3);
     bottom: var(--space-3);
   }
-  .studio-card-preview {
+  /* What a press does here, said until something is chosen. */
+  .studio-hint {
     position: absolute;
     left: var(--space-3);
     bottom: var(--space-3);
-    display: grid;
-    justify-items: start;
-    gap: var(--space-2);
-    width: min(300px, calc(100% - var(--space-6)));
-  }
-  .studio-card-preview__title {
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface-glass);
-    font: var(--text-caption);
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-raised);
+    box-shadow: var(--shadow-md);
+    font: var(--text-ui);
     color: var(--color-text-secondary);
+    pointer-events: none;
   }
+
+  /* ---------- What visitors read ---------- */
+  .studio-reader {
+    position: absolute;
+    z-index: var(--z-raised);
+  }
+  .studio-reader--card {
+    left: 50%;
+    bottom: var(--space-8);
+    translate: -50% 0;
+    width: min(var(--reader-card-width), calc(100% - var(--space-10)));
+  }
+  .studio-reader--page {
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    background: var(--pear-paper);
+  }
+
+  /* ---------- 자료실's stage ---------- */
+  /* The canvas below draws the model; this only takes the pointer. */
+  .studio-exhibit,
+  .studio-exhibit__sheet {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .studio-exhibit {
+    display: grid;
+    z-index: var(--z-raised);
+  }
+  .studio-exhibit[data-ready='true'] .studio-figure__loading {
+    display: none;
+  }
+  .studio-exhibit[data-ready='false'] {
+    background: var(--color-backdrop-paper);
+  }
+  .studio-exhibit__caption {
+    position: absolute;
+    top: var(--space-5);
+    left: var(--panel-pad);
+    right: var(--panel-pad);
+    font: var(--text-h2);
+    letter-spacing: var(--tracking-heading);
+    pointer-events: none;
+  }
+  .studio-exhibit__tools {
+    position: absolute;
+    right: var(--space-3);
+    bottom: var(--space-3);
+  }
+  /* What marks the scene has no meaning over a card, a page or a model. */
+  .studio:not([data-area='scene']) :is(.stage__markers, .float-tools) {
+    visibility: hidden;
+  }
+
   .studio-mode {
     position: absolute;
     top: var(--space-3);
@@ -260,7 +358,7 @@
     z-index: var(--z-raised);
     display: grid;
     padding: var(--space-16) var(--space-6) var(--space-6);
-    background: var(--color-scene);
+    background: var(--color-backdrop-paper);
   }
   .studio-figure > canvas {
     position: absolute;
@@ -282,7 +380,6 @@
     margin-bottom: var(--space-4);
   }
   .studio-inspector > .ui-tabs + .ui-panel-section {
-    border-top: 0;
     padding-top: 0;
   }
   .studio-light-pin {
@@ -449,33 +546,28 @@
 
   .motion-picker__filter {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 168px);
-    gap: var(--space-2);
+    gap: var(--space-3);
     padding: var(--space-4) var(--space-5);
   }
   .motion-picker__body {
     display: flex;
-    block-size: min(52vh, 480px);
-    border-block-start: 1px solid var(--color-border-subtle);
+    block-size: min(60vh, 620px);
   }
   .motion-picker__list {
+    display: grid;
     flex: 1;
+    align-content: start;
+    gap: var(--space-6);
     min-inline-size: 0;
-    padding: var(--space-2) var(--space-3) var(--space-4);
+    padding: var(--space-1-5) var(--space-5) var(--space-6);
     overflow: auto;
-  }
-  .motion-picker__heading {
-    margin: 0;
-    padding: var(--space-3) var(--space-2) var(--space-1-5);
-    color: var(--color-text-tertiary);
-    font: var(--text-label);
   }
   .motion-picker__stage {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    flex: 1;
+    flex: 0 0 38%;
     min-inline-size: 0;
-    background: var(--color-scene);
+    background: var(--color-backdrop-paper);
   }
   .motion-picker__preview {
     min-block-size: 0;
@@ -500,48 +592,49 @@
     }
   }
 
-  @media (max-width: 1180px) {
+  @media (max-width: 1280px) {
     body[data-surface='studio'] {
-      --studio-list-width: 232px;
-      --studio-inspector-width: 288px;
+      --studio-list-width: 272px;
+      --studio-inspector-width: 304px;
+      --studio-stage-width: 320px;
+      --panel-pad: var(--space-4);
+    }
+    .studio-list__shelves {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 760px) {
+  @media (max-width: 860px) {
     .studio {
       grid-template-rows: auto minmax(0, 1fr);
     }
     .studio-bar {
-      flex-wrap: wrap;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: var(--space-2);
       padding: var(--space-2) var(--space-3);
     }
-    .studio-body {
-      grid-template-columns: var(--studio-rail-width) minmax(0, 1fr) minmax(
-          0,
-          1.2fr
-        );
+    .studio-bar__areas {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      justify-self: center;
+    }
+    .studio-body,
+    .studio[data-area='library'] .studio-body {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     }
     .studio-viewport {
       grid-area: 1 / 1 / 2 / -1;
     }
-    .studio-rail,
     .studio-list,
     .studio-inspector {
       grid-row: 2;
-    }
-    .studio-list__body,
-    .studio-inspector {
-      grid-template-columns: minmax(0, 1fr);
-      padding-right: var(--space-3);
     }
     /* The list steps aside while one character is being shaped. */
     .studio--alone .studio-list {
       display: none;
     }
     .studio--alone .studio-inspector {
-      grid-column: 2 / -1;
-      border-left: 0;
+      grid-column: 1 / -1;
     }
   }
 }

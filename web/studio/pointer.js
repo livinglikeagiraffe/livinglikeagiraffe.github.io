@@ -22,7 +22,14 @@ export function pointerInput(editor, { toolbar, onLightMoved }) {
     character: (id) => find('characters', id),
     modelRoot: stage.modelRoot,
     fits: (e) => snapping(state, e),
-    select: (selection) => editor.select(selection),
+    /** A press on nothing lets go of the selection, one scope at a time. */
+    select: (selection) =>
+      selection
+        ? // From the whole world, a press on a room goes there.
+          editor.select(selection, {
+            frame: selection.type === 'room' && !!selected('world'),
+          })
+        : editor.leave(),
 
     // ---- Modes ----
     resting: () => modes.idle,

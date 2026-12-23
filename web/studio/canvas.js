@@ -456,13 +456,13 @@ export function attachCanvas(world, view, hooks) {
   function frame(sel) {
     if (sel?.type === 'light' && hooks.isSource(sel.id)) {
       const light = hooks.light(sel.id)
-      if (light.room) world.look(world.roomCenter(light.room), 2.2)
+      if (light.room) world.lookAtRoom(light.room)
       else world.overview()
       return
     }
+    if (sel?.type === 'room') return world.lookAtRoom(sel.id)
     const target = sel && anchorPosition(sel)
-    if (!target) return
-    world.look(target, sel.type === 'room' ? 2.2 : Math.max(world.zoomLevel, 4))
+    if (target) world.look(target, Math.max(world.zoomLevel, 4))
   }
 
   // Maps an arrow key to the room axis that points most nearly that way on

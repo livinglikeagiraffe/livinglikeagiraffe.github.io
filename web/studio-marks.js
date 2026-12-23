@@ -3,8 +3,8 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 // What the studio draws into the scene to point something out, in the colours
 // its panels use for the same meaning (see ds/tokens.css).
 
-/** Selected: the marker yellow of a selected row. */
-const SELECTED = '#ffd21f'
+/** Selected: the cobalt of a selected tile, as light. */
+const SELECTED = '#3d6bff'
 /** Under the pointer, not selected yet. */
 const HOVERED = '#ffffff'
 /** Lettering and outlines on top of the two. */

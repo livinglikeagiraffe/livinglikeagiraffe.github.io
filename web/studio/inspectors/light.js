@@ -183,7 +183,7 @@ function placement({ light, editor, set, source, original }) {
     children: [
       !source &&
         roomRow(editor, '조명 위치 기준 방', light.room, (room) =>
-          set({ room }),
+          lights.moveToRoom(light.id, room),
         ),
       vectorRow(
         '위치',

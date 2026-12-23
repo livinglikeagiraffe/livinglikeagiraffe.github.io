@@ -1,15 +1,16 @@
 import {
   Button,
   FileButton,
+  FileList,
   NumberInput,
-  PanelList,
   PanelNote,
   PanelSection,
   PropertyRow,
 } from '../../ds/index.js'
+import { seconds } from '../motion-shelf.js'
 import { meters, links, titleInput } from './shared.js'
 
-// Files of the 자료실: a character model and a motion file.
+// 자료실: a character model and one of the motions it can do.
 
 const fileSize = (bytes) =>
   bytes < 1048576
@@ -42,6 +43,7 @@ export function modelInspector(m, editor) {
       description: m.builtin ? '기본으로 들어 있는 모델' : undefined,
     },
     body: [
+      fittingSection(m, editor),
       PanelSection({
         title: '기본값',
         children: [
@@ -143,44 +145,89 @@ export function modelInspector(m, editor) {
   }
 }
 
+/** What the model on the stage is trying on; nothing of it is saved. */
+function fittingSection(m, { library, state }) {
+  const on = state.get('fitting')
+  const worn = m.wearables.filter((w) => on.includes(w.id))
+  return (
+    worn.length > 0 &&
+    PanelSection({
+      title: '입어 보는 중',
+      action: Button({
+        label: '모두 벗기',
+        size: 'sm',
+        variant: 'ghost',
+        key: 'fitting-clear',
+        onClick: () => state.set({ fitting: [] }),
+      }),
+      children: [
+        FileList({
+          label: '입어 보는 옷',
+          items: worn.map((w) => ({
+            name: w.label,
+            icon: 'garment',
+            removeLabel: w.label + ' 벗기',
+            removeIcon: 'close',
+            onRemove: () => library.tryOn(w.id),
+          })),
+        }),
+      ],
+    })
+  )
+}
+
 export function motionInspector(m, editor) {
   const { library } = editor
-  const uses = library.users('motion', m.id)
-  const fits = library.models.filter((model) => m.matched[model.id])
+  const file = library.motions.find((f) => f.id === m.fileId)
+  const uses = library.users('file', file.id)
+  const fits = library.models.filter((model) => file.matched[model.id])
+  const others = library.clips.filter(
+    (c) => c.fileId === file.id && c.value !== m.value,
+  )
   return {
-    header: { title: m.name },
+    header: {
+      title: m.label,
+      description: [m.group, seconds(m)].filter(Boolean).join(', '),
+    },
     body: [
-      PanelSection({
-        title: '들어 있는 동작',
-        meta: m.clips.length + '개',
-        children: [
-          PanelList({
-            label: '들어 있는 동작',
-            items: m.clips.map((clip) => clip.name),
-          }),
-        ],
-      }),
-      PanelSection({
-        title: '맞는 모델',
-        children: fits.length
-          ? links(
-              editor,
-              fits.map((model) => ({ type: 'model', id: model.id })),
-            )
-          : [PanelNote('관절 이름이 맞는 모델이 없습니다.')],
-      }),
-      usedBy(editor, used(editor, 'motion', m.id)),
-      // A model's own actions leave with the model.
-      !m.builtin &&
-        !m.model &&
+      usedBy(editor, used(editor, 'motion', m.value)) ||
         PanelSection({
-          title: '파일',
-          children: removeButton(
-            uses.length,
-            () => library.removeMotion(m.id),
-            '쓰는 곳의 동작을 먼저 바꾸면 뺄 수 있습니다.',
+          title: '쓰는 캐릭터',
+          children: [
+            PanelNote(
+              '아직 없습니다. 장면에서 캐릭터를 고르고 캐릭터 편집의 동작 탭에서 더하세요.',
+            ),
+          ],
+        }),
+      others.length > 0 &&
+        PanelSection({
+          title: '함께 들어온 동작',
+          meta: others.length + '개',
+          open: editor.state.isOpen('motion-file', false),
+          onToggle: (open) => editor.state.fold('motion-file', open),
+          children: links(
+            editor,
+            others.map((c) => ({ type: 'motion', id: c.value })),
           ),
         }),
+      PanelSection({
+        title: '파일',
+        children: [
+          PropertyRow({ label: '이름', value: file.name }),
+          PropertyRow({
+            label: '맞는 모델',
+            value: fits.map((model) => model.name).join(', ') || '없음',
+          }),
+          // A model's own actions leave with the model.
+          ...(file.builtin || file.model
+            ? []
+            : removeButton(
+                uses.length,
+                () => library.removeMotion(file.id),
+                '이 파일의 동작을 쓰는 캐릭터가 있어 뺄 수 없습니다. 먼저 다른 동작으로 바꾸세요.',
+              )),
+        ],
+      }),
     ],
   }
 }

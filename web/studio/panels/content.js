@@ -9,16 +9,17 @@ import {
 // 콘텐츠: what visitors read — the card of each room, in the order they tour
 // the rooms, and the event pages.
 
-const section = (title, action, ...children) =>
+const section = (title, hint, action, ...children) =>
   el(
     'section',
-    { class: 'studio-list__section', role: 'listitem' },
+    { class: 'studio-list__section', role: 'listitem', 'aria-label': title },
     el('div', { class: 'studio-list__heading' }, el('h3', {}, title), action),
+    hint && el('p', { class: 'studio-list__hint' }, hint),
     ...children,
   )
 
 export function contentPanel(editor) {
-  const { content } = editor
+  const { content, stage } = editor
   const head = el(
     'div',
     { class: 'studio-list__tools' },
@@ -32,12 +33,16 @@ export function contentPanel(editor) {
       removable: false,
       items: content.tour().map((room) => {
         const sel = { type: 'card', id: room.id }
+        const title = room.title || room.pages[0]?.title || room.label
         return {
           value: room.id,
           name: room.label + ' 카드',
           control: TreeItem({
-            label: room.title || room.pages[0]?.title || room.label,
+            label: title,
             key: 'card:' + room.id,
+            icon: 'room',
+            picture: stage.roomPicture(room.id),
+            meta: title === room.label ? undefined : room.label,
             flat: true,
             selected: editor.isSelected(sel),
             onSelect: () => editor.select(sel, { frame: true }),
@@ -52,9 +57,8 @@ export function contentPanel(editor) {
     if (!pages.length)
       return [
         EmptyState({
-          title: '행사 페이지가 없습니다',
-          description:
-            '페이지를 만들면 방 카드와 클릭 영역에서 열 수 있습니다.',
+          title: '아직 쓴 페이지가 없습니다',
+          description: '오른쪽 위 +를 눌러 첫 페이지를 쓰세요.',
         }),
       ]
     return pages.map((p) => {
@@ -72,9 +76,15 @@ export function contentPanel(editor) {
   return {
     head,
     build: () => [
-      section('방 카드', null, cards()),
+      section(
+        '방 카드',
+        '끌어서 옮기면 방문자가 둘러보는 순서가 바뀝니다.',
+        null,
+        cards(),
+      ),
       section(
         '행사 페이지',
+        '카드나 클릭 영역을 누르면 열리는 글입니다.',
         IconButton({
           icon: 'add',
           label: '새 페이지',

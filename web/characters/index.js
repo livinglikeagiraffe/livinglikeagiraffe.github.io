@@ -2,6 +2,7 @@ import { characterAssets } from './assets.js'
 import { wardrobeThumbnails } from './wardrobe-thumbnails.js'
 import { characterCast, characterModel, characterMotion } from './cast.js'
 import { screenPolicy } from './policy.js'
+import { characterShowroom as showroom } from './showroom.js'
 import { characterView } from './view.js'
 import { characterHeight } from '../../shared/character-body.mjs'
 
@@ -16,6 +17,9 @@ export { screenPolicy } from './policy.js'
 const adminFile = (id) => '/api/admin/characters/files/' + id + '.glb'
 export const characterWardrobeThumbnails = (scene) =>
   wardrobeThumbnails(scene, adminFile)
+/** The 자료실's stage and pictures of motions (see showroom.js). */
+export const characterShowroom = (world, options) =>
+  showroom(world, { fileUrl: adminFile, ...options })
 
 /**
  * `onLoad()` runs after the layer has already applied the model, for UI only;

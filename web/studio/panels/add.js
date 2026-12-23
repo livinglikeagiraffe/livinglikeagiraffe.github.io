@@ -37,6 +37,7 @@ export function addPicker(editor) {
       label: '추가',
       icon: 'add',
       size: 'sm',
+      variant: 'soft',
       key: 'add',
     }),
     label: '추가',

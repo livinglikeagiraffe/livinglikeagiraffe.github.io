@@ -1,5 +1,6 @@
 import {
   characterLayer,
+  characterShowroom,
   characterWardrobeThumbnails,
 } from '../characters/index.js'
 import { openEditorScene } from '../scene.js'
@@ -11,14 +12,15 @@ import { routeGuide } from './route-guide.js'
 import { routeTerrain } from './route-terrain.js'
 import {
   characterStage,
-  furnitureThumbnails,
+  placedThumbnails,
   selectionPreview,
 } from './selection-preview.js'
 
 // The studio's 3D side. It owns the scene and everything the studio draws into
-// it — characters, clay, the route guide, the two small views — and brings
-// them up to date with a layout or a selection it is given. It never edits the
-// draft: pointer gestures arrive as commands through `input` (see pointer.js).
+// it — characters, clay, the route guide, the two small views, the 자료실's own
+// stage — and brings them up to date with a layout or a selection. It never
+// edits the draft: pointer gestures arrive as commands through `input` (see
+// pointer.js).
 //
 // Every member is safe to use before the scene has opened; it then does
 // nothing or answers null.
@@ -39,7 +41,11 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
   let small = null
   let large = null
   let characterPictures = null
-  let furniturePictures = null
+  let placedPictures = null
+  let roomPictures = null
+  let showroom = null
+  // Gives the canvas back after a page covered it.
+  let uncover = null
   // Pictures already drawn, by what they show, so a rebuilt list has them.
   const pictures = new Map()
   let layout = null
@@ -88,6 +94,14 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
     )
   }
 
+  const placed = (selection) => {
+    placedPictures ??= placedThumbnails(world, stage.modelRoot, {
+      width: 200,
+      height: 200,
+    })
+    return placedPictures(selection)
+  }
+
   const stage = Object.freeze({
     get ready() {
       return !!canvas
@@ -125,7 +139,15 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
         },
         onRoute: changed,
       })
-      if (library) cast.setLibrary(library)
+      // One paper behind every model shown on its own.
+      const backdrop = getComputedStyle(document.body)
+        .getPropertyValue('--color-backdrop-paper')
+        .trim()
+      showroom = characterShowroom(world, { backdrop, onReady: changed })
+      if (library) {
+        cast.setLibrary(library)
+        showroom.setLibrary(library)
+      }
       terrain = routeTerrain(world, {
         model: record.model,
         height: cast.height,
@@ -139,7 +161,7 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
           focus.selection.type === 'character' &&
           cast.playing(focus.selection.id),
       )
-      large = characterStage(world, figure, cast)
+      large = characterStage(world, figure, cast, { backdrop })
       canvas = handlers = attachCanvas(world, view, input)
       stage.follow(focus)
       changed()
@@ -161,6 +183,7 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
       library = next
       if (!world) return
       cast.setLibrary(next)
+      showroom.setLibrary(next)
       cast.update(layout)
       dress()
       world.wake()
@@ -168,8 +191,10 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
 
     /**
      * Follows the operator: `selection` and its `room`, `solo` (the character
-     * alone on the large view, or null), `routing`, `routePlay` and `aiming`
-     * (the next click lands on the floor or a surface).
+     * alone on the large view, or null), `routing`, `routePlay`, `aiming`
+     * (the next click lands on the floor or a surface), `exhibit` (what the
+     * 자료실 shows in place of the world, or null) and `covered` (a page hides
+     * the canvas, so the world rests).
      */
     follow(next) {
       focus = next
@@ -195,10 +220,22 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
           : null
       world.chooseSpot(spot?.id ?? null)
       world.showBox(spot)
+      showroom.show(next.exhibit ?? null)
+      if (next.covered) uncover ??= world.showEditorStage(() => {})
+      else uncover = void uncover?.()
     },
     orbitPortrait: (yaw, pitch) => small?.orbit(yaw, pitch),
     orbitFigure: (yaw, pitch) => large?.orbit(yaw, pitch),
     refreshPortrait: () => small?.invalidate(),
+
+    // ---- 자료실 ----
+    /** Whether the model asked for stands on the 자료실's stage. */
+    get exhibiting() {
+      return !!showroom?.ready
+    },
+    turnExhibit: (yaw, pitch) => showroom?.orbit(yaw, pitch),
+    zoomExhibit: (factor) => showroom?.zoom(factor),
+    faceExhibit: () => showroom?.face(),
 
     // ---- Camera ----
     frame(selection) {
@@ -233,6 +270,13 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
         character: () => cast?.root(selection.id),
       })[selection?.type]?.() ?? null,
     floorPoint: (at, room) => world?.floorPoint(at.x, at.y, room) ?? null,
+    /** The floor of `room` in the middle of the view, else its own middle. */
+    landing(room) {
+      const { clientWidth, clientHeight } = view.canvas
+      const seen = world?.floorPoint(clientWidth / 2, clientHeight / 2, room)
+      if (seen?.room === room) return seen.point
+      return world?.floorMiddle(room) ?? [0, 0, 0]
+    },
     surfacePoint: (at, room) => world?.roomPoint(at.x, at.y, room) ?? null,
 
     // ---- Characters ----
@@ -266,12 +310,34 @@ export function createStage({ view, portrait, figure, onChange = () => {} }) {
         characterPictures ??= characterWardrobeThumbnails(world.scene)
         return characterPictures(model, item)
       }),
-    modelPicture: (model) => stage.wearPicture(model, null),
-    furniturePicture: (kind) =>
+    /** `motion` as `model` does it, or the model standing without one. */
+    motionPicture: (model, motion) =>
+      picture('motion/' + model.file + '/' + motion, () =>
+        showroom.picture({ model: model.id, motion }),
+      ),
+    modelPicture: (model) => stage.motionPicture(model, null),
+    /** Furniture of `kind`, drawn from the piece `id` or the first of it. */
+    furniturePicture: (kind, id) =>
       picture('furniture/' + kind, () => {
-        const item = layout.items.find((i) => i.kind === kind)
-        furniturePictures ??= furnitureThumbnails(world)
-        return item ? furniturePictures(item.id) : Promise.resolve(null)
+        const item = id ?? layout.items.find((i) => i.kind === kind)?.id
+        return item ? placed({ type: 'item', id: item }) : Promise.resolve(null)
+      }),
+    /** A placed character in what it wears; null until its model is there. */
+    characterPicture: (c) =>
+      stage.characterState(c) === 'ready'
+        ? picture(
+            'character/' +
+              JSON.stringify([c.id, c.model, c.wear, c.colors, c.proportions]),
+            () => placed({ type: 'character', id: c.id }),
+          )
+        : null,
+    roomPicture: (id) =>
+      picture('room/' + id, () => {
+        roomPictures ??= placedThumbnails(world, stage.modelRoot, {
+          width: 340,
+          height: 272,
+        })
+        return roomPictures({ type: 'room', id })
       }),
 
     /**

@@ -127,13 +127,13 @@ export function setDefault(layout, scope, key, value) {
 }
 
 // ---- Characters ----
-/** A free spot beside the room's other characters; the first at the origin. */
-function freeSpot(layout, room) {
+/** The nearest place to `near` in `room` where no character stands. */
+function freeSpot(layout, room, near = [0, 0, 0]) {
   const neighbours = (layout.characters ?? []).filter((c) => c.room === room)
   for (let slot = 0; ; slot++) {
     const column = slot % 7
     const x = (column % 2 ? 1 : -1) * Math.ceil(column / 2) * 2
-    const position = [x || 0, 0, 2 * Math.floor(slot / 7)]
+    const position = [near[0] + x, near[1], near[2] + 2 * Math.floor(slot / 7)]
     if (
       !neighbours.some(
         (c) =>
@@ -153,14 +153,14 @@ function nextLabel(layout, name) {
 }
 export function addCharacter(
   layout,
-  { id, room, model, name = '캐릭터', position = freeSpot(layout, room) },
+  { id, room, model, name = '캐릭터', near },
 ) {
   const character = {
     id,
     room,
     label: nextLabel(layout, name),
     ...(model ? { model } : {}),
-    position,
+    position: freeSpot(layout, room, near),
     yaw: 0,
     scale: 1,
   }
@@ -194,7 +194,7 @@ export function duplicateCharacter(layout, id, next) {
   const copy = structuredClone(source)
   copy.id = next
   copy.label = nextLabel(layout, source.label.replace(/ \d+$/, ''))
-  copy.position = freeSpot(layout, source.room)
+  copy.position = freeSpot(layout, source.room, source.position)
   layout.characters.push(copy)
   const clay = layout.overrides?.clay?.[id]
   if (clay) setClay(layout, next, clay)
@@ -399,12 +399,15 @@ export function deletePage(layout, id) {
 
 // A click area always starts linked to a page; the caller creates one first
 // when the draft has none.
-export function addSpot(layout, { id, anchor, page }) {
+export function addSpot(
+  layout,
+  { id, anchor, page, position },
+) {
   const spot = {
     id,
     anchor,
     label: page.title,
-    position: [0, 1, 0],
+    position,
     size: [2, 2, 2],
     action: { type: 'page', page: page.id },
   }
@@ -418,13 +421,12 @@ export function addPage(layout, { id, title = '새 행사' }) {
   return page
 }
 
-// Moving through the inspector puts furniture on the new room's origin, keeping
-// its height, heading, size and options.
-export function moveToRoom(layout, id, room) {
+/** Moves furniture to `position` of another room as it is. */
+export function moveToRoom(layout, id, room, position) {
   const item = find(layout, 'items', id)
   if (!item || item.room === room) return
   item.room = room
-  item.position = [0, item.position[1], 0]
+  item.position = position
 }
 
 export const clampScale = (v) => Math.min(100, Math.max(0.01, round(v)))
