@@ -8,12 +8,16 @@ import { studioFile, buildStudioAsset } from './studio-asset.mjs'
 import { catalog, root, modelDir, put, json } from './world-files.mjs'
 import { conflict } from './store.mjs'
 import { blender } from './blender.mjs'
+import { progress } from './job-progress.mjs'
 import { assetKey } from './visitor-asset.mjs'
 import { cachedLighting, bakeLighting } from './baked-lighting.mjs'
+
+const preparing = '편집용 월드 준비'
 
 export class Jobs {
   #tail = Promise.resolve()
   #downloads = new Map()
+  #preparing = new Map()
   constructor(store, prepareCast = async () => undefined) {
     this.prepareCast = prepareCast
     this.store = store
@@ -95,9 +99,22 @@ export class Jobs {
   }
   studioAsset(model) {
     const file = studioFile(model)
-    return fs.existsSync(file)
-      ? Promise.resolve(file)
-      : this.#enqueue(() => buildStudioAsset(model))
+    return fs.existsSync(file) ? Promise.resolve(file) : this.#prepare(model)
+  }
+  #prepare(model) {
+    const track = progress()
+    this.#preparing.set(model, track)
+    return this.#enqueue(() => {
+      track.at(preparing)
+      return buildStudioAsset(model, (percent) => track.at(preparing, percent))
+    }).finally(() => {
+      track.at('완료')
+      if (this.#preparing.get(model) === track) this.#preparing.delete(model)
+    })
+  }
+  /** How far the editing file of `model` is, or null when none is being made. */
+  preparation(model) {
+    return this.#preparing.get(model)?.view ?? null
   }
   async upload(buffer) {
     const id = randomUUID(),

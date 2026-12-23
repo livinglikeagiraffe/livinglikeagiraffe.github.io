@@ -1,6 +1,7 @@
 import '../views/studio.css'
 import { api, stage as createViewport } from '../ui.js'
-import { Icon, Spinner, toast } from '../ds/index.js'
+import { Icon, toast } from '../ds/index.js'
+import { worldProgress } from './bake-progress.js'
 import { createCommands } from './commands/index.js'
 import { nameSourceLights } from './commands/lights.js'
 import { createDraft } from './draft.js'
@@ -30,7 +31,7 @@ import { createViewState } from './view-state.js'
 
 const STATUS_EVERY = 3000
 // Opening usually takes seconds; a new world file is converted first.
-const SLOW_OPEN = 8000
+const PREPARATION_EVERY = 2000
 
 export async function studio() {
   // The surface sets the colours, so the sign-in page wears them too.
@@ -335,14 +336,15 @@ async function openStudio(record) {
   addEventListener('pagehide', () => clearInterval(poll), { once: true })
 
   // ---- Scene ----
-  const slow = setTimeout(
-    () =>
-      view.loading.replaceChildren(
-        Spinner(),
-        '3D 모델을 준비하고 있습니다. 월드 파일이 바뀐 뒤 처음 열 때는 몇 분 걸립니다.',
-      ),
-    SLOW_OPEN,
-  )
+  // Only a studio on this computer makes the editing file while it opens.
+  const preparation = setInterval(async () => {
+    if (cloud) return
+    const progress = await api(
+      'admin/model/' + record.model + '/progress',
+    ).catch(() => null)
+    if (progress && !view.loading.hidden)
+      view.loading.replaceChildren(worldProgress(progress))
+  }, PREPARATION_EVERY)
   try {
     await stage.open(
       { ...record, sourceLights, layout: draft.layout },
@@ -361,7 +363,7 @@ async function openStudio(record) {
     view.loading.hidden = false
     throw e
   } finally {
-    clearTimeout(slow)
+    clearInterval(preparation)
   }
   if (new URLSearchParams(location.search).has('perf'))
     (await import('../perf-readout.js')).perfReadout(view.host, stage.world, {

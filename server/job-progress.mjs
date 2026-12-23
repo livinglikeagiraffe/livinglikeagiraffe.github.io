@@ -1,7 +1,6 @@
-// What the studio can say about one job: the stage, how far the bake is and
-// roughly how long it will still take.
-import { spawn } from 'node:child_process'
-import { awakeClock } from '../server/blender.mjs'
+// What the studio can say about one job on this computer: the stage, how far the
+// bake is and roughly how long it will still take.
+import { awakeClock } from './blender.mjs'
 
 export function progress() {
   let view = { stage: '이 컴퓨터에서 작업 대기 중' },
@@ -28,17 +27,4 @@ export function progress() {
         )
     },
   }
-}
-
-// Closing the lid still sleeps; an idle Mac does not while a job runs. On
-// Windows the process that runs Blender asks for the same.
-export function stayAwake() {
-  if (process.platform !== 'darwin') return () => {}
-  const child = spawn(
-    '/usr/bin/caffeinate',
-    ['-i', '-w', String(process.pid)],
-    { stdio: 'ignore' },
-  )
-  child.on('error', () => {})
-  return () => child.kill()
 }

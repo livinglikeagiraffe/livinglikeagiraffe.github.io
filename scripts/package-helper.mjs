@@ -47,6 +47,7 @@ function buildRelease(dir) {
     'render-editor.mjs',
     'blend-handoff.mjs',
     'blender.mjs',
+    'job-progress.mjs',
   ])
   copy(dir, 'shared', [
     ...installer.shared,
@@ -61,7 +62,7 @@ function buildRelease(dir) {
     'setup.mjs',
     'bridge.mjs',
     'updates.mjs',
-    'job-progress.mjs',
+    'stay-awake.mjs',
     'publish.mjs',
     'studio-task.mjs',
     'launch.mjs',

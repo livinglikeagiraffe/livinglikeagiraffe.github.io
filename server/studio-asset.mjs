@@ -26,7 +26,7 @@ for (const input of [
 }
 const filename = 'studio-' + recipe.digest('hex') + '.glb'
 export const studioFile = (model) => path.join(modelDir(model), filename)
-export async function buildStudioAsset(model) {
+export async function buildStudioAsset(model, onBakePercent) {
   const output = studioFile(model)
   if (fs.existsSync(output)) return output
   const dir = modelDir(model)
@@ -37,6 +37,7 @@ export async function buildStudioAsset(model) {
       work,
       output,
       catalog(model).rooms.map((r) => r.id),
+      onBakePercent,
     )
     return output
   } finally {

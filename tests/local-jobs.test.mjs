@@ -106,3 +106,36 @@ test(
     assert.equal(store.state.job, null)
   },
 )
+
+test(
+  '로컬 서버는 편집용 월드를 만드는 동안 얼마나 됐는지 알리고, 끝나면 잊는다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const runtime = await fakeBlender(
+      t,
+      `printf 042 > "$3/bake.percent"
+while [ ! -f "$3/go" ]; do sleep 0.1; done
+echo made > "$3/raw.glb"
+`,
+    )
+    process.env.RIRAGI_DATA = path.join(runtime.root, 'data')
+    const { put, modelDir } = await runtime.load('server/world-files.mjs')
+    const { Jobs } = await runtime.load('server/jobs.mjs')
+    const dir = modelDir('initial')
+    put(path.join(dir, 'catalog.json'), { rooms: [], items: [] })
+    fs.writeFileSync(path.join(dir, 'source.blend'), '')
+    const jobs = new Jobs({})
+    assert.equal(jobs.preparation('initial'), null)
+
+    const made = jobs.studioAsset('initial')
+    await until(
+      () => jobs.preparation('initial')?.bakePercent === 42,
+      '진행률을 알리지 않음',
+    )
+    assert.equal(jobs.preparation('initial').stage, '편집용 월드 준비')
+    const work = fs.readdirSync(dir).find((name) => /^studio-\w+$/.test(name))
+    fs.writeFileSync(path.join(dir, work, 'go'), '')
+    assert.equal(fs.readFileSync(await made, 'utf8'), 'made\n')
+    assert.equal(jobs.preparation('initial'), null)
+  },
+)

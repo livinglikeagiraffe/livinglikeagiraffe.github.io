@@ -346,6 +346,78 @@
     }
   }
 
+  /* ---------- Growth bar ---------- */
+  .ui-growth {
+    --head: 44px;
+    position: relative;
+    height: 40px;
+    margin-right: 4px;
+  }
+  .ui-growth::before {
+    content: '';
+    position: absolute;
+    inset: 24px 0 2px;
+    border-radius: var(--radius-full);
+    background: var(--color-surface-sunken);
+  }
+  .ui-growth__neck {
+    position: absolute;
+    left: 0;
+    top: 22px;
+    height: 17px;
+    width: calc(6px + (100% - var(--head) - 2px) * var(--grown));
+    border: 2.2px solid var(--giraffe-ink);
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+    background:
+      radial-gradient(ellipse 7px 5px at 11px 1px, var(--giraffe-spot) 92%, transparent) 0 0 / 38px 100%,
+      radial-gradient(ellipse 6px 5px at 29px 12px, var(--giraffe-spot) 92%, transparent) 0 0 / 38px 100%,
+      var(--giraffe);
+    transition: width var(--duration-slow) var(--ease-out);
+  }
+  .ui-growth__head {
+    position: absolute;
+    left: 100%;
+    bottom: -2.2px;
+    width: var(--head);
+    margin-left: -1px;
+  }
+  .ui-growth__head svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    stroke: var(--giraffe-ink);
+  }
+  .giraffe-skin {
+    fill: var(--giraffe);
+  }
+  .giraffe-snout {
+    fill: var(--giraffe-snout);
+  }
+  .giraffe-ear,
+  .giraffe-eye {
+    fill: var(--gray-0);
+  }
+  .giraffe-tip,
+  .giraffe-pupil {
+    fill: var(--giraffe-ink);
+    stroke: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-growth--waiting .ui-growth__head {
+      transform-origin: 0 100%;
+      animation: ui-look 2.4s var(--ease-in-out, ease-in-out) infinite alternate;
+    }
+    @keyframes ui-look {
+      from {
+        rotate: 0deg;
+      }
+      to {
+        rotate: -7deg;
+      }
+    }
+  }
+
   /* ---------- Callout ---------- */
   .ui-callout {
     --tone-bg: var(--color-surface-sunken);

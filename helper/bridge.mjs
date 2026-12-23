@@ -22,7 +22,8 @@ import { Installation } from './installation.mjs'
 import { publish } from './publish.mjs'
 import { installLatest } from './release.mjs'
 import { updates } from './updates.mjs'
-import { progress, stayAwake } from './job-progress.mjs'
+import { progress } from '../server/job-progress.mjs'
+import { stayAwake } from './stay-awake.mjs'
 
 export function bridge({
   key,

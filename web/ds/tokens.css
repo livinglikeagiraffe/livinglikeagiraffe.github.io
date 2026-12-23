@@ -43,6 +43,12 @@
     --lime-300: #dcf28a;
     --lime-400: #c9e85c;
 
+    /* The giraffe of the logo, as it is drawn. */
+    --giraffe: #ffe11a;
+    --giraffe-snout: #f5941f;
+    --giraffe-spot: #a67b5b;
+    --giraffe-ink: #1a1712;
+
     --clay-400: #d9895a;
     --clay-500: #c4703f;
 

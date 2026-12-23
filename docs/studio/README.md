@@ -49,6 +49,7 @@
 | 로그인이 살아 있는지 | `web/ui.js`의 `session` | 키를 묻는 화면과 창은 `session.js` |
 | 공개 전 미리보기와 발행 상태 | `publish.js`의 `states`, 확인 창은 `preview.js` | 표에 상태를 더한다 |
 | 발행 도우미 연결 | `helper-link.js`, 문구는 `helper-status.js`, 화면은 `helper-controls.js` | — |
+| 굽기 진행률의 글과 막대 | `bake-progress.js`. 발행 창, 도우미 안내, 월드를 처음 여는 카드가 함께 쓴다. 남은 시간은 `server/job-progress.mjs`가 어림한다 | — |
 | 버전 기록, Blender 인계 | `versions.js`, `handoff.js` | — |
 
 ### 개체별 명령과 화면

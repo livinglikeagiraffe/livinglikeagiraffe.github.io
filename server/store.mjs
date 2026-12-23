@@ -18,6 +18,7 @@ import {
   buildDir,
   versionFile,
 } from './world-files.mjs'
+import { progress } from './job-progress.mjs'
 import { cachedLighting } from './baked-lighting.mjs'
 import { assetKey, initialAsset } from './visitor-asset.mjs'
 
@@ -175,10 +176,17 @@ export class WorldStore {
     const active = () => this.#active(id)
     const bake = { id, light: assetKey(draft), stop: new AbortController() }
     this.#bakes.add(bake)
+    const pace = progress()
     const status = (status, error) => {
       this.#save({
         ...this.#state,
-        job: { ...this.#state.job, status, error, bakePercent: undefined },
+        job: {
+          ...this.#state.job,
+          status,
+          error,
+          bakePercent: undefined,
+          minutesLeft: undefined,
+        },
       })
     }
     return {
@@ -186,7 +194,10 @@ export class WorldStore {
       isCurrent: active,
       signal: bake.stop.signal,
       // The worker calls this once it is done with the request, however it ended.
-      end: () => this.#bakes.delete(bake),
+      end: () => {
+        pace.at('완료')
+        this.#bakes.delete(bake)
+      },
       snapshot: structuredClone(draft),
       stage: (next, percent) => {
         if (!active()) return
@@ -199,8 +210,11 @@ export class WorldStore {
             percent >= 0 &&
             percent <= 100 &&
             percent > (this.#state.job.bakePercent ?? -1)
-          )
+          ) {
+            pace.at(next, percent)
             this.#state.job.bakePercent = percent
+            this.#state.job.minutesLeft = pace.view.minutesLeft
+          }
           return
         }
         const allowed = { 대기: '베이크', 베이크: '최적화' }

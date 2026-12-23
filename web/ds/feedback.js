@@ -113,6 +113,51 @@ export function Spinner(label = '불러오는 중') {
   )
 }
 
+// The logo's giraffe looking ahead, its neck ending where the bar goes on.
+const giraffeHead = () => {
+  const holder = el('span', { class: 'ui-growth__head' })
+  holder.innerHTML =
+    '<svg viewBox="0 0 48 44" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path class="giraffe-line" d="M13 13 11 5M20 12l1-8"/>' +
+    '<circle class="giraffe-tip" cx="10.6" cy="4.2" r="2.6"/><circle class="giraffe-tip" cx="21.3" cy="3.6" r="2.6"/>' +
+    '<path class="giraffe-ear" d="M9 16C5 11 1.5 12 1.5 14.5S5 19 9 19Z"/>' +
+    '<path class="giraffe-skin" d="M0 26h3C5 17 9 12 16 12c7 0 11 3 15 8l11 6c4 2.5 4.5 9 0 10.5-5 1.5-11-1.5-16-3.5-3 5-8 9.6-15 9.6H0"/>' +
+    '<path class="giraffe-snout" d="M35 22.2 42 26c4 2.5 4.5 9 0 10.5-3.3 1-7 0-10.5-1.3 2.8-4 3.8-8.5 3.5-13Z"/>' +
+    '<circle class="giraffe-eye" cx="18" cy="20" r="4.2"/><circle class="giraffe-eye" cx="26" cy="21" r="3.8"/>' +
+    '<circle class="giraffe-pupil" cx="19.4" cy="20.6" r="1.5"/><circle class="giraffe-pupil" cx="27.2" cy="21.6" r="1.4"/>' +
+    '<path class="giraffe-line" d="M40.5 28.5v2"/></svg>'
+  return holder
+}
+
+/**
+ * How far a long job is: the neck of the giraffe grows to the end of the bar.
+ * Without `percent` it waits at the start. The caller says the rest in words.
+ */
+export function GrowthBar(props) {
+  const o = options('GrowthBar', props, {
+    label: is.string().required,
+    percent: is.number(),
+  })
+  const known = o.percent !== undefined
+  return el(
+    'div',
+    {
+      class: cx('ui-growth', !known && 'ui-growth--waiting'),
+      role: 'progressbar',
+      'aria-label': o.label,
+      'aria-valuemin': 0,
+      'aria-valuemax': 100,
+      'aria-valuenow': known ? Math.round(o.percent) : null,
+      style: '--grown:' + Math.max(0, Math.min(100, o.percent ?? 0)) / 100,
+    },
+    el(
+      'span',
+      { class: 'ui-growth__neck', 'aria-hidden': 'true' },
+      giraffeHead(),
+    ),
+  )
+}
+
 /** Placeholder for an empty list, a missing record or a first-run hint. */
 export function EmptyState(props) {
   const o = options('EmptyState', props, {

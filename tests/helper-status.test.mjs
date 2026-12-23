@@ -116,13 +116,13 @@ test('상황마다 편집자가 할 일을 하나로 정한다', () => {
     assert.equal(linkState({ ...base, ...facts }), state, JSON.stringify(facts))
 })
 
-test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 만들 수 있다', async (t) => {
+test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 만들 수 있고, 굽는 동안에는 얼마나 됐는지 보인다', async (t) => {
   // The panel as plain data: what each component was asked to show.
   const stubs = {
     '../ds/index.js': `
       const part = (type) => (o) => ({ type, ...o })
-      export const [Badge, Button, Callout, StatusText, Steps] =
-        ['Badge', 'Button', 'Callout', 'StatusText', 'Steps'].map(part)
+      export const [Badge, Button, Callout, GrowthBar, StatusText, Steps] =
+        ['Badge', 'Button', 'Callout', 'GrowthBar', 'StatusText', 'Steps'].map(part)
       export const el = (tag, attrs, ...children) =>
         ({ tag, children, append() {}, replaceChildren() {} })
       export const Popover = ({ content }) => (globalThis.panel = content,
@@ -132,6 +132,7 @@ test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 
       export const session = { ended: false, subscribe() {} }
       export const api = async (path) =>
         path === 'admin/status' ? globalThis.status : { id: 'live' }`,
+    './helper-link.js': `export const system = 'mac'`,
     './preview.js': 'export const previewReview = () => {}',
     './helper-controls.js': `
       export const rememberTask = () => {}
@@ -140,7 +141,8 @@ test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 
   }
   const hooks = registerHooks({
     resolve: (name, context, next) =>
-      context.parentURL?.endsWith('/web/studio/publish.js') && stubs[name]
+      /\/web\/studio\/(publish|bake-progress)\.js$/.test(context.parentURL) &&
+      stubs[name]
         ? {
             url: 'data:text/javascript,' + encodeURIComponent(stubs[name]),
             shortCircuit: true,
@@ -170,4 +172,29 @@ test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 
     await control.refresh()
     assert.ok(buttons(globalThis.panel()).includes('다시 만들기'))
   }
+  const baking = publishControl({ helper: false, revision: () => 'draft' })
+  globalThis.status = {
+    published: 'live',
+    job: {
+      id: 'j',
+      kind: 'review',
+      revision: 'draft',
+      status: '베이크',
+      bakePercent: 34,
+      minutesLeft: 8,
+    },
+  }
+  await baking.refresh()
+  const shown = JSON.stringify(globalThis.panel())
+  assert.match(shown, /조명 굽기 · 34% · 약 8분 남음/)
+  assert.match(shown, /"type":"GrowthBar","label":"조명 굽기","percent":34/)
+  // Compiling the graphics programs reports nothing for minutes.
+  const { job } = globalThis.status
+  delete job.bakePercent
+  delete job.minutesLeft
+  await baking.refresh()
+  const starting = JSON.stringify(globalThis.panel())
+  assert.match(starting, /처음 구울 때만/)
+  assert.match(starting, /"type":"GrowthBar"/)
+  assert.doesNotMatch(shown, /처음 구울 때만/)
 })

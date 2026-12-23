@@ -1,4 +1,5 @@
 import { Button, el, StatusText, Steps } from '../ds/index.js'
+import { bakeBar, bakeText, firstBake } from './bake-progress.js'
 import { helperLink, system } from './helper-link.js'
 import { busy } from './helper-status.js'
 import { session } from '../ui.js'
@@ -149,6 +150,7 @@ function layout({
   title,
   tone = 'neutral',
   busy,
+  bar,
   text,
   guide,
   note,
@@ -168,6 +170,7 @@ function layout({
       'div',
       { class: 'helper-step__text' },
       StatusText({ label: title, tone, pulse: !!busy }),
+      bar,
       body && el('p', {}, body),
       guide &&
         Steps({ label: '설치 방법', steps: guide.map((title) => ({ title })) }),
@@ -296,13 +299,9 @@ export function helperControls(kind, { onError, onChange } = {}) {
       })
     if (!id) return null
     return layout({
-      title: [
-        detail?.stage ?? '도우미에 작업을 전달하는 중',
-        Number.isInteger(detail?.bakePercent) && detail.bakePercent + '%',
-        detail?.minutesLeft && '약 ' + detail.minutesLeft + '분 남음',
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      title: bakeText({ stage: '도우미에 작업을 전달하는 중', ...detail }),
+      bar: detail && bakeBar(detail),
+      text: detail && firstBake(detail),
       tone: 'success',
       busy: true,
     })

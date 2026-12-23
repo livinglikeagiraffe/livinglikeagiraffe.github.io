@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { setImmediate as turn } from 'node:timers/promises'
 import { updates } from '../helper/updates.mjs'
 import { Installation } from '../helper/installation.mjs'
-import { progress } from '../helper/job-progress.mjs'
+import { progress } from '../server/job-progress.mjs'
 import { studioTask } from '../helper/studio-task.mjs'
 
 test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔 새 릴리스를 확인한다', async () => {

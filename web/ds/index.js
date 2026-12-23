@@ -33,6 +33,7 @@ export {
   Callout,
   Kbd,
   ColorDot,
+  GrowthBar,
   Spinner,
   EmptyState,
   Steps,

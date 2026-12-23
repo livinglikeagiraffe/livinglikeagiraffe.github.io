@@ -162,6 +162,9 @@ app.get('/api/admin/model/:id', async (req, res) => {
     dotfiles: 'allow',
   })
 })
+app.get('/api/admin/model/:id/progress', (req, res) =>
+  res.json(jobs.preparation(req.params.id)),
+)
 // ---- Character library: rigged models and motion files for their skeletons.
 // Drafts, saved versions and the published world retain their library references.
 const characters = characterLibrary(undefined, {
@@ -239,7 +242,12 @@ app.put('/api/admin/draft', (req, res) =>
 )
 app.get('/api/admin/status', (req, res) => {
   const s = store.state
-  res.json({ published: s.published.id, previous: !!s.previous, job: s.job })
+  res.json({
+    published: s.published.id,
+    previous: !!s.previous,
+    baked: !!cachedLighting(s.draft),
+    job: s.job,
+  })
 })
 app.post('/api/admin/publish', async (req, res) =>
   res

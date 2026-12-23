@@ -11,6 +11,7 @@ import {
   confirmDialog,
   toast,
 } from '../ds/index.js'
+import { bakeBar, bakeText, bakeTime, firstBake } from './bake-progress.js'
 import { previewReview } from './preview.js'
 
 const building = (job) => ['대기', '베이크', '최적화'].includes(job?.status)
@@ -24,7 +25,9 @@ const stages = [
 // state describes everything the control shows for it. Adding a server state
 // means adding one entry here instead of another branch in the renderer.
 const busyBadge = (job, percent = job.bakePercent) => [
-  Number.isInteger(percent) ? '조명 굽기 · ' + percent + '%' : job.status + '…',
+  Number.isInteger(percent)
+    ? '조명 굽기 · ' + percent + '%'
+    : stages.find(([id]) => id === job.status)[1] + '…',
   'neutral',
 ]
 const states = {
@@ -276,7 +279,8 @@ export function publishControl({ flush, revision, onError, helper = false }) {
         [
           status.baked
             ? '가구와 조명이 그대로라 금방 만듭니다.'
-            : '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
+            : '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다. ' +
+              bakeTime,
           controls.intro,
         ]
           .filter(Boolean)
@@ -304,6 +308,17 @@ export function publishControl({ flush, revision, onError, helper = false }) {
           name,
         ),
       ),
+      job.status === '베이크' && bakeStatus(job),
+    )
+  }
+  const bakeStatus = (job) => {
+    const progress = { ...job, stage: '조명 굽기' }
+    return el(
+      'div',
+      { class: 'publish-meter__bake' },
+      bakeBar(progress),
+      el('p', {}, bakeText(progress)),
+      firstBake(progress) && el('small', {}, firstBake(progress)),
     )
   }
 
@@ -368,7 +383,8 @@ export function publishControl({ flush, revision, onError, helper = false }) {
             {
               title: '공개 전 미리보기 만들기',
               description:
-                '방문자에게 보일 장면을 만듭니다. 창을 닫아도 계속됩니다.',
+                '방문자에게 보일 장면을 만듭니다. 창을 닫아도 계속됩니다.' +
+                (key === 'idle' && !status.baked ? ' ' + bakeTime : ''),
               state: state.steps[0],
               content: key === 'preparing' ? meter(status.job) : null,
             },

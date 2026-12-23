@@ -451,10 +451,32 @@
     gap: var(--space-4);
     padding: var(--space-2-5);
   }
+  .world-progress {
+    display: grid;
+    gap: var(--space-2);
+    width: min(340px, 70vw);
+    padding: var(--space-3) var(--space-3) var(--space-4);
+  }
+  .world-progress strong {
+    font: var(--text-ui-strong);
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .world-progress p {
+    text-wrap: pretty;
+  }
   .publish-meter {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-1);
     margin-top: var(--space-2);
+  }
+  .publish-meter__bake {
+    flex: 1 0 100%;
+    display: grid;
+    gap: var(--space-1);
+    font: var(--text-ui);
+    font-variant-numeric: tabular-nums;
   }
   .publish-meter__stage {
     flex: 1;

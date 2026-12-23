@@ -92,6 +92,9 @@
     font: var(--text-ui);
     color: var(--color-text-secondary);
   }
+  .stage__loading:has(> div) {
+    border-radius: var(--radius-2xl);
+  }
   .stage__loading a {
     color: var(--color-text);
     font-weight: 600;
