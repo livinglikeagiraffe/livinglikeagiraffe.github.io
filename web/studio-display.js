@@ -54,6 +54,9 @@ export function studioDisplay(scene, encoded, getFields) {
     Texture.BILINEAR_SAMPLINGMODE,
   )
   lut.wrapU = lut.wrapV = Texture.CLAMP_ADDRESSMODE
+  // A table, not a picture: anisotropic samples would mix in the next slice and
+  // turn bright red light cyan.
+  lut.anisotropicFilteringLevel = 1
   class BlenderDisplay extends MaterialPluginBase {
     constructor(material) {
       super(material, 'BlenderDisplay', 200, {}, true)
