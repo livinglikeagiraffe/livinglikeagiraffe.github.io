@@ -1,5 +1,6 @@
 import { el, cx } from './dom.js'
 import { Button } from './button.js'
+import { Picture } from './picture.js'
 import { Icon } from './icon.js'
 import { toast } from './feedback.js'
 import { options, is, invariant, viewClass } from './contract.js'
@@ -131,7 +132,10 @@ export function TextArea(props) {
   return el('div', { class: 'ui-textarea' }, area, slot)
 }
 
-/** Numeric input with an optional axis before it (X, Y) or unit after (°, W). */
+/**
+ * Numeric input with an optional axis before it (X, Y) or unit after (°, W).
+ * It shows two decimals; the value keeps its own precision until edited.
+ */
 export function NumberInput(props) {
   const o = options('NumberInput', props, {
     label: is.string().required,
@@ -154,15 +158,16 @@ export function NumberInput(props) {
     max: o.max,
     inputmode: 'decimal',
   })
-  input.value = String(o.value)
+  const shown = String(Number(o.value.toFixed(2)))
+  input.value = shown
   // A value the field cannot take is replaced, and a toast says why, so the
   // number shown never changes silently.
   input.addEventListener('change', () => {
     const typed = Number(input.value)
     if (input.value === '' || !Number.isFinite(typed)) {
-      input.value = String(o.value)
+      input.value = shown
       toast(
-        o.label + ': 숫자를 입력하세요. 이전 값(' + o.value + ')을 유지합니다.',
+        o.label + ': 숫자를 입력하세요. 이전 값(' + shown + ')을 유지합니다.',
       )
       return
     }
@@ -185,7 +190,7 @@ export function NumberInput(props) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') input.blur()
     if (e.key === 'Escape') {
-      input.value = String(o.value)
+      input.value = shown
       input.blur()
     }
   })
@@ -530,60 +535,32 @@ export function RadioCards(props) {
   )
 }
 
-// A picture is its address, or a function that promises one; the icon stays
-// until it arrives. Loading waits until the picture is near the visible part
-// of the grid, so a hundred items cost only what is seen.
-let sight = null
-const waiting = new WeakMap()
-function whenSeen(node, run) {
-  sight ??= new IntersectionObserver(
-    (entries) => {
-      for (const { isIntersecting, target } of entries) {
-        if (!isIntersecting) continue
-        sight.unobserve(target)
-        waiting.get(target)?.()
-        waiting.delete(target)
-      }
-    },
-    { rootMargin: '120px' },
-  )
-  waiting.set(node, run)
-  sight.observe(node)
-}
-function picture(source, icon) {
-  const slot = el(
-    'span',
-    { class: 'ui-asset-grid__picture', 'aria-hidden': 'true' },
-    Icon(icon, 'lg'),
-  )
-  const show = (src) => {
-    if (src)
-      slot.replaceChildren(el('img', { src, alt: '', draggable: 'false' }))
-  }
-  if (typeof source === 'function')
-    whenSeen(slot, () => source().then(show, () => {}))
-  else show(source)
-  return slot
-}
-
 /**
- * Things chosen by how they look: furniture to add, a model, clothes. `mode`
- * says what a press does — `pick` acts at once and marks nothing, `one` keeps
- * a single choice, `many` turns each on or off.
+ * Things chosen by how they look: rooms, furniture, a model, clothes, motions.
+ * `mode` says what a press does — `pick` acts at once and marks nothing,
+ * `open` shows what was pressed elsewhere and marks it as the current one,
+ * `one` keeps a single choice, `many` turns each on or off. `size` follows how
+ * much there is to see, `shape` what is pictured.
  */
 export function AssetGrid(props) {
   const o = options('AssetGrid', props, {
     label: is.string().required,
     items: is.array().required,
-    mode: is.oneOf(['pick', 'one', 'many']).required,
+    mode: is.oneOf(['pick', 'open', 'one', 'many']).required,
+    size: is.oneOf(['sm', 'md', 'lg'], 'sm'),
+    shape: is.oneOf(['square', 'portrait', 'landscape'], 'square'),
     key: is.string(),
     onPick: is.func().required,
   })
-  const role = { pick: null, one: 'radio', many: 'checkbox' }[o.mode]
+  const role = { one: 'radio', many: 'checkbox' }[o.mode] ?? null
   return el(
     'div',
     {
-      class: 'ui-asset-grid',
+      class: cx(
+        'ui-asset-grid',
+        'ui-asset-grid--' + o.size,
+        'ui-asset-grid--' + o.shape,
+      ),
       role: o.mode === 'one' ? 'radiogroup' : 'group',
       'aria-label': o.label,
     },
@@ -607,13 +584,14 @@ export function AssetGrid(props) {
           'aria-label': i.label,
           'aria-description': i.hint,
           'aria-checked': role && String(i.selected),
+          'aria-current': o.mode === 'open' && i.selected ? 'true' : null,
           'data-key': o.key && o.key + ':' + i.value,
           onclick: () => o.onPick(i.value, !i.selected),
         },
-        picture(i.picture, i.icon),
+        Picture('ui-asset-grid__picture', i.picture, i.icon),
         el('span', { class: 'ui-asset-grid__label' }, i.label),
         i.hint ? el('span', { class: 'ui-asset-grid__hint' }, i.hint) : null,
-        i.selected
+        i.selected && role
           ? el(
               'span',
               { class: 'ui-asset-grid__check', 'aria-hidden': 'true' },
@@ -628,6 +606,60 @@ export function AssetGrid(props) {
 }
 
 /**
+ * Narrows what is shown below to one kind. The choices wrap and may say how
+ * many each would show; use Segmented for a setting that is saved.
+ */
+export function Chips(props) {
+  const o = options('Chips', props, {
+    label: is.string().required,
+    value: is.string().required,
+    options: is.array().required,
+    key: is.string(),
+    onChange: is.func().required,
+  })
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+  const row = el(
+    'div',
+    { class: 'ui-chips', role: 'radiogroup', 'aria-label': o.label },
+    ...o.options.map((option) => {
+      const c = options('Chips.option', option, {
+        value: is.string().required,
+        label: is.string().required,
+        count: is.number(),
+      })
+      const on = c.value === o.value
+      return el(
+        'button',
+        {
+          type: 'button',
+          role: 'radio',
+          class: 'ui-chips__chip',
+          'data-key': (o.key ?? o.label) + ':' + c.value,
+          'aria-checked': String(on),
+          'aria-label': c.label,
+          tabindex: on ? '0' : '-1',
+          onclick: () => !on && o.onChange(c.value),
+        },
+        c.label,
+        c.count == null
+          ? null
+          : el('span', { class: 'ui-chips__count' }, String(c.count)),
+      )
+    }),
+  )
+  row.addEventListener('keydown', (e) => {
+    if (!step[e.key]) return
+    e.preventDefault()
+    e.stopPropagation()
+    const at = o.options.findIndex((c) => c.value === o.value)
+    const next = (at + step[e.key] + o.options.length) % o.options.length
+    row.children[next].focus()
+    o.onChange(o.options[next].value)
+  })
+  return row
+}
+
+/**
  * Opens the file picker and hands one chosen file to `onFile`. Looks like a
  * Button; the native file input stays hidden and is reset after each pick, so
  * choosing the same file again uploads it again.
@@ -638,7 +670,7 @@ export function FileButton(props) {
     accept: is.string().required,
     onFile: is.func().required,
     icon: is.string('upload'),
-    variant: is.oneOf(['primary', 'secondary', 'ghost'], 'secondary'),
+    variant: is.oneOf(['primary', 'soft', 'secondary', 'ghost'], 'secondary'),
     size: is.oneOf(['sm', 'md'], 'sm'),
     wide: is.boolean(),
     disabled: is.boolean(),

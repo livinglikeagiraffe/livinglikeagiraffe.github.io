@@ -9,11 +9,23 @@
 | 화면 | 바탕 | 색을 쓰는 곳 |
 | --- | --- | --- |
 | 관람 | 따뜻한 회백색 종이 | 주 동작은 잉크색, 선택·완료는 초록, 행사 표시는 라임 |
-| 스튜디오(`body[data-surface='studio']`) | 색이 거의 없는 차가운 회색. 장면의 색을 그대로 판단할 수 있다 | **노랑은 지금 고른 것 하나에만** 쓴다. 목록 줄, 장면의 테두리, 캐릭터 경로가 같은 노랑이다. 잉크색 채움은 화면의 주 동작 하나(발행, 켜진 조작의 마치기)에만 쓴다 |
+| 스튜디오(`body[data-surface='studio']`) | 차가운 회청색 책상 위에 흰 종이 세 장. 장면의 색을 그대로 판단할 수 있다 | **코발트는 누를 것과 지금 고른 것**에만 쓴다. 목록, 장면의 테두리, 캐릭터 경로가 같은 코발트다. 채운 코발트는 화면의 주 동작 하나(발행, 조작 마치기)에만 쓴다. 노랑은 로고와 강조 표시에만 남긴다 |
 
 스튜디오에서 상태를 색만으로 알리지 않는다. 성공·경고·위험 색은 알림과 상태 글에만 쓰고, 나머지 위계는 굵기·크기·간격으로 만든다.
 
-레퍼런스는 Mobbin에서 모았다. 편집기는 Framer·Webflow·FLORA의 한 줄 상단 막대와 얇은 영역 막대, Krea·Magnific의 떠 있는 도구와 그림으로 고르는 추가 창, Wix·Podia의 접히는 속성 구역, 지도 위 카드는 Tripadvisor, 행사 아카이브는 Notion의 지난 행사 목록, 발행 창은 Base44·Wix의 발행 팝오버를 참고했다.
+### 스튜디오의 모양
+
+기린과 방은 주황·갈색·초록이 많다. 그래서 도구는 그 색들과 겹치지 않는 코발트를 쓰고, 나머지는 색을 뺀다. 이름보다 **모양이 먼저 보이게** 한다. 방·가구·캐릭터·동작·옷은 실제 모델로 그린 그림으로 고르고, 이름은 그림을 확인하는 데 쓴다.
+
+| 정한 값 | 기준 |
+| --- | --- |
+| 층 | 책상(`--color-bg`) → 종이(`--color-surface`, 모서리 18) → 칸(`--color-field`, 모서리 8). 종이 사이는 `--desk-gap` 8. 구역은 선이 아니라 간격으로 나눈다 |
+| 그림의 바탕 | 목록의 그림은 `--color-picture`, 따로 세운 모델의 무대는 `--color-backdrop-paper`. 캐릭터 편집·자료실·동작 고르기가 같은 무대색이다 |
+| 글자 | 읽고 고치는 것 14, 곁에 붙는 설명 13, 개수 12. 제목은 22·18·15이고 굵기와 자간으로 나눈다 |
+| 높이 | 컨트롤 28·32·36 |
+| 여백 | 종이 안쪽 `--panel-pad` 20(좁은 창 16), 구역 사이 24~32, 줄 사이 8~12 |
+
+레퍼런스는 Mobbin에서 모았다. 그림이 먼저인 자료실은 [Programa](https://mobbin.com/screens/6354535e-7b24-429e-823b-9134ed282dfa)와 [Air](https://mobbin.com/screens/a4c50327-6d47-4315-853e-161f6716ff3e), 책상 위의 종이와 떠 있는 도구는 [Air 캔버스](https://mobbin.com/screens/01fee1a8-90b6-4614-8c1d-ba34d2e91859)와 [FLORA](https://mobbin.com/screens/a0576fe7-faed-42a3-b8dc-0909e5084d19), 쓰면서 보는 미리보기는 [Teachable](https://mobbin.com/screens/644d17c2-2fe2-4c33-8541-b5eaa5a2e424)과 [Intercom](https://mobbin.com/screens/4b61660f-a6f3-471f-93e4-781253a65304), 속성 줄의 밀도는 [Figma](https://mobbin.com/screens/fdc52be9-a37d-44cd-a348-90ac31cb9af9)를 참고했다. 관람 화면의 지도 위 카드는 Tripadvisor, 행사 아카이브는 Notion의 지난 행사 목록이다.
 
 ## 구조
 
@@ -41,7 +53,9 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | 선        | `--color-border`, `-subtle`, `-strong`                                                                                                 | 입력 테두리, 패널 구분선, 강조 테두리                                        |
 | 선택      | `--color-selected`, `-text`, `-strong`                                                                                                  | 지금 고른 것 하나. 다른 뜻으로 쓰지 않는다                                   |
 | 입력      | `--color-field(-hover)`, `--color-field-border(-hover/-focus)`, `--color-focus-halo`, `--shadow-field`                                 | 고칠 수 있는 칸의 바탕과 테두리                                              |
-| 의미      | `--color-accent(-soft)`, `--color-highlight`, `--color-success/warning/danger(-soft)`                                                  | 선택·완료, 행사 표시·검토 가능, 상태                                         |
+| 동작      | `--color-action(-hover)`                                                                                                               | 화면의 주 동작을 채우는 색                                                   |
+| 그림      | `--color-picture`, `--color-backdrop-paper`                                                                                            | 목록 그림의 바탕, 따로 세운 모델의 무대                                      |
+| 의미      | `--color-accent(-soft)`, `--color-highlight`, `--color-marked`, `--color-success/warning/danger(-soft)`                                | 선택·완료, 행사 표시·검토 가능, 끌어서 고른 글, 상태                         |
 | 글자 크기 | `--text-display`, `-h1`, `-h2`, `-h3`, `-title`, `-lead`, `-body`, `-prose`, `-ui`, `-ui-strong`, `-caption`, `-label`, `-mono`        | `font:` 축약값 하나로 크기·굵기·줄 간격을 함께 지정한다                      |
 | 간격      | `--space-0-5`(2px) ~ `--space-20`(80px), `--gutter`                                                                                    | 4px 격자                                                                     |
 | 크기      | `--control-xs`~`-xl`(24~48px), `--icon-xs`~`-lg`, `--studio-*`, `--property-label`                                                     | 컨트롤 높이와 아이콘, 스튜디오 틀의 너비, 속성 이름의 너비                   |
@@ -55,21 +69,22 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 
 | 컴포넌트                                                                                      | 쓰는 곳                                                                                                                                               | 주요 옵션                                                                                                                |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `Button`                                                                                      | 이름이 보이는 모든 동작. `href`를 주면 링크                                                                                                           | `label`, `variant`(primary·secondary·ghost·danger·inverse·link), `size`(sm·md·lg), `icon`, `iconEnd`, `shortcut`, `wide` |
+| `Button`                                                                                      | 이름이 보이는 모든 동작. `href`를 주면 링크                                                                                                           | `label`, `variant`(primary·secondary·soft·ghost·danger·inverse·link). `soft`는 목록 머리의 추가처럼 주 동작 다음으로 자주 쓰는 하나, `size`(sm·md·lg), `icon`, `iconEnd`, `shortcut`, `wide` |
 | `IconButton`                                                                                  | 아이콘만 보이는 동작                                                                                                                                  | `icon`, `label`(필수, 접근성 이름·툴팁)                                                                                  |
 | `ButtonGroup`                                                                                 | 관련 버튼 묶음                                                                                                                                        | `label`, `attached`                                                                                                      |
 | `TextInput`, `TextArea`                                                                       | 글 입력. 나갈 때 저장, Enter·Esc 처리, 검증 오류 표시                                                                                                 | `label`, `value`, `validate`, `onCommit`, `appearance: 'title'`(제목처럼 보이는 입력)                                    |
 | `NumberInput`, `Slider`                                                                       | 숫자. 슬라이더는 끄는 동안 `onInput`, 놓을 때 `onCommit`. 숫자 칸은 범위 밖 값을 맞추고 빈 값을 되돌리며 알림으로 알린다                                  | `prefix`(X·Y·Z), `min`, `max`, `step`, `format`                                                                          |
 | `Select`, `Segmented`, `SwatchPicker`, `Toggle`, `RadioCards`, `ChoiceList`                   | 선택. 5개 이하 짧은 선택은 `Segmented`, 많으면 `Select`, 설명이 필요한 둘 중 하나는 `RadioCards`, 이름과 설명 줄이 있는 항목 목록에서 하나(`multiple` 없이) 또는 여럿을 고르면 `ChoiceList`(행의 `note`는 선택 결과 안내, `thumbnail`은 선택 표시 뒤에 놓는 이미지 공급 함수)        | `options: [{ value, label, group }]`(같은 `group`은 `Select`에서 한 묶음), 작은 선택은 `Segmented.size: 'sm'`, 패널 재구성 뒤 스위치 포커스 유지는 `Toggle.key`      |
 | `Field`                                                                                       | 보이는 라벨이 필요한 글 입력(로그인 등)                                                                                                               | `label`, `control`                                                                                                       |
-| `FileButton`                                                                                  | 파일 하나를 골라 올리는 버튼. 숨긴 파일 입력을 열고 고른 뒤 비운다                                                                                    | `label`, `accept`(필수), `onFile`, `variant`, `size`                                                                     |
+| `FileButton`                                                                                  | 파일 하나를 골라 올리는 버튼. 숨긴 파일 입력을 열고 고른 뒤 비운다                                                                                    | `label`, `accept`(필수), `onFile`, `variant`(`soft` 포함), `size`                                                                     |
 | `FileDrop` | 파일 하나를 끌어놓거나 선택하는 영역 | `label`, `description`, `accept`, `onFile`, `onError`, `disabled` |
-| `FileList`                                                                                    | 자료실에 올린 파일 목록. 행마다 아이콘·이름·설명 한 줄, 지울 수 있으면 삭제 버튼. `onSelect`가 있으면 행이 눌림 버튼이 되어 고른 파일의 설정을 엽니다 | `label`, `items: [{ name, icon, detail, removeLabel, onRemove, onSelect, selected }]`, `empty`                           |
+| `FileList`                                                                                    | 자료실에 올린 파일 목록. 행마다 아이콘·이름·설명 한 줄, 지울 수 있으면 삭제 버튼, 목록에서만 빼는 것이면 `removeIcon: 'close'`. `onSelect`가 있으면 행이 눌림 버튼이 되어 고른 파일의 설정을 엽니다 | `label`, `items: [{ name, icon, detail, removeLabel, removeIcon, onRemove, onSelect, selected }]`, `empty`                           |
 | `OrderedList` | 순서가 있는 짧은 편집 목록(동작 목록, 경로 지점). 행이 둘 이상이면 번호와 손잡이가 붙는다. 손잡이를 끌어 다른 자리에 끼워 넣고(Esc 취소), 손잡이에서 ↑·↓로 한 칸씩 옮긴다. 추가 메뉴는 맨 뒤에 더한다. 끌기·개수 제한은 컴포넌트가 맡고, 화면은 `onChange`의 새 값 목록을 저장하거나 연산을 편집 명령으로 보낸다. 항목마다 설정이 여럿이면 `title`과 `children`으로 제목 줄 아래에 속성 행을 둔다 | `label`, `items: [{ value, name, control }]` 또는 `[{ value, name, title, children }]`, `onChange(values, op)`(`op`: `move`·`remove`·`add`), `ordered`(순서가 뜻이 없으면 `false`, 번호와 손잡이가 사라진다), `limit`, `empty`, `add: { label, items: () => [{ label, value }], empty } 또는 { label, choose(accept) }`, `key` |
-| `AssetGrid` | 모양을 보고 고르는 것(가구, 캐릭터 모델, 옷). `mode`가 누를 때의 뜻이다: `pick`은 바로 실행, `one`은 하나, `many`는 켜고 끄기 | `label`, `items: [{ value, label, hint, icon, picture, selected, disabled }]`, `mode`, `onPick` |
-| `Tabs`, `NavLinks` | 탐색 | |
-| `Rail` | 도구의 큰 영역을 왼쪽 가장자리에서 고른다. ↑·↓로 옮긴다 | `label`, `items: [{ id, label, icon }]`, `value`, `onChange` |
-| `TreeItem`, `TreeGroup` | 목록의 한 줄과, 접을 수 있는 이름 붙은 묶음. 펼칠 것이 없는 평평한 목록은 `flat` | `label`, `key`, `icon`, `meta`, `depth`, `selected`, `expanded`, `muted`, `flat`, `onSelect` · `count`, `open`, `onToggle` |
+| `AssetGrid` | 모양을 보고 고르는 것(방, 가구, 캐릭터, 동작, 옷). `mode`가 누를 때의 뜻이다: `pick`은 바로 실행, `open`은 골라서 속성을 열기, `one`은 하나, `many`는 켜고 끄기. 그림은 보일 때 그린다 | `label`, `items: [{ value, label, hint, icon, picture, selected, disabled }]`, `mode`, `size`(sm·md·lg), `shape`(square·portrait·landscape), `key`, `onPick` |
+| `Chips` | 아래에 보이는 목록을 한 종류로 좁힌다. 저장하는 설정에는 `Segmented`를 쓴다 | `label`, `options: [{ value, label, count }]`, `value`, `onChange` |
+| `Turntable` | 캔버스에 그려진 모델을 끌거나 방향키로 돌리고 휠로 키우는 투명한 판 | `label`, `onOrbit`, `onZoom` |
+| `Tabs`, `NavLinks` | 탐색. `Tabs`의 `size: 'lg'`는 도구의 큰 영역을 상단에서 고를 때 쓴다 | `items: [{ id, label, icon, count }]`, `value`, `size`, `onChange` |
+| `TreeItem`, `TreeGroup` | 목록의 한 줄과, 접을 수 있는 이름 붙은 묶음. 펼칠 것이 없는 평평한 목록은 `flat`. 아이콘 자리에 그림(`picture`)이나 그 줄이 뜻하는 색(`swatch`)을 둘 수 있다 | `label`, `key`, `icon`, `picture`, `swatch`, `meta`, `depth`, `selected`, `expanded`, `muted`, `flat`, `onSelect` · `count`, `open`, `onToggle` |
 | `Breadcrumbs`                                                                                 | 선택 대상이 속한 범위(월드 › 방 › 가구). 마지막 항목이 현재 대상이고, 앞 항목은 그 범위를 연다                                                        | `label`, `items: [{ label, icon, onSelect }]`                                                                            |
 | `ObjectPreview`                                                                              | 선택 모델의 단독 보기. 공통 속성 패널은 480×336 캔버스로 그린다. 드래그·방향키로 시점을 회전. `size: 'stage'`는 캐릭터 만들기처럼 넓은 영역을 채우는 세로 무대. 캐릭터 편집 중에는 월드 렌더 패스를 무대 카메라로 전환하고, 작은 속성 보기는 별도 썸네일로 갱신한다                                                                                                                       | `label`, `onOrbit(yaw, pitch)`(라디안 증분), `size`(panel·stage)                                                                                                                  |
 | `PanelHeader`, `PanelSection`, `PropertyRow`, `PanelNote`, `PanelList` | 속성 패널은 항상 이 순서로 구성. 가끔 쓰는 구역은 `PanelSection`의 `onToggle`로 접고 `summary`에 안에 든 것을 적는다. 설명은 `PanelNote` 한 문장, 읽기만 하는 이름은 `PanelList`                                                                                                                       | `PropertyRow`의 `override: { from, onReset, subject }` — 넓은 범위에서 이어받은 값을 덮어쓴 행. `stack` 행은 되돌리기를 라벨 줄에 둔다                           |
@@ -130,5 +145,6 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | `OverviewButton` | 관람과 발행 검토에서 ‘전체 보기’를 누르면 모든 방을 한 화면에 담는다. 방을 고르면 해당 방으로, ‘돌아가기’나 Home으로는 직전 위치로 복귀한다. |
 | `RoomDeck` | 데스크톱 중앙 하단 카드와 모바일 스와이프 카드에 제목과 소개, 날짜, 장소를 표시한다. ‘글 읽기’로 본문에 바로 진입한다. 모바일에서는 점이 카드 스크롤 위치를 따라가고, 중앙에 가장 가까운 카드가 바뀌면 해당 방으로 이동한다. 점을 눌러 이동할 때는 목적지 방만 선택한다. 카드를 펼치면 사진이 나타난다. 데스크톱에서는 첫 사진과 장수를 표시하고 방 이동 화살표를 오른쪽에 모은다. 공개 첫 화면은 첫 방을 중심에 둔다. 방 라벨과 카드는 해당 방으로 이동한다. 동작이 없는 지점을 누르면 그곳이 가시 영역의 중앙에 온다. 라벨 위에서도 끌 수 있다. Home은 기본 배율에서 중앙으로 이동한다. 전체 보기 전환 외에는 배율과 방향을 고정하며 스튜디오의 편집 카메라와 글의 미디어 확대는 독립적으로 동작한다. 위로 끌 때 선택된 카드를 StoryPanel에 넘기며 닫을 때 원래 위치로 돌려놓는다. |
 | `StoryPanel` | 선택한 카드를 사진 미리보기로 확장한다. 데스크톱은 위에 방을 보여주고 본문을 열 때 오른쪽 패널로 옮긴다. 모바일은 손가락 이동에 맞춰 같은 카드의 너비와 높이, 사진 크기, 본문 노출을 연속으로 조절한다. 본문이 맨 위에 있을 때 아래로 당기면 사진 단계로 돌아간다. 짧게 당겼다 놓으면 원래 위치로 돌아가고, 빠르게 쓸면 다음 단계로 넘어간다. E로 다음 단계, Esc로 이전 단계에 진입한다. 좌우 방향키는 현재 단계에 따라 방이나 사진을 바꾼다. 패널이 먼저 열리고 왼쪽에는 선택한 방의 크기와 카메라 각도에 맞춰 방을 확대한다. 닫으면 탐색 배율로 돌아간다. 글 목차는 본문 상단에 고정되며 항목 이동 시 실제 목차 높이만큼 여백을 둔다. 사진 단계는 글에 연결된 원본 게시물의 사진만 표시한다. 영상은 본문에서 재생한다. |
+| `StoryText` | 행사 페이지의 제목·소개·본문. `StoryPanel`과 스튜디오의 페이지 미리보기가 함께 쓴다. 패널 밖에서는 `story-paper` 클래스가 종이색과 글자 크기를 준다. |
 
 방문자 화면에서만 탐색용 핀을 방 중앙에 정렬한다. 글의 종이색과 서체, 갤러리 비율은 기존 프로젝트의 독서 화면을 보존한다.

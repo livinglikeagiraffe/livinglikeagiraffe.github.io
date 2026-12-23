@@ -190,7 +190,9 @@
     opacity: 0.25;
     cursor: default;
   }
+  /* `story-paper` is the sheet a page is read on outside the visitor's panel. */
   #detail,
+  .story-paper,
   .media-viewer {
     --pear-font:
       -apple-system, BlinkMacSystemFont, Inter, 'IBM Plex Sans', 'Segoe UI',
@@ -383,7 +385,8 @@
     color: var(--pear-ink);
     margin: 32px 0 16px;
   }
-  #detail {
+  #detail,
+  .story-paper {
     --pear-surface: #f2f0e5;
     --pear-border: #e6e4d9;
     --pear-border-strong: #cecdc3;

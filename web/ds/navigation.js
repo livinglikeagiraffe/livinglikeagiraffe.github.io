@@ -1,13 +1,18 @@
 import { el, cx } from './dom.js'
 import { Icon } from './icon.js'
+import { Picture } from './picture.js'
 import { options, is, invariant } from './contract.js'
 
-/** Switches between sibling views inside one panel. */
+/**
+ * Switches between sibling views: inside one panel, or with size `lg` the
+ * areas of a whole tool.
+ */
 export function Tabs(props) {
   const o = options('Tabs', props, {
     label: is.string().required,
     items: is.array().required,
     value: is.string().required,
+    size: is.oneOf(['md', 'lg'], 'md'),
     onChange: is.func().required,
   })
   invariant(
@@ -18,7 +23,7 @@ export function Tabs(props) {
   const list = el(
     'div',
     {
-      class: 'ui-tabs',
+      class: cx('ui-tabs', o.size === 'lg' && 'ui-tabs--lg'),
       role: 'tablist',
       'aria-label': o.label,
     },
@@ -26,6 +31,7 @@ export function Tabs(props) {
       const t = options('Tabs.item', item, {
         id: is.string().required,
         label: is.string().required,
+        icon: is.string(),
         count: is.number(),
       })
       const on = t.id === o.value
@@ -40,6 +46,7 @@ export function Tabs(props) {
           tabindex: on ? '0' : '-1',
           onclick: () => !on && o.onChange(t.id),
         },
+        t.icon ? Icon(t.icon, 'md') : null,
         t.label,
         t.count == null
           ? null
@@ -54,61 +61,6 @@ export function Tabs(props) {
     o.onChange(o.items[(at + step + o.items.length) % o.items.length].id)
   })
   return list
-}
-
-/**
- * The main areas of a tool, as labelled icons down its left edge.
- * ↑/↓ move between them.
- */
-export function Rail(props) {
-  const o = options('Rail', props, {
-    label: is.string().required,
-    items: is.array().required,
-    value: is.string().required,
-    onChange: is.func().required,
-  })
-  const rail = el(
-    'div',
-    {
-      class: 'ui-rail',
-      role: 'tablist',
-      'aria-label': o.label,
-      'aria-orientation': 'vertical',
-    },
-    ...o.items.map((item) => {
-      const t = options('Rail.item', item, {
-        id: is.string().required,
-        label: is.string().required,
-        icon: is.string().required,
-      })
-      const on = t.id === o.value
-      return el(
-        'button',
-        {
-          type: 'button',
-          role: 'tab',
-          class: 'ui-rail__tab',
-          'data-key': 'rail:' + t.id,
-          'aria-selected': String(on),
-          tabindex: on ? '0' : '-1',
-          onclick: () => o.onChange(t.id),
-        },
-        el('span', { class: 'ui-rail__icon' }, Icon(t.icon, 'lg')),
-        el('span', { class: 'ui-rail__label' }, t.label),
-      )
-    }),
-  )
-  rail.addEventListener('keydown', (e) => {
-    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]
-    if (!step) return
-    e.preventDefault()
-    e.stopPropagation()
-    const at = o.items.findIndex((t) => t.id === o.value)
-    const next = o.items[(at + step + o.items.length) % o.items.length].id
-    rail.querySelector('[data-key="rail:' + next + '"]').focus()
-    o.onChange(next)
-  })
-  return rail
 }
 
 /**
@@ -149,13 +101,16 @@ export function TreeGroup(props) {
 /**
  * One row of a hierarchical list (scene outline). A row with `expanded`
  * set shows a disclosure chevron that calls `onToggle`; `flat` rows belong to
- * a plain list and keep no room for one.
+ * a plain list and keep no room for one. `picture` (see AssetGrid) shows the
+ * thing itself in a taller row, with `meta` under its name.
  */
 export function TreeItem(props) {
   const o = options('TreeItem', props, {
     label: is.string().required,
     key: is.string().required,
     icon: is.string(),
+    picture: is.any(),
+    swatch: is.string(),
     depth: is.number(0),
     meta: is.string(),
     selected: is.boolean(),
@@ -183,6 +138,7 @@ export function TreeItem(props) {
         o.selected && 'ui-tree-item--selected',
         o.muted && 'ui-tree-item--muted',
         o.flat && 'ui-tree-item--flat',
+        o.picture !== undefined && 'ui-tree-item--pictured',
       ),
       style: '--depth:' + o.depth,
     },
@@ -210,7 +166,17 @@ export function TreeItem(props) {
         title: o.label,
         onclick: o.onSelect,
       },
-      o.icon ? Icon(o.icon, 'sm') : null,
+      o.picture !== undefined
+        ? Picture('ui-tree-item__picture', o.picture, o.icon)
+        : o.swatch
+          ? el('span', {
+              class: 'ui-tree-item__swatch',
+              style: '--swatch:' + o.swatch,
+              'aria-hidden': 'true',
+            })
+          : o.icon
+            ? Icon(o.icon, 'md')
+            : null,
       el('span', { class: 'ui-tree-item__label' }, o.label),
       o.meta ? el('span', { class: 'ui-tree-item__meta' }, o.meta) : null,
     ),
@@ -254,10 +220,16 @@ export function Brand(props) {
   const o = options('Brand', props, {
     href: is.string('/'),
     product: is.string(),
+    // The mark alone, where the product's own name is what is read.
+    compact: is.boolean(),
   })
   return el(
     'a',
-    { class: 'ui-brand', href: o.href, 'aria-label': brandName + ' 홈' },
+    {
+      class: cx('ui-brand', o.compact && 'ui-brand--compact'),
+      href: o.href,
+      'aria-label': brandName + ' 홈',
+    },
     el('img', {
       class: 'ui-brand__mark',
       src: '/brand/giraffe.png',
@@ -265,7 +237,7 @@ export function Brand(props) {
       width: '28',
       height: '28',
     }),
-    el('span', { class: 'ui-brand__name' }, brandName),
+    o.compact ? null : el('span', { class: 'ui-brand__name' }, brandName),
     o.product ? el('span', { class: 'ui-brand__product' }, o.product) : null,
   )
 }

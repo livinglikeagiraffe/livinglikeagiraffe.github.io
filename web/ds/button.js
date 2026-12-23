@@ -4,6 +4,7 @@ import { options, is, invariant, viewClass } from './contract.js'
 
 // Button variants by role:
 //   primary   — the one main action of a view or panel (발행, 스튜디오 열기)
+//   soft      — the main action inside a panel, below the view's primary (추가)
 //   secondary — supporting actions next to a primary (미리보기, 내려받기)
 //   ghost     — quiet actions inside toolbars, lists and panels
 //   danger    — destructive actions (삭제)
@@ -11,6 +12,7 @@ import { options, is, invariant, viewClass } from './contract.js'
 //   link      — inline text action inside copy or footers
 export const BUTTON_VARIANTS = Object.freeze([
   'primary',
+  'soft',
   'secondary',
   'ghost',
   'danger',

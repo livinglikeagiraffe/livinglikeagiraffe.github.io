@@ -290,6 +290,7 @@ export function FileList(props) {
         icon: is.string().required,
         detail: is.string(),
         removeLabel: is.string(),
+        removeIcon: is.oneOf(['delete', 'close'], 'delete'),
         onRemove: is.func(),
         onSelect: is.func(),
         selected: is.boolean(),
@@ -335,7 +336,7 @@ export function FileList(props) {
         ...[body].flat(),
         i.onRemove
           ? IconButton({
-              icon: 'delete',
+              icon: i.removeIcon,
               label: i.removeLabel,
               size: 'sm',
               key: i.key,
@@ -611,27 +612,64 @@ export function ObjectPreview(props) {
     height,
     hidden: true,
   })
-  if (!o.onOrbit) return canvas
+  if (o.onOrbit) turnBy(canvas, o.onOrbit)
+  return canvas
+}
+
+/**
+ * A clear sheet over a subject the 3D canvas itself draws: dragging and the
+ * arrow keys turn it, the wheel comes closer and a double click faces it again.
+ */
+export function Turntable(props) {
+  const o = options('Turntable', props, {
+    label: is.string().required,
+    onOrbit: is.func().required,
+    onZoom: is.func().required,
+    onReset: is.func().required,
+    className: is.string(),
+  })
+  const sheet = el('div', {
+    class: cx('ui-turntable', viewClass('Turntable', o.className)),
+    role: 'img',
+    'aria-label': o.label,
+    'aria-description': '드래그하거나 방향키를 누르면 돌아갑니다.',
+    tabindex: 0,
+    ondblclick: o.onReset,
+  })
+  turnBy(sheet, o.onOrbit)
+  sheet.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      o.onZoom(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.002))
+    },
+    { passive: false },
+  )
+  return sheet
+}
+
+/** Drags and arrow keys on `node` as turns, in radians. */
+function turnBy(node, onOrbit) {
   let drag = null
-  canvas.addEventListener('pointerdown', (e) => {
+  node.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || drag) return
-    canvas.setPointerCapture(e.pointerId)
-    canvas.focus({ preventScroll: true })
+    node.setPointerCapture(e.pointerId)
+    node.focus({ preventScroll: true })
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
   })
-  canvas.addEventListener('pointermove', (e) => {
+  node.addEventListener('pointermove', (e) => {
     if (drag?.id !== e.pointerId) return
-    o.onOrbit(
-      ((e.clientX - drag.x) / canvas.clientWidth) * 2 * Math.PI,
-      (-(e.clientY - drag.y) / canvas.clientHeight) * Math.PI,
+    onOrbit(
+      ((e.clientX - drag.x) / node.clientWidth) * 2 * Math.PI,
+      (-(e.clientY - drag.y) / node.clientHeight) * Math.PI,
     )
     drag.x = e.clientX
     drag.y = e.clientY
   })
-  canvas.addEventListener('lostpointercapture', (e) => {
+  node.addEventListener('lostpointercapture', (e) => {
     if (drag?.id === e.pointerId) drag = null
   })
-  canvas.addEventListener('keydown', (e) => {
+  node.addEventListener('keydown', (e) => {
     const step = Math.PI / 12
     const delta = {
       ArrowLeft: [-step, 0],
@@ -642,7 +680,6 @@ export function ObjectPreview(props) {
     if (!delta) return
     e.preventDefault()
     e.stopPropagation()
-    o.onOrbit(...delta)
+    onOrbit(...delta)
   })
-  return canvas
 }

@@ -7,8 +7,8 @@
  * Add a role here before reaching for a new literal value elsewhere.
  *
  * Two surfaces share the roles. The visitor site is warm paper and moss; the
- * studio (body[data-surface='studio']) is a neutral desk that leaves the
- * scene's own colours alone. A surface swaps primitives and the few roles that
+ * studio (body[data-surface='studio']) is a cool desk with white sheets that
+ * leaves the scene's own colours alone. A surface swaps primitives and the few roles that
  * mean something else there. Roles are declared on both elements because a
  * var() inside a custom property resolves where it is declared.
  */
@@ -101,6 +101,8 @@
     --color-accent-soft-strong: var(--green-100);
     --color-highlight: var(--lime-300);
     --color-highlight-strong: var(--lime-400);
+    /* Text the reader or writer marked. */
+    --color-marked: var(--color-highlight);
     --color-marker: var(--clay-500);
 
     --color-success: var(--green-600);
@@ -115,6 +117,10 @@
     --color-danger-soft-strong: var(--red-100);
     --color-danger-on-inverse: #ffb4a2;
     --color-warning-soft-strong: var(--amber-100);
+
+    /* The one main action of a view. */
+    --color-action: var(--color-surface-inverse);
+    --color-action-hover: var(--color-surface-inverse-hover);
 
     --color-focus: var(--green-500);
     --color-backdrop: color-mix(in srgb, var(--gray-950) 48%, transparent);
@@ -191,10 +197,10 @@
     --icon-md: 16px;
     --icon-lg: 20px;
     --header-height: 64px;
-    --studio-bar-height: 48px;
-    --studio-rail-width: 64px;
-    --studio-list-width: 264px;
-    --studio-inspector-width: 316px;
+    --studio-bar-height: 56px;
+    --studio-list-width: 304px;
+    --studio-inspector-width: 336px;
+    --studio-stage-width: clamp(340px, 32vw, 560px);
     --property-label: 60px;
     --content-width: 1120px;
     --reading-width: 720px;
@@ -243,60 +249,100 @@
   }
 
   /* ---- Studio ----
-   * Ink on neutral, slightly cool greys. The giraffe's marker yellow is the
-   * only saturated colour and means "selected"; actions and values are ink. */
+   * A bright workshop around a colourful miniature. Panels are white sheets
+   * lying on a cool desk; gaps, not lines, part them. One colour, cobalt, is
+   * for what can be done and what is chosen: it is the one hue the clay world
+   * hardly uses, so it reads over grass, brick and a yellow giraffe alike.
+   * Yellow stays the giraffe's own and marks only what is not published yet. */
   body[data-surface='studio'] {
     --gray-0: #ffffff;
-    --gray-25: #fafbfb;
-    --gray-50: #f4f5f6;
-    --gray-100: #eff0f2;
-    --gray-150: #e8eaec;
-    --gray-200: #dcdfe2;
-    --gray-300: #c2c7cc;
-    --gray-400: #979da4;
-    --gray-500: #6b7178;
-    --gray-600: #4d5359;
-    --gray-700: #373c41;
-    --gray-800: #2a2d31;
-    --gray-900: #17191c;
-    --gray-950: #0e1012;
+    --gray-25: #f8f9fb;
+    --gray-50: #f3f5f8;
+    --gray-100: #edf0f4;
+    --gray-150: #e6eaef;
+    --gray-200: #dae0e7;
+    --gray-300: #bcc5cf;
+    --gray-400: #929daa;
+    --gray-500: #66717e;
+    --gray-600: #4b5561;
+    --gray-700: #353e49;
+    --gray-800: #232b35;
+    --gray-900: #141a22;
+    --gray-950: #0b0f15;
 
-    --yellow-200: #ffee9c;
-    --yellow-500: #ffd000;
+    --cobalt-50: #eef2ff;
+    --cobalt-100: #dfe7ff;
+    --cobalt-500: #2f5cf6;
+    --cobalt-600: #2149d8;
+    --cobalt-700: #1a3aae;
+    --yellow-400: #ffc42e;
 
-    --color-accent: var(--gray-900);
-    --color-accent-strong: var(--gray-900);
-    --color-accent-soft: var(--gray-50);
-    --color-accent-soft-strong: var(--gray-100);
-    --color-highlight: var(--gray-150);
-    --color-highlight-strong: var(--gray-200);
-    --color-selected: var(--yellow-200);
-    --color-selected-text: var(--gray-900);
-    --color-selected-strong: var(--yellow-500);
-    --color-success: #1f8a4c;
-    --color-success-soft: #e9f6ee;
-    --color-success-text: #17693a;
-    --color-focus: var(--gray-900);
-    --color-focus-halo: color-mix(in srgb, var(--yellow-500) 45%, transparent);
+    --color-bg: #e4e8ee;
+    --color-accent: var(--cobalt-500);
+    --color-accent-strong: var(--cobalt-700);
+    --color-accent-soft: var(--cobalt-50);
+    --color-accent-soft-strong: var(--cobalt-100);
+    --color-highlight: var(--yellow-400);
+    --color-highlight-strong: var(--yellow-400);
+    --color-marked: var(--cobalt-100);
+    --color-action: var(--cobalt-500);
+    --color-action-hover: var(--cobalt-600);
+    --color-selected: var(--cobalt-50);
+    --color-selected-text: var(--cobalt-700);
+    --color-selected-strong: var(--cobalt-500);
+    --color-success: #1d9a5b;
+    --color-success-soft: #e6f6ee;
+    --color-success-text: #11693c;
+    --color-danger: #d13a2f;
+    --color-danger-strong: #a92a21;
+    --color-danger-soft: #fdefed;
+    --color-focus: var(--cobalt-500);
+    --color-focus-halo: color-mix(in srgb, var(--cobalt-500) 20%, transparent);
     --color-field: var(--gray-50);
     --color-field-hover: var(--gray-100);
     --color-field-border: transparent;
     --color-field-border-hover: transparent;
-    --color-field-border-focus: var(--gray-900);
+    --color-field-border-focus: var(--cobalt-500);
     --shadow-field: none;
+    /* The paper sweep behind a model, on the stage and in its pictures. */
+    --color-backdrop-paper: #d5dfec;
+    --color-picture: #e9eef5;
+    /* Behind the world until its ground is drawn. */
+    --color-scene: var(--color-backdrop-paper);
 
-    --text-h2: 650 1.0625rem/1.35 var(--font-sans);
-    --text-h3: 650 0.9375rem/1.4 var(--font-sans);
-    --tracking-heading: -0.014em;
+    /* 14 for what is read and set, 13 beside it, 12 only for counts. */
+    --text-h1: 700 1.375rem/1.3 var(--font-sans);
+    --text-h2: 700 1.125rem/1.35 var(--font-sans);
+    --text-h3: 650 1rem/1.4 var(--font-sans);
+    --text-title: 650 0.9375rem/1.4 var(--font-sans);
+    --text-ui: 500 0.875rem/1.4 var(--font-sans);
+    --text-ui-strong: 650 0.875rem/1.4 var(--font-sans);
+    --text-caption: 450 0.8125rem/1.45 var(--font-sans);
+    --text-label: 600 0.75rem/1.3 var(--font-sans);
+    --tracking-heading: -0.02em;
 
-    --shadow-xs: 0 1px 1px rgb(23 25 28 / 0.05);
-    --shadow-sm: 0 1px 2px rgb(23 25 28 / 0.1);
+    --control-xs: 28px;
+    --control-sm: 32px;
+    --control-md: 36px;
+    --radius-sm: 8px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --property-label: 64px;
+    /* Between the sheets on the desk, and inside each. */
+    --desk-gap: 8px;
+    /* Toasts rise above the tools at the foot of the stage. */
+    --toast-offset: 76px;
+    --panel-pad: var(--space-5);
+
+    --shadow-xs: 0 1px 2px rgb(20 26 34 / 0.06);
+    --shadow-sm: 0 1px 3px rgb(20 26 34 / 0.12);
     --shadow-md:
-      0 1px 2px rgb(23 25 28 / 0.06), 0 6px 16px rgb(23 25 28 / 0.09);
+      0 1px 2px rgb(20 26 34 / 0.08), 0 8px 20px rgb(20 26 34 / 0.12);
     --shadow-lg:
-      0 2px 6px rgb(23 25 28 / 0.07), 0 16px 36px rgb(23 25 28 / 0.15);
+      0 2px 6px rgb(20 26 34 / 0.08), 0 18px 44px rgb(20 26 34 / 0.18);
     --shadow-xl:
-      0 6px 14px rgb(23 25 28 / 0.09), 0 28px 64px rgb(23 25 28 / 0.22);
+      0 6px 16px rgb(20 26 34 / 0.1), 0 32px 72px rgb(20 26 34 / 0.26);
   }
 
   @media (prefers-reduced-motion: reduce) {

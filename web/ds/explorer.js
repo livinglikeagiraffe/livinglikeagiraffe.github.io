@@ -315,6 +315,20 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   }
 }
 
+/** A page written in the studio, as the nodes visitors read. */
+export const StoryText = (page) =>
+  [
+    el('h2', {}, page.title),
+    el('p', {}, page.summary),
+    el('p', { class: 'story-copy' }, page.body),
+    page.url &&
+      el(
+        'a',
+        { href: page.url, target: '_blank', rel: 'noopener' },
+        '원문 보기 ↗',
+      ),
+  ].filter(Boolean)
+
 export function StoryPanel({ dismiss, insets }) {
   const content = el('article', { id: 'detail-content', tabindex: 0 })
   const handle = el(
@@ -752,19 +766,7 @@ export function StoryPanel({ dismiss, insets }) {
       syncBody()
       if (level === 2) dispose.startMedia()
     } else {
-      content.append(
-        el('h2', {}, page.title),
-        el('p', {}, page.summary),
-        el('p', { class: 'story-copy' }, page.body),
-      )
-      if (page.url)
-        content.append(
-          el(
-            'a',
-            { href: page.url, target: '_blank', rel: 'noopener' },
-            '원문 보기 ↗',
-          ),
-        )
+      content.append(...StoryText(page))
     }
   }
   function finishClose() {

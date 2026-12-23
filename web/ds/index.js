@@ -22,6 +22,7 @@ export {
   Field,
   RadioCards,
   AssetGrid,
+  Chips,
   FileButton,
   FileDrop,
 } from './form.js'
@@ -40,7 +41,6 @@ export {
 export { Popover, Menu, Dialog, confirmDialog, overlays } from './overlay.js'
 export {
   Tabs,
-  Rail,
   TreeItem,
   TreeGroup,
   Breadcrumbs,
@@ -51,6 +51,7 @@ export {
 } from './navigation.js'
 export {
   ObjectPreview,
+  Turntable,
   PanelHeader,
   PanelSection,
   PanelList,
@@ -62,5 +63,5 @@ export {
   FileList,
   OrderedList,
 } from './layout.js'
-export { RoomDeck, StoryPanel, OverviewButton } from './explorer.js'
+export { RoomDeck, StoryPanel, StoryText, OverviewButton } from './explorer.js'
 export { navigationCursor } from './exploration-cursor.js'
