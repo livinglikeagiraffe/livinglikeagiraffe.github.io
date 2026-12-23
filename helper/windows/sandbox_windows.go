@@ -105,11 +105,7 @@ func isolated(root, work string, scriptArgs []string) error {
 	}
 	defer windows.CloseHandle(job)
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{JobMemoryLimit: 6 << 30}
-	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_JOB_MEMORY | windows.JOB_OBJECT_LIMIT_JOB_TIME | windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	limits.BasicLimitInformation.PerJobUserTimeLimit = 900 * 10000000
-	if len(scriptArgs) > 1 && (scriptArgs[1] == "publish" || scriptArgs[1] == "publish-handoff") {
-		limits.BasicLimitInformation.PerJobUserTimeLimit = 7200 * 10000000
-	}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_JOB_MEMORY | windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
 	if err != nil {
 		return err
@@ -135,12 +131,10 @@ func isolated(root, work string, scriptArgs []string) error {
 	if _, err = windows.ResumeThread(pi.Thread); err != nil {
 		return err
 	}
-	result, err := windows.WaitForSingleObject(pi.Process, 900000)
-	if err != nil {
+	// server/blender.mjs decides how long to wait. Ending this process closes the
+	// job object, and that ends Blender.
+	if _, err = windows.WaitForSingleObject(pi.Process, windows.INFINITE); err != nil {
 		return err
-	}
-	if result != windows.WAIT_OBJECT_0 {
-		return fmt.Errorf("Blender 처리 시간이 초과되었습니다")
 	}
 	var code uint32
 	if err = windows.GetExitCodeProcess(pi.Process, &code); err != nil {

@@ -23,7 +23,7 @@ export async function renderVisitor(
     (percent) => onStage('베이크', percent),
   )
   // An orthographic world leaves its picture to one worker per band, each
-  // within the memory and time that a single worker may use.
+  // within the memory that a single worker may use.
   const bands = (await readPlan(work))?.bands ?? []
   for (const index of bands.keys()) {
     signal?.throwIfAborted()

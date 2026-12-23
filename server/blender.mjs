@@ -11,10 +11,48 @@ const venv = path.join(runtime, '.venv')
 const python = path.join(venv, 'bin', 'python')
 const worker = path.join(runtime, 'world', 'worker.py')
 const quote = (value) => JSON.stringify(fs.realpathSync(value))
-const maxTime = 15 * 60 * 1000
-export async function blender(mode, source, dir, input, signal, onBakePercent) {
+// A slow computer may take hours for a large picture, so a worker is stopped for
+// standing still and never for the total time it needs.
+const stallTime = 15 * 60 * 1000
+export async function blender(
+  mode,
+  source,
+  dir,
+  input,
+  signal,
+  onBakePercent,
+  patience = stallTime,
+) {
   fs.mkdirSync(dir, { recursive: true })
-  if (!onBakePercent) return runBlender(mode, source, dir, input, signal)
+  const stall = new AbortController()
+  const watchdog = setTimeout(() => stall.abort(), patience)
+  const work = () =>
+    runBlender(
+      mode,
+      source,
+      dir,
+      input,
+      signal ? AbortSignal.any([signal, stall.signal]) : stall.signal,
+    )
+  try {
+    if (!onBakePercent) return await work()
+    return await reportingPercent(dir, work, (percent) => {
+      watchdog.refresh()
+      onBakePercent(percent)
+    })
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (stall.signal.aborted)
+      throw Error(
+        'Blender 작업이 오래 멈춰 있어 중단했습니다. 다른 프로그램을 닫고 다시 시도하세요.',
+      )
+    throw error
+  } finally {
+    clearTimeout(watchdog)
+  }
+}
+
+async function reportingPercent(dir, work, onPercent) {
   // Keep reading our own file descriptor across the sandbox boundary on both OSes.
   const file = path.join(dir, 'bake.percent')
   const fd = fs.openSync(file, 'wx+', 0o600)
@@ -27,7 +65,7 @@ export async function blender(mode, source, dir, input, signal, onBakePercent) {
     const percent = Number(value)
     if (percent <= 100 && percent > last) {
       last = percent
-      onBakePercent(percent)
+      onPercent(percent)
     }
   }
   let sampleError
@@ -40,7 +78,7 @@ export async function blender(mode, source, dir, input, signal, onBakePercent) {
     }
   }, 500)
   try {
-    await runBlender(mode, source, dir, input, signal)
+    await work()
     if (sampleError) throw sampleError
     sample()
   } finally {
@@ -63,7 +101,6 @@ async function runBlender(mode, source, dir, input, signal) {
           cwd: runtime,
           windowsHide: true,
           signal,
-          timeout: maxTime,
         },
       )
       return
@@ -95,7 +132,6 @@ async function runBlender(mode, source, dir, input, signal) {
       {
         signal,
         cwd: tmp,
-        timeout: maxTime,
         killSignal: 'SIGKILL',
         maxBuffer: 16 * 1024 * 1024,
         env: {
@@ -128,7 +164,7 @@ async function runBlender(mode, source, dir, input, signal) {
       clearInterval(watch)
     }
   } catch (e) {
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
     if (process.env.RIRAGI_DEBUG) console.error(e.stderr?.slice(-6000))
     const detail =
       (e.stderr || '')

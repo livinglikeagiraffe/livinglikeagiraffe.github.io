@@ -115,8 +115,10 @@ def run(command, source, out, request=None):
 if __name__ == "__main__":
     if os.name != "nt":
         import resource
-        # Full-frame Cycles consumes CPU time on all cores concurrently.
-        limit = 7200 if sys.argv[1] in {'publish', 'publish-handoff'} else 900
+        # Cycles spends CPU time on every core at once and a slow computer needs
+        # more of it. The parent stops a worker that makes no progress; this only
+        # ends one whose parent is gone.
+        limit = 24 * 3600
         resource.setrlimit(resource.RLIMIT_CPU, (limit, limit + 10))
     cmd, source, out, *extra = sys.argv[1:]
     run(cmd, Path(source), Path(out), Path(extra[0]) if extra else None)

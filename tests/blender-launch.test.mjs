@@ -63,3 +63,49 @@ test(
     )
   },
 )
+
+test(
+  '오래 걸리는 작업은 기다리고 진행이 멈춘 작업만 중단한다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-stall-'))
+    t.after(() => fs.rm(tmp, { recursive: true, force: true }))
+    for (const dir of ['.venv/bin', 'world', 'server'])
+      await fs.mkdir(path.join(tmp, dir), { recursive: true })
+    await fs.copyFile(
+      new URL('../server/blender.mjs', import.meta.url),
+      path.join(tmp, 'server/blender.mjs'),
+    )
+    await fs.writeFile(
+      path.join(tmp, '.venv/bin/python'),
+      '#!/bin/sh\nexec /bin/sh "$@"\n',
+      { mode: 0o755 },
+    )
+    // Reports three percentages 0.8 s apart, then stands still when asked to.
+    await fs.writeFile(
+      path.join(tmp, 'world/worker.py'),
+      `for n in 010 050 090; do printf $n > "$3/bake.percent"; sleep 0.8; done
+[ "$1" = hang ] && exec sleep 30
+exit 0
+`,
+    )
+    await fs.writeFile(path.join(tmp, 'source.blend'), '')
+    const { blender } = await import(
+      pathToFileURL(path.join(tmp, 'server/blender.mjs')).href
+    )
+    const seen = []
+    const start = (mode) =>
+      blender(
+        mode,
+        path.join(tmp, 'source.blend'),
+        path.join(tmp, mode),
+        undefined,
+        undefined,
+        (percent) => seen.push(percent),
+        1700,
+      )
+    await start('slow')
+    assert.deepEqual(seen, [10, 50, 90])
+    await assert.rejects(start('hang'), /오래 멈춰 있어/)
+  },
+)
