@@ -1,0 +1,104 @@
+# 스튜디오 기능 지도
+
+`/studio`에서 관리자가 하는 일과, 그 일을 맡은 코드의 주인·의존 방향을 적는다. 스튜디오 기능을 더하거나 옮기기 전에 읽는다. 화면 모양과 컴포넌트는 [디자인 시스템](../design-system/README.md), 이 구조를 고른 이유는 [ADR 0012](../adr/0012-스튜디오를-작업-영역과-단일-소유자로-나눈다.md)에 있다.
+
+## 관리자가 하는 일
+
+관리자는 한 명이고, 행사가 끝날 때마다 가끔 들어온다. 매일 쓰는 도구가 아니므로 외울 것이 없어야 한다. 일은 세 가지로 나뉘고 화면의 영역도 셋이다.
+
+| 영역 | 하는 일 | 자주 하는 순서 |
+| --- | --- | --- |
+| **장면** | 방에 가구·캐릭터·조명·클릭 영역을 놓고 맞춘다 | 방 고르기 → 추가 → 끌어서 옮기기 → 속성에서 다듬기 |
+| **콘텐츠** | 방문자가 읽는 방 카드와 행사 페이지를 쓴다 | 카드나 페이지 고르기 → 쓰기 → 캔버스 위 방문자 카드로 확인 |
+| **자료실** | 모든 캐릭터가 함께 쓰는 모델과 동작 파일을 올린다 | 올리기 → 이름·크기 맞추기 |
+
+어느 영역에서든 마지막은 같다. 저장은 저절로 되고, `미리보기`로 배치를 보고, `발행`으로 공개한다. 버전 기록과 Blender 인계는 가끔 쓰므로 `더보기`에 둔다.
+
+### 무엇을 어디에 보여주는가
+
+| 정도 | 두는 곳 | 예 |
+| --- | --- | --- |
+| 항상 필요 | 상단 막대, 목록, 캔버스 | 저장 상태, 되돌리기, 발행, 방 목록 |
+| 고른 것에만 필요 | 오른쪽 속성, 고른 것 위 도구 | 위치, 색, 복제 |
+| 하던 일에만 필요 | 캔버스 위 조작 안내 막대 | 경로 그리기, 캐릭터 놓기 |
+| 가끔 필요 | 접힌 구역, `더보기` | 점토 질감, 파일 정보, 버전 기록 |
+| 몰라도 됨 | 표시하지 않거나 보조 줄 하나 | Blender 안의 이름, 굽기 작업 번호 |
+
+## 기능과 주인
+
+상태마다 주인은 하나다. 다른 곳은 읽거나 명령을 부른다. 경로는 `web/studio/` 기준이다.
+
+| 상태·규칙 | 주인 | 바꾸는 방법 |
+| --- | --- | --- |
+| 초안: 기록·되돌리기·미리 보이는 값·자동 저장 | `draft.js` (`history.js`, `autosave.js`) | `commands/*`가 `change`·`preview`를 부른다 |
+| 배치 데이터의 편집 규칙 | `edit-ops.js` (화면을 모르는 순수 함수) | 같은 파일에 함수를 더한다 |
+| 열린 영역, 선택, 접힘, 검색어 | `view-state.js` | `select`, `open`, `set`, `fold` |
+| 캔버스를 눌렀을 때의 뜻 | `modes.js` (한 번에 하나만 켜진다) | 맡은 `commands/*`가 `own`으로 등록하고 `enter`로 켠다 |
+| 개체 종류의 이름·아이콘·상위 범위·영역 | `entities.js`의 `entityTypes` | 표에 항목을 더한다 |
+| 3D 장면에 그려진 것 | `stage.js` (`canvas.js`, `clay-layer.js`, `route-guide.js`, `route-terrain.js`, `selection-preview.js`) | `show(layout)`, `follow(view)` |
+| 끌기·누르기를 명령으로 바꾸기 | `pointer.js` | — |
+| 단축키와 조작 방법 도움말 | `shortcuts.js`의 표 하나 | 표에 줄을 더하면 키와 도움말이 함께 바뀐다 |
+| 화면 틀과 다시 그리는 시점 | `shell.js` | — |
+| 로그인이 살아 있는지 | `web/ui.js`의 `session` | 키를 묻는 화면과 창은 `session.js` |
+| 공개 전 미리보기와 발행 상태 | `publish.js`의 `states`, 확인 창은 `preview.js` | 표에 상태를 더한다 |
+| 발행 도우미 연결 | `helper-link.js`, 문구는 `helper-status.js`, 화면은 `helper-controls.js` | — |
+| 버전 기록, Blender 인계 | `versions.js`, `handoff.js` | — |
+
+### 개체별 명령과 화면
+
+| 개체 | 명령 | 속성 | 목록 |
+| --- | --- | --- | --- |
+| 월드·방 | `commands/world.js` | `inspectors/world.js` | `panels/scene.js` |
+| 가구 | `commands/items.js` | `inspectors/item.js` | `panels/scene.js` |
+| 캐릭터 자리 | `commands/characters.js` | `inspectors/character.js` | `panels/scene.js` |
+| 캐릭터 모습·의상·동작 | `commands/characters.js` | `inspectors/figure.js` | 캐릭터 편집 화면 |
+| 경로 | `commands/routes.js` | `inspectors/route.js` | 캐릭터 속성 안 |
+| 조명 | `commands/lights.js` | `inspectors/light.js` | `panels/scene.js` |
+| 방 카드·행사 페이지 | `commands/content.js` | `inspectors/content.js` | `panels/content.js` |
+| 클릭 영역 | `commands/content.js` | `inspectors/content.js` | `panels/scene.js` |
+| 캐릭터 모델·동작 파일 | `commands/library.js` | `inspectors/library.js` | `panels/library.js` |
+
+`추가` 창은 `panels/add.js`, 여러 속성 화면이 함께 쓰는 줄은 `inspectors/shared.js`와 `inspectors/motion-rows.js`에 있다.
+
+## 의존 방향
+
+```mermaid
+flowchart TD
+  index[index.js<br/>조립] --> shell & stage & commands & draft & state[view-state · modes]
+  shell[shell.js] --> panels[panels · inspectors]
+  panels --> editor([editor: 읽기 값과 명령])
+  pointer[pointer.js · shortcuts.js] --> editor
+  editor --> commands[commands/*]
+  commands --> draft[draft.js]
+  commands --> state
+  commands --> stage[stage.js]
+  draft --> ops[edit-ops.js · shared/*]
+  draft -. onShow .-> stage
+  stage --> scene[web/scene.js · characters/]
+```
+
+- 편집은 한 길로만 흐른다: 화면·키·캔버스 → 명령 → 초안 → 장면과 패널. 장면은 초안을 고치지 않고, 패널은 장면을 직접 고치지 않는다. 명령이 장면을 부르는 것은 화면 이동, 놓을 자리 계산처럼 초안에 남지 않는 일뿐이다.
+- 버전 되돌리기(`versions.js`)와 Blender 결과 적용(`handoff.js`)은 이 길을 지나지 않는다. 서버의 초안을 바꾸고 화면을 다시 불러온다.
+- 끄는 동안의 값은 `draft.preview`다. 기록과 저장에 남지 않고, 놓을 때 `change` 한 번이 된다.
+- 명령끼리는 `library → characters → routes` 한 방향으로만 의존한다. 나머지는 서로 모른다.
+- 방문자 화면은 `studio/`를 가져오지 않는다. 둘이 함께 쓰는 코드는 `web/`이나 `shared/`에 둔다. `web/scene.js`가 편집용 장면도 열기 때문에, 장면이 부르는 `studio-display.js`, `studio-floor.js`, `studio-illumination.js`, `studio-marks.js`, `studio-room-focus.js`, `light-guide.js`는 `web/`에 남아 있다. 편집할 때만 내려받는다.
+
+## 기능 사이의 영향
+
+한쪽을 고치면 다른 쪽도 확인할 곳이다.
+
+| 바꾸는 것 | 함께 바뀌는 것 | 처리하는 곳 |
+| --- | --- | --- |
+| 가구 삭제 | 가구에 붙은 클릭 영역도 지운다 | `edit-ops.js` |
+| 가구·방 이동 | 지나가는 캐릭터의 경로를 다시 찾는다 | `draft.planWith` ← `route-terrain.js` |
+| 행사 페이지 삭제 | 그 페이지를 여는 클릭 영역과 방 카드 연결도 지운다. 알림의 되돌리기로 복구한다 | `edit-ops.js` |
+| 캐릭터 모델 파일 교체 | 파일 안의 동작을 쓰던 캐릭터와 지점이 새 파일의 같은 동작으로 옮겨 간다. 쓰는 중인 모델과 동작은 지울 수 없다 | `commands/library.js` |
+| 월드의 점토·동작 기본값 | 따로 바꾸지 않은 모든 개체 | `edit-ops.js`의 `defaults`·`overrides` |
+| 편집 저장 | 만들어 둔 공개 전 미리보기가 취소된다 | 서버, 표시는 `publish.js` |
+| 선택 변경 | 켜진 조작 방식이 끝난다(캐릭터 편집은 유지) | `index.js`의 `select` |
+
+## 기능을 더할 때
+
+새 개체 종류는 네 곳에 항목을 하나씩 더한다: `entityTypes`, `commands/`, `inspectors/index.js`의 표, 그 영역의 목록. 캔버스를 누르는 뜻이 달라지는 기능은 `modes.js`에 안내 문구를, 맡은 명령에 `own`을 더한다. 조건문으로 종류를 나누기 시작했다면 표에 넣을 것을 빠뜨린 것이다.
+
+순수한 상태는 `tests/studio-state.test.mjs`와 `tests/studio-entities.test.mjs`, 실제 조작은 `tests/browser.mjs`가 확인한다. 브라우저 검사는 `tests/studio-page.mjs`로 목록 줄을 찾는다.

@@ -8,11 +8,17 @@
 
 ## 스튜디오
 
-- 편집할 새 종류(예: 캐릭터)는 `studio-entities.js`의 `entityTypes`에 찾기·이름·아이콘·상위 범위를 선언하고, `studio-inspectors.js`의 `inspectors`에 속성 패널 함수를 더한다. 목록 배치는 `studio-outline.js`, 추가 동작은 같은 파일의 `addMenu` 구역에 더한다. 상단 막대나 목록에 종류별 버튼을 따로 만들지 않는다.
-- 모든 개체에 적용되는 기본값(점토, 캐릭터 동작, 이후 배경)은 초안의 `defaults`에 두고 월드 패널의 `worldSections`에 구역으로 더한다. Blender와 왕복하는 가구의 덮어쓰기는 가구 객체가 아니라 `overrides.<종류>[개체 ID]`에 둔다. 개체 편집기는 덮어쓸 때 `PropertyRow`의 `override`로 표시하고 되돌리기를 제공한다.
-- 캐릭터 설정(생김새·동작·의상)은 `studio-character-creator.js`의 캐릭터 편집 화면에서만 바꾸고, 캐릭터 속성 패널은 `characterSummary()`로 요약한다. 새 설정은 그 파일의 `tabs`에 탭이나 구역으로 더한다. 옷의 핏 키는 `shared/wear-fits.mjs`, 옷의 카테고리·영역·겹침 규칙은 `shared/wear-slots.mjs`에 두고, 화면은 옷을 입힐 때 `editor.wearItem`만 쓴다.
-- 편집 장면에 그리는 스튜디오 전용 요소(점토 변형, 캐릭터)는 `studio.js`의 `refreshScene()`에서 갱신한다. 계속 움직이는 요소는 `world.keepDrawing()`으로 그리기를 유지한다.
-- 패널 모듈은 `editor`의 읽기 값과 명령만 쓴다. 초안을 직접 고치거나 `studio.js`의 내부 상태를 가져오지 않는다.
+고치기 전에 [기능 지도](../docs/studio/README.md)에서 기능의 주인을 찾는다.
+
+- 초안은 `studio/commands/`의 명령으로만 바꾼다. 패널·단축키·캔버스는 `editor`의 읽기 값과 명령만 쓰고, 장면(`stage.js`)은 받은 값을 그리기만 한다.
+- 새 개체 종류는 `entityTypes`, `commands/`, `inspectors/index.js`, 그 영역의 `panels/`에 항목을 하나씩 더한다. 종류를 나누는 조건문을 다른 파일에 두지 않는다.
+- 캔버스를 눌렀을 때의 뜻이 달라지는 기능은 `modes.js`의 방식으로 더한다. 켜짐을 나타내는 변수를 따로 두지 않는다.
+- 단축키는 `shortcuts.js`의 표에 더한다. 조작 방법 도움말이 같은 표를 읽는다.
+- 모든 개체의 기본값은 초안의 `defaults`에, 개체가 덮어쓴 값은 `overrides.<종류>[개체 ID]`에 둔다. 덮어쓴 줄은 `PropertyRow`의 `override`로 표시한다.
+- 캐릭터의 생김새·동작·의상은 `inspectors/figure.js`(캐릭터 편집)에서만, 자리·경로·누르면 열 것은 `inspectors/character.js`에서만 바꾼다. 핏 키는 `shared/wear-fits.mjs`, 옷의 카테고리·겹침 규칙은 `shared/wear-slots.mjs`에 둔다.
+- 되돌릴 수 있는 일은 확인을 묻지 않고 알림에 되돌리기를 준다. 되돌릴 수 없는 일만 `confirmDialog`로 묻는다.
+- 관리자가 몰라도 되는 값(파일 안의 이름, 내부 단계)은 접거나 보조 줄에 두고, 문구는 하는 일로 적는다.
+- `web/studio/` 밖의 코드는 그 안의 파일을 가져오지 않는다. 관람 화면과 함께 쓰면 `web/`이나 `shared/`로 옮긴다.
 
 ## 캐릭터
 

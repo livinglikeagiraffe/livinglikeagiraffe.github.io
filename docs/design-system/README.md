@@ -4,9 +4,16 @@
 
 ## 방향
 
-따뜻한 회백색 바탕 위에 3D 공간이 주인공이 되도록 화면 요소는 조용하게 둔다. 주요 동작은 거의 검은 잉크색 하나로, 선택·완료는 초록, 행사 표시·검토 가능은 라임으로 구분한다. 한글 가독성을 위해 Pretendard Variable을 쓰고 제목은 자간을 좁힌다.
+3D 공간이 주인공이 되도록 화면 요소는 조용하게 둔다. 한글 가독성을 위해 Pretendard Variable 하나만 쓰고 제목은 자간을 좁힌다. 두 화면은 같은 컴포넌트와 역할 토큰을 쓰고 원시 값만 다르다.
 
-레퍼런스는 Mobbin에서 모았다. 편집기는 Framer·Krea·Magnific의 떠 있는 도구 막대와 촘촘한 속성 패널, 지도 위 카드는 Tripadvisor, 행사 아카이브는 Notion의 지난 행사 목록, 발행 창은 Base44·Wix의 발행 팝오버를 참고했다.
+| 화면 | 바탕 | 색을 쓰는 곳 |
+| --- | --- | --- |
+| 관람 | 따뜻한 회백색 종이 | 주 동작은 잉크색, 선택·완료는 초록, 행사 표시는 라임 |
+| 스튜디오(`body[data-surface='studio']`) | 색이 거의 없는 차가운 회색. 장면의 색을 그대로 판단할 수 있다 | **노랑은 지금 고른 것 하나에만** 쓴다. 목록 줄, 장면의 테두리, 캐릭터 경로가 같은 노랑이다. 잉크색 채움은 화면의 주 동작 하나(발행, 켜진 조작의 마치기)에만 쓴다 |
+
+스튜디오에서 상태를 색만으로 알리지 않는다. 성공·경고·위험 색은 알림과 상태 글에만 쓰고, 나머지 위계는 굵기·크기·간격으로 만든다.
+
+레퍼런스는 Mobbin에서 모았다. 편집기는 Framer·Webflow·FLORA의 한 줄 상단 막대와 얇은 영역 막대, Krea·Magnific의 떠 있는 도구와 그림으로 고르는 추가 창, Wix·Podia의 접히는 속성 구역, 지도 위 카드는 Tripadvisor, 행사 아카이브는 Notion의 지난 행사 목록, 발행 창은 Base44·Wix의 발행 팝오버를 참고했다.
 
 ## 구조
 
@@ -32,10 +39,12 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | 바탕      | `--color-bg`, `--color-surface`, `--color-surface-muted`, `--color-surface-sunken`, `--color-surface-glass`, `--color-surface-inverse` | 페이지, 카드·패널, 입력 바탕, 눌린 영역, 3D 위 반투명 막대, 어두운 도구 막대 |
 | 글자      | `--color-text`, `-secondary`, `-tertiary`, `-inverse`                                                                                  | 본문, 설명, 보조 정보, 어두운 바탕 위                                        |
 | 선        | `--color-border`, `-subtle`, `-strong`                                                                                                 | 입력 테두리, 패널 구분선, 강조 테두리                                        |
+| 선택      | `--color-selected`, `-text`, `-strong`                                                                                                  | 지금 고른 것 하나. 다른 뜻으로 쓰지 않는다                                   |
+| 입력      | `--color-field(-hover)`, `--color-field-border(-hover/-focus)`, `--color-focus-halo`, `--shadow-field`                                 | 고칠 수 있는 칸의 바탕과 테두리                                              |
 | 의미      | `--color-accent(-soft)`, `--color-highlight`, `--color-success/warning/danger(-soft)`                                                  | 선택·완료, 행사 표시·검토 가능, 상태                                         |
 | 글자 크기 | `--text-display`, `-h1`, `-h2`, `-h3`, `-title`, `-lead`, `-body`, `-prose`, `-ui`, `-ui-strong`, `-caption`, `-label`, `-mono`        | `font:` 축약값 하나로 크기·굵기·줄 간격을 함께 지정한다                      |
 | 간격      | `--space-0-5`(2px) ~ `--space-20`(80px), `--gutter`                                                                                    | 4px 격자                                                                     |
-| 크기      | `--control-xs`~`-xl`(24~48px), `--icon-xs`~`-lg`                                                                                       | 컨트롤 높이와 아이콘                                                         |
+| 크기      | `--control-xs`~`-xl`(24~48px), `--icon-xs`~`-lg`, `--studio-*`, `--property-label`                                                     | 컨트롤 높이와 아이콘, 스튜디오 틀의 너비, 속성 이름의 너비                   |
 | 모서리    | `--radius-xs`(4) ~ `--radius-2xl`(22), `--radius-full`                                                                                 |                                                                              |
 | 그림자    | `--shadow-xs`~`-xl`, `--ring-border`, `--ring-focus`                                                                                   | 떠 있는 정도. 포커스는 항상 `--ring-focus`                                   |
 | 움직임    | `--ease-out`, `--duration-fast/base/slow`                                                                                              | 동작 줄이기 설정에서 0이 된다                                                |
@@ -56,27 +65,31 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | `FileButton`                                                                                  | 파일 하나를 골라 올리는 버튼. 숨긴 파일 입력을 열고 고른 뒤 비운다                                                                                    | `label`, `accept`(필수), `onFile`, `variant`, `size`                                                                     |
 | `FileDrop` | 파일 하나를 끌어놓거나 선택하는 영역 | `label`, `description`, `accept`, `onFile`, `onError`, `disabled` |
 | `FileList`                                                                                    | 자료실에 올린 파일 목록. 행마다 아이콘·이름·설명 한 줄, 지울 수 있으면 삭제 버튼. `onSelect`가 있으면 행이 눌림 버튼이 되어 고른 파일의 설정을 엽니다 | `label`, `items: [{ name, icon, detail, removeLabel, onRemove, onSelect, selected }]`, `empty`                           |
-| `OrderedList` | 순서가 있는 짧은 편집 목록(동작 목록, 경로 지점). 모든 행에 같은 손잡이와 삭제 버튼이 있다. 손잡이를 끌어 다른 자리에 끼워 넣고(Esc 취소), 손잡이에서 ↑·↓로 한 칸씩 옮긴다. 추가 메뉴는 맨 뒤에 더한다. 끌기·개수 제한은 컴포넌트가 맡고, 화면은 `onChange`의 새 값 목록을 저장하거나 연산을 편집 명령으로 보낸다. 항목마다 설정이 여럿이면 `title`과 `children`으로 제목 줄 아래에 속성 행을 둔다 | `label`, `items: [{ value, name, control }]` 또는 `[{ value, name, title, children }]`, `onChange(values, op)`(`op`: `move`·`remove`·`add`), `marker`(number·shuffle), `limit`, `empty`, `add: { label, items: () => [{ label, value }], empty } 또는 { label, choose(accept) }`, `key` |
-| `Tabs`, `NavLinks`, `TreeItem`                                                                | 탐색                                                                                                                                                  |                                                                                                                          |
+| `OrderedList` | 순서가 있는 짧은 편집 목록(동작 목록, 경로 지점). 행이 둘 이상이면 번호와 손잡이가 붙는다. 손잡이를 끌어 다른 자리에 끼워 넣고(Esc 취소), 손잡이에서 ↑·↓로 한 칸씩 옮긴다. 추가 메뉴는 맨 뒤에 더한다. 끌기·개수 제한은 컴포넌트가 맡고, 화면은 `onChange`의 새 값 목록을 저장하거나 연산을 편집 명령으로 보낸다. 항목마다 설정이 여럿이면 `title`과 `children`으로 제목 줄 아래에 속성 행을 둔다 | `label`, `items: [{ value, name, control }]` 또는 `[{ value, name, title, children }]`, `onChange(values, op)`(`op`: `move`·`remove`·`add`), `ordered`(순서가 뜻이 없으면 `false`, 번호와 손잡이가 사라진다), `limit`, `empty`, `add: { label, items: () => [{ label, value }], empty } 또는 { label, choose(accept) }`, `key` |
+| `AssetGrid` | 모양을 보고 고르는 것(가구, 캐릭터 모델, 옷). `mode`가 누를 때의 뜻이다: `pick`은 바로 실행, `one`은 하나, `many`는 켜고 끄기 | `label`, `items: [{ value, label, hint, icon, picture, selected, disabled }]`, `mode`, `onPick` |
+| `Tabs`, `NavLinks` | 탐색 | |
+| `Rail` | 도구의 큰 영역을 왼쪽 가장자리에서 고른다. ↑·↓로 옮긴다 | `label`, `items: [{ id, label, icon }]`, `value`, `onChange` |
+| `TreeItem`, `TreeGroup` | 목록의 한 줄과, 접을 수 있는 이름 붙은 묶음. 펼칠 것이 없는 평평한 목록은 `flat` | `label`, `key`, `icon`, `meta`, `depth`, `selected`, `expanded`, `muted`, `flat`, `onSelect` · `count`, `open`, `onToggle` |
 | `Breadcrumbs`                                                                                 | 선택 대상이 속한 범위(월드 › 방 › 가구). 마지막 항목이 현재 대상이고, 앞 항목은 그 범위를 연다                                                        | `label`, `items: [{ label, icon, onSelect }]`                                                                            |
-| `SceneCaption`                                                                               | 3D 장면 위에서 제목과 설명을 흰 글씨와 검은 반투명 바탕으로 함께 표시                                                                                | `title`, `description`, `eyebrow`, `icon`                                                                                |
 | `ObjectPreview`                                                                              | 선택 모델의 단독 보기. 공통 속성 패널은 480×336 캔버스로 그린다. 드래그·방향키로 시점을 회전. `size: 'stage'`는 캐릭터 만들기처럼 넓은 영역을 채우는 세로 무대. 캐릭터 편집 중에는 월드 렌더 패스를 무대 카메라로 전환하고, 작은 속성 보기는 별도 썸네일로 갱신한다                                                                                                                       | `label`, `onOrbit(yaw, pitch)`(라디안 증분), `size`(panel·stage)                                                                                                                  |
-| `PanelHeader`, `PanelSection`, `PropertyRow`, `Disclosure`                                    | 속성 패널은 항상 이 순서로 구성                                                                                                                       | `PropertyRow`의 `override: { from, onReset, subject }` — 넓은 범위에서 이어받은 값을 덮어쓴 행. `stack` 행은 되돌리기를 라벨 줄에 둔다                           |
+| `PanelHeader`, `PanelSection`, `PropertyRow`, `PanelNote`, `PanelList` | 속성 패널은 항상 이 순서로 구성. 가끔 쓰는 구역은 `PanelSection`의 `onToggle`로 접고 `summary`에 안에 든 것을 적는다. 설명은 `PanelNote` 한 문장, 읽기만 하는 이름은 `PanelList`                                                                                                                       | `PropertyRow`의 `override: { from, onReset, subject }` — 넓은 범위에서 이어받은 값을 덮어쓴 행. `stack` 행은 되돌리기를 라벨 줄에 둔다                           |
 | `Toolbar`, `ToolbarDivider`                                                                   | `floating`(3D 위), `inverse`(선택 도구), `bar`                                                                                                        |                                                                                                                          |
+| `ModeBar` | 장면을 누르는 뜻이 달라진 동안 장면 위에 보이는 안내와 나가는 버튼. 주 동작은 많아야 하나 | `title`, `hint`, `actions` |
+| `confirmDialog(…)` | 되돌릴 수 없는 일 앞의 확인. 되돌릴 수 있으면 묻지 않고 알림의 되돌리기를 준다 | `title`, `message`, `action`(하는 일의 이름), `danger`. 누르면 `true`를 돌려준다 |
 | `Popover`, `Menu`, `Dialog`                                                                   | 떠 있는 창. 제어 객체(`open`, `close`, `toggle`, `refresh`)를 돌려준다                                                                                | `Menu`는 목록 하나면 `items`, 여러 종류를 추가하면 `sections: [{ heading, items }]`. 항목은 `hint`, `disabled`를 받는다  |
-| `Badge`, `StatusText`, `Callout`, `Steps`, `EmptyState`, `Spinner`, `Kbd`, `ColorDot`, `Chip` | 상태와 안내                                                                                                                                           | `tone`(neutral·accent·success·warning·danger·highlight)                                                                  |
+| `Badge`, `StatusText`, `Callout`, `Steps`, `EmptyState`, `Spinner`, `Kbd`, `ColorDot` | 상태와 안내                                                                                                                                           | `tone`(neutral·accent·success·warning·danger·highlight)                                                                  |
 | `toast(message, { action, tone })`                                                            | 짧은 알림. 화면은 알림 요소를 직접 만들지 않는다                                                                                                      | 화면 아래에 떠 있는 도구 막대가 있으면 그 화면의 `body`에 `--toast-offset`을 주어 알림을 막대 위로 올린다                |
-| `Pin`, `Brand`, `Icon`, `navigationCursor`                                                                        | 3D 위 표시(`tone: 'place' \| 'event'`, 공개 화면은 반투명 방 라벨과 작은 원형 포인터 사용), 로고, 관람 포인터, 아이콘(기록은 `history`, 이름 붙인 버전은 `bookmark`, 끌어 옮기는 손잡이는 `grip`, 무작위 순서는 `shuffle`)                                                                                                  |                                                                                                                          |
+| `Pin`, `Brand`, `Icon`, `navigationCursor`                                                                        | 3D 위 표시(`tone: 'place' \| 'event'`, 공개 화면은 반투명 방 라벨과 작은 원형 포인터 사용), 로고, 관람 포인터, 아이콘(기록은 `history`, 이름 붙인 버전은 `bookmark`, 끌어 옮기는 손잡이는 `grip`)                                                                                                  |                                                                                                                          |
 
 ## 화면에서 쓰는 규칙
 
 - 클릭할 수 있는 것, 입력하는 것, 상태를 알리는 것은 모두 컴포넌트로 만든다. `el('button')`이나 `el('input')`을 화면에서 직접 만들지 않는다. `el()`은 제목·문단·목록 같은 문서 구조에만 쓴다.
 - 화면 CSS는 컴포넌트의 위치·간격·격자 배치만 정한다. `.ui-*` 선택자로 색·크기·모서리를 바꾸지 않는다. 컴포넌트에 `className`을 넘길 수 있지만 `ui-`로 시작하는 이름은 거부된다.
-- 화면 전용 클래스는 `블록__요소` 형태로 화면 이름을 앞에 붙인다(`place-card__title`, `studio-outline__list`).
+- 화면 전용 클래스는 `블록__요소` 형태로 화면 이름을 앞에 붙인다(`place-card__title`, `studio-list__body`).
 - 역할이 같으면 같은 컴포넌트를 쓴다. 화면의 주 동작은 하나만 `primary`, 파괴적 동작은 `danger`, 3D 위 막대는 `Toolbar floating`이다.
 - 아이콘만 있는 버튼은 `IconButton`으로 만들고 `label`에 동작을 적는다. 그 이름이 툴팁과 스크린 리더 이름이 된다.
 - 다시 그려지는 패널의 입력에는 `key`를 준다. `renderKeepingFocus()`가 포커스와 커서를 되돌린다. 단추는 이름으로 찾으므로 `key`가 필요 없고, `Popover`는 이 함수로 다시 그린다. 다시 그려도 남아야 하는 화면 상태(열린 접힘, 입력 중인 외부 주소)는 DOM이 아니라 화면 상태 변수에 둔다.
-- 값을 넓은 범위에서 이어받는 항목(Blender 원본 조명, 모델 원본 재질, 이후 월드 기본값)은 덮어썼을 때 `PropertyRow`에 `override`를 넘긴다. 행 라벨이 강조되고 원래 값으로 되돌리는 버튼이 붙는다. 이어받는 중이면 아무것도 넘기지 않는다. 편집기마다 덮어쓰기 표시를 따로 만들지 않는다.
+- 값을 넓은 범위에서 이어받는 항목(Blender 원본 조명, 모델 원본 재질, 이후 월드 기본값)은 덮어썼을 때 `PropertyRow`에 `override`를 넘긴다. 행 이름 앞에 점이 붙고 원래 값으로 되돌리는 버튼이 붙는다. 이어받는 중이면 아무것도 넘기지 않는다. 편집기마다 덮어쓰기 표시를 따로 만들지 않는다.
 - 팝오버·메뉴는 `Popover`·`Menu`로 만든다. 바깥 클릭과 Esc는 오버레이 중재자가 처리하므로 화면에서 `document`에 닫기 이벤트를 걸지 않는다.
 
 ## 설계 의도
@@ -88,10 +101,10 @@ CSS 층 순서는 `reset → tokens → base → components → views`다. 뒤 �
 | Flyweight                  | `ds/icon.js`                                           | 아이콘마다 SVG 원형을 한 번 만들고 복제한다. 등록되지 않은 이름은 거부한다                                                                         |
 | Singleton                  | `ds/feedback.js`의 `toast`                             | 페이지에 알림 영역이 하나만 있다                                                                                                                   |
 | Mediator                   | `ds/overlay.js`의 `overlays`                           | 열린 팝오버를 쌓아 두고 바깥 클릭·Esc를 한곳에서 닫는다                                                                                            |
-| Registry                   | `studio-entities.js`의 `entityTypes`                   | 목록·범위 경로·선택 확인에 쓰는 찾기·이름·아이콘·상위 범위를 개체 종류별로 선언한다. 점토 대상의 `clayScope`는 속성 패널과 3D 장면이 함께 읽는다 |
-| Strategy                   | `studio-inspectors.js`의 `inspectors`, `worldSections` | 선택 종류마다 속성 패널 구성 함수를 하나씩 둔다. 월드 설정은 분류마다 구역 함수를 하나씩 둔다. 종류를 더할 때 분기 대신 항목을 더한다              |
-| Facade                     | `studio.js`의 `editor`                                 | 목록·속성 패널은 고정된 `editor`로만 초안을 읽고 명령으로 바꾼다. 모든 변경이 편집 기록과 자동 저장을 거친다                                       |
-| State                      | `studio-publish.js`의 `states`·`classify()`            | 발행 상태마다 배지·안내·주 동작·단계를 표로 둔다. 도우미 연결은 `helper-status.js`의 `linkState()`와 `helper-controls.js`의 `steps`가 같은 방식으로 맡는다                                                                                                   |
+| Registry                   | `studio/entities.js`의 `entityTypes`                   | 목록·범위 경로·선택 확인에 쓰는 찾기·이름·아이콘·상위 범위를 개체 종류별로 선언한다. 점토 대상의 `clayScope`는 속성 패널과 3D 장면이 함께 읽는다 |
+| Strategy                   | `studio/inspectors/index.js`의 표 | 선택 종류마다 속성 패널 구성 함수를 하나씩 둔다. 종류를 더할 때 분기 대신 항목을 더한다              |
+| Facade                     | `studio/index.js`의 `editor`                           | 목록·속성 패널은 고정된 `editor`로만 초안을 읽고 명령으로 바꾼다. 모든 변경이 편집 기록과 자동 저장을 거친다                                       |
+| State                      | `studio/modes.js`, `studio/publish.js`의 `states`·`classify()`            | 캔버스를 누르는 뜻은 한 번에 하나만 켜진다. 발행 상태마다 배지·안내·주 동작·단계를 표로 둔다. 도우미 연결은 `helper-status.js`의 `linkState()`와 `helper-controls.js`의 `steps`가 같은 방식으로 맡는다                                                                                                   |
 
 제어 객체는 `Object.freeze`로 고정해 화면이 내부 상태를 바꿀 수 없게 한다.
 
