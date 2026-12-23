@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as turn } from 'node:timers/promises'
 import { updates } from '../helper/updates.mjs'
@@ -35,6 +36,12 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
   await turn()
   await turn()
   assert.deepEqual([installs, restarts], [1, 0])
+  // An older studio tab asks. There is nothing to install for it.
+  notice('12')
+  await turn()
+  await turn()
+  assert.deepEqual(notice('12'), { studioChanged: true })
+  assert.deepEqual([installs, restarts], [2, 0])
   // Right after a routine look, a studio that moved on is still served at once.
   latest = 'broken'
   notice('14')
@@ -42,13 +49,13 @@ test('스튜디오가 다른 버전을 쓰면 바로, 같은 버전이면 가끔
   await turn()
   await turn()
   assert.deepEqual(notice('14'), { error: '인터넷 연결을 확인하세요.' })
-  assert.equal(installs, 2)
+  assert.equal(installs, 3)
   latest = 'b'
   time += 15000
   notice('14')
   await turn()
   await turn()
-  assert.deepEqual([installs, restarts], [3, 1])
+  assert.deepEqual([installs, restarts], [4, 1])
 })
 
 test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는 것만 지운다', async (t) => {
@@ -70,7 +77,7 @@ test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는
   await home.part('python-1', build)
   assert.equal(built, 2)
   await home.part('python-0', build)
-  for (const id of ['old', 'new']) {
+  for (const id of ['old', 'busy', 'new']) {
     fs.mkdirSync(home.release(id), { recursive: true })
     fs.writeFileSync(path.join(home.release(id), 'parts.json'), '["python-1"]')
   }
@@ -85,6 +92,14 @@ test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는
   await home.sweep()
   assert.ok(fs.existsSync(path.join(root, 'install.AbCd1234')))
   home.activate('new', process.execPath)
+  // Runs there without naming the folder, like helpers from before v13.
+  const helper = spawn('/bin/sleep', ['30'], { cwd: home.release('busy') })
+  t.after(() => helper.kill())
+  await once(helper, 'spawn')
+  await home.sweep()
+  assert.deepEqual(fs.readdirSync(path.join(root, 'releases')), ['busy', 'new'])
+  helper.kill()
+  await once(helper, 'exit')
   await home.sweep()
   assert.deepEqual(fs.readdirSync(root).sort(), [
     'connection.key',
@@ -96,6 +111,10 @@ test('설치는 끝난 부품을 다시 쓰고 현재 릴리스가 쓰지 않는
   ])
   assert.deepEqual(fs.readdirSync(path.join(root, 'releases')), ['new'])
   assert.deepEqual(fs.readdirSync(path.join(root, 'parts')), ['python-1'])
+  // Something deleted a part: the release counts as missing and is set up again.
+  assert.equal(home.current.id, 'new')
+  fs.rmSync(path.join(root, 'parts/python-1/ready'))
+  assert.equal(home.current, null)
 })
 
 test('설치는 한 번에 하나만 하고 앞 사람이 끝나면 이어진다', async (t) => {

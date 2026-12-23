@@ -20,7 +20,7 @@ export function progress(now = Date.now) {
       // The first few percent say little about the pace.
       if (done >= 5)
         view.minutesLeft = Math.ceil(
-          ((now() - first.at) / done) * (100 - bakePercent) / 60000,
+          (((now() - first.at) / done) * (100 - bakePercent)) / 60000,
         )
     },
   }

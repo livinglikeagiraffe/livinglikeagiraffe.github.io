@@ -33,9 +33,13 @@ if (arrived) {
 
 const secret = () => localStorage.getItem(pairing)
 const listeners = new Set()
+const waiting = 'giraffe.studio.installing'
 let found = null,
   checked = false,
-  attempt = null,
+  // Reloading the tab does not end an installation.
+  attempt = sessionStorage.getItem(waiting) && 'install',
+  code = null,
+  strangerSince = 0,
   deadline = 0,
   timer = 0,
   issued = 0,
@@ -61,6 +65,11 @@ const permissionState = () =>
 const current = () =>
   linkState({
     found,
+    // A new installation hands its key to the default browser on its own. Ask
+    // for a click here only when that turned out to be another one.
+    stranger:
+      strangerSince > 0 &&
+      (attempt !== 'install' || Date.now() - strangerSince > 10000),
     checked,
     secret: secret(),
     permission: permissionState(),
@@ -71,6 +80,7 @@ const current = () =>
 let last = current()
 function settle() {
   if (found?.compatible) attempt = null
+  if (attempt !== 'install') sessionStorage.removeItem(waiting)
   const next = current()
   if (next === last) return
   last = next
@@ -107,16 +117,17 @@ async function post(origin, route, value, patienceMs = 4500) {
 async function check(job) {
   permissionStatus = await permission
   const number = ++issued
+  const allowed = !['denied', 'prompt'].includes(permissionState())
+  if (allowed && code) await collectKey()
   const key = secret()
-  const result =
-    key && !['denied', 'prompt'].includes(permissionState())
-      ? await pairedStatus(key, job, post)
-      : null
+  const result = allowed && key ? await pairedStatus(key, job, post) : null
+  const stranger = allowed && !result && (await answers())
   if (result === busy && found?.compatible) return busy
   if (number > applied) {
     applied = number
     found = result === busy ? null : result
-    reached ||= !!found
+    strangerSince = stranger ? strangerSince || Date.now() : 0
+    reached ||= !!found || stranger
     checked = true
     // Keep asking through the restart that ends an update.
     if (found?.status.update?.stage) begin('update')
@@ -125,23 +136,37 @@ async function check(job) {
   return result?.compatible ? result.status : null
 }
 
-async function connect() {
-  reached = await post(
+const answers = (patienceMs) =>
+  post(
     bridgeOrigin,
     '/status',
     { challenge: crypto.randomUUID() },
-    60000,
+    patienceMs,
   ).then(
     () => true,
     () => false,
   )
+// The launcher approved this tab's code; the key comes back once.
+async function collectKey() {
+  const answer = await post(bridgeOrigin, '/pair', { code }).catch(() => null)
+  if (!/^[0-9a-f]{64}$/.test(answer?.key)) return
+  code = null
+  localStorage.setItem(pairing, answer.key)
+}
+
+async function connect() {
+  reached = await answers(60000)
   await check()
 }
 
 function watch() {
   clearTimeout(timer)
   timer = setTimeout(async () => {
-    if (!document.hidden) await check()
+    // Whoever waits for the helper to appear expects the browser's question.
+    // Browsers ask it once the helper answers, not while its port is closed.
+    const asks =
+      ['install', 'pair'].includes(attempt) && permissionState() === 'prompt'
+    if (!document.hidden) await (asks ? connect() : check())
     if (!(attempt in patience)) return
     if (Date.now() > deadline) {
       attempt = 'missed'
@@ -161,9 +186,15 @@ function start() {
   begin('start')
 }
 function pair() {
-  location.assign('giraffe-studio://open')
+  code = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  location.assign('giraffe-studio://pair/' + code)
   begin('pair')
 }
+const reload = () => location.reload()
+const copyAddress = () =>
+  navigator.clipboard.writeText(location.origin + '/studio')
 function security() {
   location.assign(
     'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security',
@@ -171,6 +202,7 @@ function security() {
 }
 function install() {
   el('a', { href: downloads[system], download: '' }).click()
+  sessionStorage.setItem(waiting, 'yes')
   begin('install')
 }
 
@@ -202,6 +234,8 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && checked && last !== 'ready') check()
 })
 
+if (attempt) begin(attempt)
+
 export const helperLink = Object.freeze({
   get state() {
     return current()
@@ -214,7 +248,15 @@ export const helperLink = Object.freeze({
   },
   check,
   run,
-  actions: Object.freeze({ connect, start, pair, install, security }),
+  actions: Object.freeze({
+    connect,
+    start,
+    pair,
+    install,
+    security,
+    reload,
+    copyAddress,
+  }),
   subscribe(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)

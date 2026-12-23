@@ -1,14 +1,15 @@
 -- bootstrap.sh runs in the background so this window keeps drawing. Its stdout
 -- carries one line per stage for the user; stderr is kept for the failure alert.
 -- mode "open" finishes by opening the studio with the pairing key. "start" comes
--- from a studio tab that is already paired, so it only turns the helper on.
-on startHelper(mode)
+-- from a studio tab that is already paired, so it only turns the helper on, and
+-- "pair" also approves the code of a tab that is not.
+on startHelper(mode, code)
   set resources to (POSIX path of (path to me)) & "Contents/Resources/"
   set work to ""
   set job to ""
   try
     set progress total steps to -1
-    if mode is "start" then
+    if mode is not "open" then
       set progress description to "도우미를 켜는 중입니다"
     else
       set progress description to "도우미를 준비하는 중입니다"
@@ -19,7 +20,7 @@ on startHelper(mode)
     set errorFile to quoted form of (work & "/error")
     set exitFile to quoted form of (work & "/exit")
     -- Job control gives the install its own process group, so Stop ends all of it.
-    set job to do shell script "set -m; (" & quoted form of (resources & "bootstrap.sh") & " " & mode & " >" & stageFile & " 2>" & errorFile & "; echo $? >" & exitFile & ") </dev/null >/dev/null 2>&1 & echo $!"
+    set job to do shell script "set -m; (" & quoted form of (resources & "bootstrap.sh") & " " & mode & " " & quoted form of code & " >" & stageFile & " 2>" & errorFile & "; echo $? >" & exitFile & ") </dev/null >/dev/null 2>&1 & echo $!"
     set finished to ""
     repeat 3600 times
       delay 0.5
@@ -42,10 +43,12 @@ on startHelper(mode)
 end startHelper
 
 on run
-  startHelper("open")
+  startHelper("open", "")
 end run
 
 on open location requestedURL
-  if requestedURL is "giraffe-studio://open" or requestedURL is "giraffe-studio://open/" then startHelper("open")
-  if requestedURL is "giraffe-studio://start" or requestedURL is "giraffe-studio://start/" then startHelper("start")
+  if requestedURL is "giraffe-studio://open" or requestedURL is "giraffe-studio://open/" then startHelper("open", "")
+  if requestedURL is "giraffe-studio://start" or requestedURL is "giraffe-studio://start/" then startHelper("start", "")
+  -- bootstrap.sh accepts nothing but a code here.
+  if requestedURL starts with "giraffe-studio://pair/" then startHelper("pair", text 23 thru -1 of (requestedURL & " "))
 end open location

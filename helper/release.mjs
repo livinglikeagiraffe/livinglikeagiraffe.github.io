@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { studioOrigin } from '../shared/helper-connection.mjs'
-import { Installation, platform } from './installation.mjs'
+import { Installation, platform, rename } from './installation.mjs'
 
 const offline = '스튜디오에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'
 async function get(url, patience) {
@@ -50,15 +50,15 @@ const tar = () =>
     ? path.join(process.env.SystemRoot, 'System32', 'tar.exe')
     : '/usr/bin/tar'
 export async function unpack(archive, dir, { strip = 0, signal } = {}) {
-  await run(
-    tar(),
-    ['-xf', archive, '-C', dir, '--strip-components=' + strip],
-    { signal },
-  )
+  await run(tar(), ['-xf', archive, '-C', dir, '--strip-components=' + strip], {
+    signal,
+  })
 }
 
 export async function installLatest(installation, onStage) {
-  const manifest = await (await get(studioOrigin + '/downloads/helper.json', 30000))
+  const manifest = await (
+    await get(studioOrigin + '/downloads/helper.json', 30000)
+  )
     .json()
     .catch(() => null)
   const { id, sha256 } = manifest?.[platform] ?? {}
@@ -69,10 +69,13 @@ export async function installLatest(installation, onStage) {
     const dir = installation.release(id)
     if (!fs.existsSync(dir)) {
       onStage('도우미를 내려받는 중')
-      const url = studioOrigin + '/downloads/helper-' + platform + '-' + id + '.tgz'
+      const url =
+        studioOrigin + '/downloads/helper-' + platform + '-' + id + '.tgz'
       const bytes = Buffer.from(await (await get(url, 300000)).arrayBuffer())
       if (createHash('sha256').update(bytes).digest('hex') !== sha256)
-        throw Error('내려받은 도우미가 올바르지 않습니다. 잠시 뒤 다시 시도하세요.')
+        throw Error(
+          '내려받은 도우미가 올바르지 않습니다. 잠시 뒤 다시 시도하세요.',
+        )
       fs.mkdirSync(path.dirname(dir), { recursive: true })
       const partial = fs.mkdtempSync(dir + '.')
       try {
@@ -82,7 +85,7 @@ export async function installLatest(installation, onStage) {
           path.join(partial, 'release.tgz'),
           path.join(partial, 'files'),
         )
-        fs.renameSync(path.join(partial, 'files'), dir)
+        await rename(path.join(partial, 'files'), dir)
       } finally {
         fs.rmSync(partial, { recursive: true, force: true })
       }

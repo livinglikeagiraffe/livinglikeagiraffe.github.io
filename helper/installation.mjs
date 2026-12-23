@@ -38,13 +38,22 @@ export class Installation {
     return path.join(this.root, 'releases', id)
   }
 
+  #ready(name) {
+    return path.join(this.root, 'parts', name, 'ready')
+  }
+
+  /** The release to run, or null when anything it needs is missing. */
   get current() {
     try {
       const { id, node } = JSON.parse(
         fs.readFileSync(path.join(this.root, 'current.json'), 'utf8'),
       )
       const dir = this.release(id)
-      return fs.existsSync(node) && fs.existsSync(dir) ? { id, node, dir } : null
+      const parts = JSON.parse(
+        fs.readFileSync(path.join(dir, 'parts.json'), 'utf8'),
+      )
+      const whole = parts.every((name) => fs.existsSync(this.#ready(name)))
+      return whole ? { id, node, dir, parts } : null
     } catch {
       return null
     }
@@ -61,7 +70,7 @@ export class Installation {
   // An interrupted installation resumes with the parts it had finished.
   async part(name, build) {
     const dir = path.join(this.root, 'parts', name)
-    const ready = path.join(dir, 'ready')
+    const ready = this.#ready(name)
     if (!fs.existsSync(ready)) {
       fs.rmSync(dir, { recursive: true, force: true })
       fs.mkdirSync(dir, { recursive: true })
@@ -107,31 +116,17 @@ export class Installation {
     return this.exclusively(async () => {
       const { current, root } = this
       if (!current) return
-      const kept = JSON.parse(
-        fs.readFileSync(path.join(current.dir, 'parts.json'), 'utf8'),
-      )
       const unused = [
         ...list(root).filter((name) => legacy.test(name)),
         ...list(path.join(root, 'releases'))
           .filter((id) => id !== current.id)
           .map((id) => path.join('releases', id)),
         ...list(path.join(root, 'parts'))
-          .filter((name) => !kept.includes(name))
+          .filter((name) => !current.parts.includes(name))
           .map((name) => path.join('parts', name)),
       ].map((name) => path.join(root, name))
-      const running = onWindows
-        ? ''
-        : (
-            await exec('/bin/ps', ['-axo', 'command='], {
-              maxBuffer: 32 << 20,
-            })
-          ).stdout
-      // A program shows the name it was started by, which may be a link.
-      const inUse = (dir) =>
-        unused.some(
-          (name) =>
-            real(name) === real(dir) && running.includes(name + path.sep),
-        )
+      const running = onWindows ? '' : await openFolders()
+      const inUse = (dir) => running.includes('n' + real(dir) + path.sep)
       for (const dir of unused.filter((dir) => !inUse(dir))) {
         try {
           // Windows refuses to rename a folder while a program runs from it.
@@ -157,6 +152,31 @@ export class Installation {
     }).unref()
     fs.closeSync(log)
   }
+}
+
+// Where this person's programs run from and in, one `n<path>/` per line. lsof
+// reports an error when it may not look at some process; what it lists counts.
+async function openFolders() {
+  const { stdout } = await exec(
+    '/usr/sbin/lsof',
+    ['-a', '-u', String(process.getuid()), '-d', 'cwd,txt', '-Fn'],
+    { maxBuffer: 64 << 20 },
+  ).catch((error) => error)
+  if (!stdout)
+    throw Error('실행 중인 프로그램을 확인하지 못해 정리를 미룹니다.')
+  return stdout.replaceAll('\n', path.sep + '\n')
+}
+
+// Virus scanners hold on to files that were just written.
+export async function rename(from, to) {
+  for (let n = 0; ; n++)
+    try {
+      return fs.renameSync(from, to)
+    } catch (error) {
+      if (n === 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code))
+        throw error
+      await wait(500)
+    }
 }
 
 function real(file) {

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as wait } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 test(
@@ -107,5 +108,43 @@ exit 0
     await start('slow')
     assert.deepEqual(seen, [10, 50, 90])
     await assert.rejects(start('hang'), /오래 멈춰 있어/)
+  },
+)
+
+test(
+  '컴퓨터가 잠든 시간은 멈춘 시간으로 세지 않는다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-sleep-'))
+    t.after(() => fs.rm(tmp, { recursive: true, force: true }))
+    for (const dir of ['.venv/bin', 'world', 'server'])
+      await fs.mkdir(path.join(tmp, dir), { recursive: true })
+    await fs.copyFile(
+      new URL('../server/blender.mjs', import.meta.url),
+      path.join(tmp, 'server/blender.mjs'),
+    )
+    await fs.writeFile(
+      path.join(tmp, '.venv/bin/python'),
+      '#!/bin/sh\nexec /bin/sh "$@"\n',
+      { mode: 0o755 },
+    )
+    await fs.writeFile(path.join(tmp, 'world/worker.py'), 'sleep 4\n')
+    await fs.writeFile(path.join(tmp, 'source.blend'), '')
+    // The worker needs 4 s. We stand still for 3 of them, as in a sleep.
+    const running = promisify(execFile)(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `import { blender } from './server/blender.mjs';
+     await blender('studio', 'source.blend', 'output', undefined, undefined, undefined, 2500)`,
+      ],
+      { cwd: tmp },
+    )
+    await wait(700)
+    running.child.kill('SIGSTOP')
+    await wait(3000)
+    running.child.kill('SIGCONT')
+    await running
   },
 )

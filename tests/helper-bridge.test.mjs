@@ -110,3 +110,89 @@ test('only paired Studio requests can start a scoped job, repeated deliveries ru
   assert.equal(completed.bakePercent, undefined)
   assert.deepEqual(calls, [ticket])
 })
+
+test('탭이 만든 번호를 이 컴퓨터의 앱이 확인했을 때만 한 번 연결 정보를 준다', async (t) => {
+  const key = randomBytes(32)
+  const srv = bridge({ key, port: 0 })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  const post = async (route, body, origin = studioOrigin) => {
+    const response = await fetch(
+      'http://127.0.0.1:' + srv.address().port + route,
+      {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    )
+    return [response.status, await response.json()]
+  }
+  const code = randomBytes(32).toString('hex')
+  const proof = createHmac('sha256', key)
+    .update('pair ' + code)
+    .digest('hex')
+  assert.deepEqual(await post('/pair', { code }), [200, {}])
+  assert.equal((await post('/approve', { code, proof: 'ab' }))[0], 403)
+  assert.equal(
+    (await post('/approve', { code, proof: proof.replace(/^./, 'x') }))[0],
+    403,
+  )
+  assert.deepEqual(await post('/pair', { code }), [200, {}])
+  assert.equal((await post('/approve', { code, proof }))[0], 200)
+  assert.equal((await post('/pair', { code }, 'https://other.example'))[0], 403)
+  assert.deepEqual(await post('/pair', { code }), [
+    200,
+    { key: key.toString('hex') },
+  ])
+  assert.deepEqual(await post('/pair', { code }), [200, {}])
+})
+
+test('다시 시작은 그사이 받은 작업까지 끝낸 뒤에 한다', async (t) => {
+  const key = randomBytes(32)
+  const done = []
+  const finish = []
+  const srv = bridge({
+    key,
+    port: 0,
+    run: (ticket) =>
+      new Promise((resolve) => finish.push(resolve)).then(() =>
+        done.push(ticket),
+      ),
+  })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  const submit = async () => {
+    const iv = randomBytes(12)
+    const aes = createCipheriv('aes-256-gcm', key, iv)
+    const ticket =
+      studioOrigin +
+      '/api/helper/' +
+      randomUUID() +
+      '#' +
+      randomBytes(32).toString('hex')
+    const sealed = Buffer.concat([
+      iv,
+      aes.update(ticket),
+      aes.final(),
+      aes.getAuthTag(),
+    ]).toString('base64')
+    const response = await fetch(
+      'http://127.0.0.1:' + srv.address().port + '/run',
+      {
+        method: 'POST',
+        headers: { Origin: studioOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sealed }),
+      },
+    )
+    assert.equal(response.status, 202)
+  }
+  await submit()
+  const restarted = srv.afterJobs(() => done.length)
+  await submit()
+  finish[0]()
+  while (finish.length < 2) await new Promise(setImmediate)
+  finish[1]()
+  assert.equal(await restarted, 2)
+})

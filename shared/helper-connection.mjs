@@ -11,6 +11,9 @@ export const olderBridgeOrigins = Array.from(
   (_, n) => 'http://127.0.0.1:' + (49739 - n),
 )
 
+// Made by a studio tab, approved by the launcher, good for one key.
+export const pairingCode = /^[0-9a-f]{64}$/
+
 export function taskURL(ticket, origin = studioOrigin) {
   if (typeof ticket !== 'string' || !URL.canParse(ticket))
     throw Error('스튜디오에서 작업을 다시 시작하세요.')

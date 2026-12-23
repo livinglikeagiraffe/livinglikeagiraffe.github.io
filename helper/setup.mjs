@@ -176,7 +176,7 @@ async function setup() {
   }
   await execute(
     nodeIn(node),
-    ['--input-type=module', '-e', "await import('./helper/publish.mjs')"],
+    ['--input-type=module', '-e', "await import('./helper/bridge.mjs')"],
     { cwd: dir },
   )
   fs.writeFileSync(

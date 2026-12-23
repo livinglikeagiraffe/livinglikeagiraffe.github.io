@@ -20,7 +20,10 @@ const temp = fs.realpathSync(
 )
 const source = path.join(temp, 'source')
 const home = path.join(temp, 'home')
-const root = path.join(home, 'Library/Application Support/Living Like A Giraffe')
+const root = path.join(
+  home,
+  'Library/Application Support/Living Like A Giraffe',
+)
 const port = 49890
 const began = Date.now()
 const step = (text) =>
@@ -69,8 +72,8 @@ async function status(version) {
     return null
   }
 }
-const open = (app, mode) =>
-  exec(path.join(app, 'Contents/Resources/bootstrap.sh'), [mode], {
+const open = (app, ...args) =>
+  exec(path.join(app, 'Contents/Resources/bootstrap.sh'), args, {
     env: { HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: temp },
   })
 const current = () =>
@@ -88,7 +91,9 @@ try {
   )
   // Neither the person's browser nor their app for giraffe-studio: links.
   edit('helper/open-mac.sh', (text) => text.replace('/usr/bin/open -b', 'echo'))
-  edit('helper/bootstrap-mac.sh', (text) => text.replace(/^.*lsregister.*$/m, ''))
+  edit('helper/bootstrap-mac.sh', (text) =>
+    text.replace(/^.*lsregister.*$/m, ''),
+  )
 
   // Left behind by a helper before v13, still paired with its browser.
   const old = path.join(root, 'install.AbCd1234')
@@ -116,7 +121,8 @@ try {
   served = online
   step('연결 없이 열면 이유를 알린다')
 
-  const { stdout } = await open(app, 'open')
+  // Opened twice by an impatient double click.
+  const [{ stdout }] = await Promise.all([open(app, 'open'), open(app, 'open')])
   step('설치: ' + stdout.trim().split('\n').slice(0, -1).join(' → '))
   assert.match(stdout, new RegExp('studio#helper=' + key.toString('hex')))
   assert.equal(current(), first)
@@ -126,7 +132,9 @@ try {
   const agent = 'Library/LaunchAgents/dev.living-like-a-giraffe.publisher.plist'
   assert.ok(fs.existsSync(path.join(home, agent)))
   await wait(1500)
-  assert.ok(!fs.existsSync(old) && !fs.lstatSync(alias, { throwIfNoEntry: false }))
+  assert.ok(
+    !fs.existsSync(old) && !fs.lstatSync(alias, { throwIfNoEntry: false }),
+  )
 
   // The installed copy runs Blender inside its sandbox.
   const dir = path.join(root, 'releases', first)
@@ -144,6 +152,7 @@ try {
     text.replace(/publisherVersion = '.*'/, "publisherVersion = '99'"),
   )
   const second = await release('second')
+  const newest = served
   const parts = fs.readdirSync(path.join(root, 'parts')).sort()
   const updating = Date.now()
   assert.ok((await status('99')).update.stage)
@@ -168,6 +177,31 @@ try {
     assert.equal((await status()).publisherVersion, '99')
     step(mode + '로 다시 켜기: ' + (Date.now() - at) + 'ms')
   }
+  // A studio tab in any browser gets the key by the code it gave the app.
+  const code = randomBytes(32).toString('hex')
+  const paired = await open(installed, 'pair', code)
+  assert.doesNotMatch(paired.stdout, /helper=/)
+  const answer = await fetch(`http://127.0.0.1:${port}/pair`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
+  assert.equal((await answer.json()).key, key.toString('hex'))
+  assert.equal((await open(installed, 'pair', '$(touch x)')).stdout, '')
+  step('탭이 준 번호로 연결했다')
+
+  // Something deleted a part: the same click downloads it again.
+  stop()
+  while (await status()) await wait(100)
+  served = newest
+  const modules = fs
+    .readdirSync(path.join(root, 'parts'))
+    .find((name) => name.startsWith('modules-'))
+  fs.rmSync(path.join(root, 'parts', modules), { recursive: true })
+  await open(installed, 'start')
+  assert.equal((await status()).publisherVersion, '99')
+  step('없어진 부품을 다시 받아 켰다')
+
   const size = execFileSync('du', ['-sm', root], { encoding: 'utf8' })
   step('차지하는 공간: ' + parseInt(size) + 'MB')
 } finally {

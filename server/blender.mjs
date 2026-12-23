@@ -25,7 +25,7 @@ export async function blender(
 ) {
   fs.mkdirSync(dir, { recursive: true })
   const stall = new AbortController()
-  const watchdog = setTimeout(() => stall.abort(), patience)
+  const watchdog = awakeTimer(patience, () => stall.abort())
   const work = () =>
     runBlender(
       mode,
@@ -37,7 +37,7 @@ export async function blender(
   try {
     if (!onBakePercent) return await work()
     return await reportingPercent(dir, work, (percent) => {
-      watchdog.refresh()
+      watchdog.restart()
       onBakePercent(percent)
     })
   } catch (error) {
@@ -48,7 +48,27 @@ export async function blender(
       )
     throw error
   } finally {
-    clearTimeout(watchdog)
+    watchdog.stop()
+  }
+}
+
+// Counts only the time this computer was awake. After a sleep the clock jumps,
+// though neither this process nor the worker had a chance to do anything.
+function awakeTimer(patience, onEnd) {
+  const tick = Math.min(patience / 10, 30000)
+  let waited = 0,
+    last = Date.now()
+  const timer = setInterval(() => {
+    const now = Date.now()
+    waited += Math.min(now - last, 2 * tick)
+    last = now
+    if (waited >= patience) onEnd()
+  }, tick)
+  return {
+    restart() {
+      waited = 0
+    },
+    stop: () => clearInterval(timer),
   }
 }
 
@@ -108,14 +128,7 @@ async function runBlender(mode, source, dir, input, signal) {
     if (process.platform !== 'darwin')
       throw Error('이 운영체제에는 사용할 수 있는 Blender 도우미가 없습니다.')
     const prefix = path.dirname(path.dirname(fs.realpathSync(python)))
-    const reads = [
-      venv,
-      prefix,
-      path.dirname(worker),
-      source,
-      dir,
-      tmp,
-    ]
+    const reads = [venv, prefix, path.dirname(worker), source, dir, tmp]
     const except = (paths) =>
       paths.map((p) => '(require-not (subpath ' + quote(p) + '))').join('')
     const policy =

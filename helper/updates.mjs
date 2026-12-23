@@ -15,7 +15,8 @@ export function updates({ id, version, install, restart, now = Date.now }) {
       state = { stage }
     })
     if (latest !== id) return restart()
-    state = { error: '스튜디오가 새 도우미를 준비하고 있습니다.' }
+    // This is what the studio serves now, so the asking tab is an older studio.
+    state = { studioChanged: true }
   }
 
   // `wanted` is the version the asking studio works with. The answer is what to

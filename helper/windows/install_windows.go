@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -175,8 +176,15 @@ func install(root string) error {
 		if err != nil || len(inner) != 1 {
 			return fmt.Errorf("내려받은 실행 도구가 올바르지 않습니다. 다시 여세요.")
 		}
-		if err = os.Rename(inner[0], node); err != nil {
-			return err
+		// Virus scanners hold on to files that were just written.
+		for n := 0; ; n++ {
+			if err = os.Rename(inner[0], node); err == nil {
+				break
+			}
+			if n == 20 {
+				return err
+			}
+			time.Sleep(500 * time.Millisecond)
 		}
 		os.RemoveAll(partial)
 		if err = os.WriteFile(filepath.Join(node, "ready"), nil, 0600); err != nil {
@@ -198,11 +206,19 @@ func install(root string) error {
 	return nil
 }
 
-// Windows passes the clicked link after --url. Only this exact link changes what
-// the launcher does, and nothing from it is ever used as an argument.
-func startOnly(args []string) bool {
-	return len(args) == 2 && args[0] == "--url" &&
-		strings.TrimSuffix(args[1], "/") == "giraffe-studio://start"
+// Windows passes the clicked link after --url. Only these exact links change what
+// the launcher does: "start" for a paired studio tab, and "pair" with the code of
+// a tab that wants the key. Anything else opens the studio.
+var pairLink = regexp.MustCompile(`^giraffe-studio://pair/([0-9a-f]{64})/?$`)
+
+func fromLink(args []string) (tab bool, code string) {
+	if len(args) != 2 || args[0] != "--url" {
+		return false, ""
+	}
+	if match := pairLink.FindStringSubmatch(args[1]); match != nil {
+		return true, match[1]
+	}
+	return strings.TrimSuffix(args[1], "/") == "giraffe-studio://start", ""
 }
 
 func launch() error {
@@ -212,8 +228,9 @@ func launch() error {
 	if len(os.Args) > 1 && os.Args[1] == "--prepare" {
 		return prepareSandbox()
 	}
-	// A paired studio tab only needs the helper running; it finds it by itself.
-	background := len(os.Args) > 1 && (os.Args[1] == "--login" || startOnly(os.Args[1:]))
+	// A studio tab only needs the helper running; it finds it by itself.
+	tab, code := fromLink(os.Args[1:])
+	background := tab || (len(os.Args) > 1 && os.Args[1] == "--login")
 	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "Living Like A Giraffe")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
@@ -253,9 +270,19 @@ func launch() error {
 	if err = setRegistry(scheme+`\shell\open\command`, "", windows.ComposeCommandLine([]string{installed, "--url"})+` "%1"`); err != nil {
 		return err
 	}
-	start := hidden(now.Node, "helper/launch.mjs", root)
-	start.Dir = dir
-	link, err := start.Output()
+	start := func() ([]byte, error) {
+		cmd := hidden(now.Node, "helper/launch.mjs", root, code)
+		cmd.Dir = dir
+		return cmd.Output()
+	}
+	link, err := start()
+	if err != nil && background {
+		// A release that no longer starts is replaced by the one being served.
+		if err = install(root); err == nil {
+			now, dir, _ = current(root)
+			link, err = start()
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("도우미가 응답하지 않습니다. 컴퓨터를 다시 시작한 뒤 열어 주세요.")
 	}

@@ -1,11 +1,19 @@
-// The browser can submit one encrypted, revision-scoped ticket. Only the
-// desktop launcher knows the pairing key before it opens the studio.
+// The browser can submit one encrypted, revision-scoped ticket. It gets the
+// pairing key from the desktop launcher: in the link that opens the studio, or
+// by naming the code that it just handed to the launcher in a giraffe-studio:
+// link. Only this computer's owner can have approved that code.
 import http from 'node:http'
-import { createDecipheriv, createHmac, randomBytes } from 'node:crypto'
+import {
+  createDecipheriv,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
   bridgePort,
+  pairingCode,
   publisherVersion,
   studioOrigin,
   taskURL,
@@ -24,6 +32,8 @@ export function bridge({
   notice = () => undefined,
 }) {
   const jobs = new Map()
+  const approved = new Map()
+  const sign = (text) => createHmac('sha256', key).update(text).digest('hex')
   let tail = Promise.resolve()
   const server = http.createServer(
     { requestTimeout: 10000, headersTimeout: 10000 },
@@ -61,9 +71,7 @@ export function bridge({
         }
         const data = JSON.parse(Buffer.concat(chunks))
         if (req.url === '/status' && /^[0-9a-f-]{36}$/.test(data.challenge)) {
-          const proof = createHmac('sha256', key)
-            .update(data.challenge)
-            .digest('hex')
+          const proof = sign(data.challenge)
           const job = jobs.get(data.job)
           return send(200, {
             proof,
@@ -72,6 +80,22 @@ export function bridge({
             ...job?.progress.view,
             error: job?.error,
           })
+        }
+        if (req.url === '/approve' && pairingCode.test(data.code)) {
+          const proof = Buffer.from(sign('pair ' + data.code))
+          const given = Buffer.from(String(data.proof))
+          if (proof.length !== given.length || !timingSafeEqual(proof, given))
+            return send(403, {})
+          approved.set(data.code, Date.now() + 120000)
+          return send(200, {})
+        }
+        if (req.url === '/pair' && pairingCode.test(data.code)) {
+          const until = approved.get(data.code)
+          approved.delete(data.code)
+          return send(
+            200,
+            until > Date.now() ? { key: key.toString('hex') } : {},
+          )
         }
         if (req.url !== '/run') return send(404, {})
         const sealed = Buffer.from(data.sealed, 'base64')
@@ -118,10 +142,12 @@ export function bridge({
     },
   )
   return Object.assign(server, {
-    /** Runs `work` once the jobs already taken are finished. */
-    afterJobs(work) {
-      tail = tail.then(work)
-      return tail
+    /** Runs `work` once every job is finished, including later ones. */
+    async afterJobs(work) {
+      let last
+      do await (last = tail)
+      while (last !== tail)
+      return work()
     },
   })
 }

@@ -55,9 +55,11 @@ export async function pairedStatus(secret, job, post) {
 // Names the one situation the editor is in. `attempt` is what they last asked
 // for: 'install', 'start', 'pair' (open the installed app once more so it hands
 // over its key), or 'missed' when that got no answer in time. 'update' covers the
-// moment in which an updating helper restarts and does not answer.
+// moment in which an updating helper restarts and does not answer. `stranger` is
+// a helper that runs here but shares no key with this browser.
 export function linkState({
   found,
+  stranger,
   checked,
   secret,
   permission,
@@ -70,8 +72,10 @@ export function linkState({
   if (!browserSupported) return 'browser'
   if (permission === 'denied') return 'blocked'
   if (secret && permission === 'prompt') return 'permission'
+  if (found?.status.update?.studioChanged) return 'stale'
   if (found?.status.update?.error) return 'updateFailed'
   if (found?.status.update || attempt === 'update') return 'updating'
+  if (stranger && attempt !== 'pair') return 'unpaired'
   if (attempt === 'install') return 'installing'
   if (found) return 'outdated'
   if (attempt === 'start') return 'starting'
