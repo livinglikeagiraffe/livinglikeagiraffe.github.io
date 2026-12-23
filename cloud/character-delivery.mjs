@@ -137,9 +137,7 @@ export async function requestEditorBuild(db, current, listing, origin, secret) {
 }
 
 export function recipesFor(task, layout) {
-  return task.kind === 'characters'
-    ? task.recipes
-    : publicationRecipes(task.cast, layout)
+  return task.recipes ?? publicationRecipes(task.cast, layout)
 }
 
 export async function remaining(db, recipes) {

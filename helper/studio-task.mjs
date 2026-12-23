@@ -31,15 +31,12 @@ export function studioTask(
       redirect: 'error',
       signal: AbortSignal.timeout(patience),
     })
-    if (!response.ok)
-      throw Object.assign(
-        Error(
-          (await response.json().catch(() => null))?.error ||
-            '요청 실패 ' + response.status,
-        ),
-        { status: response.status },
-      )
-    return response
+    if (response.ok) return response
+    const answer = await response.json().catch(() => null)
+    throw Object.assign(
+      Error(answer?.error || '요청 실패 ' + response.status),
+      { status: response.status, retry: answer?.retry },
+    )
   }
 
   async function request(action, method, body) {
@@ -48,7 +45,7 @@ export function studioTask(
         return await send(action, method, body)
       } catch (error) {
         // An answer below 500 is the studio's decision, not the connection's.
-        if (error.status < 500) throw error
+        if (error.status < 500 && !error.retry) throw error
         if (delay === null)
           throw error.status
             ? error
@@ -80,6 +77,7 @@ export function studioTask(
         )
       ).json()
       headers['X-Publisher-Attempt'] = answer.attempt
+      clearTimeout(timer)
       timer = setTimeout(watch, every)
       return answer
     },

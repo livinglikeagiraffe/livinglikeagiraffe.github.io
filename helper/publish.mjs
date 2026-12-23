@@ -21,6 +21,22 @@ export async function publish(
       ? localURL.origin
       : studioOrigin
   const task = studioTask(ticket, origin)
+  try {
+    let again = await perform(task, claimWaiting, onStage)
+    // The draft moved on while its light was baked; pack the current one.
+    while (again) again = await perform(task, false, onStage)
+  } catch (error) {
+    await task
+      .request('fail', 'POST', JSON.stringify({ error: error.message }))
+      .catch(() => {})
+    throw error
+  } finally {
+    task.close()
+  }
+}
+
+/** Takes the job once. True when the studio wants another round. */
+async function perform(task, claimWaiting, onStage) {
   const { request, signal } = task
   const {
     snapshot,
@@ -44,7 +60,7 @@ export async function publish(
     }
     if (kind === 'characters') {
       await request('result', 'PUT')
-      return
+      return false
     }
     const source = path.join(work, 'source.blend')
     await fs.writeFile(
@@ -76,14 +92,12 @@ export async function publish(
         'PUT',
         Buffer.concat([length, bytes, await fs.readFile(output)]),
       )
-      console.log(
-        '검토 준비 완료. 스튜디오의 Blender 파일 창에서 수정본을 확인하세요.',
-      )
+      return false
     } else if (reuseLighting) {
       onStage('기존 조명 사용 · Blender 파일 준비 중')
       const blend = await exportHandoff(snapshot, source, work, signal)
       await request('blend', 'PUT', await fs.readFile(blend))
-      await request('reuse', 'POST')
+      return (await (await request('reuse', 'POST')).json()).again
     } else {
       const output = await renderVisitor(
         snapshot,
@@ -107,18 +121,10 @@ export async function publish(
         'PUT',
         await fs.readFile(path.join(work, 'world.blend')),
       )
-      await request('result', 'PUT', await fs.readFile(output))
-      console.log('완료했습니다. 스튜디오의 발행 창에서 결과를 확인하세요.')
+      const result = await request('result', 'PUT', await fs.readFile(output))
+      return (await result.json()).again
     }
-  } catch (error) {
-    await request(
-      'fail',
-      'POST',
-      JSON.stringify({ error: error.message }),
-    ).catch(() => {})
-    throw error
   } finally {
-    task.close()
     await fs.rm(work, { recursive: true, force: true })
   }
 }

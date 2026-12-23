@@ -6,15 +6,24 @@ import {
   versionRecord,
 } from '../server/draft-versions.mjs'
 import { publishedState } from '../server/world-views.mjs'
+import { jobAfterEdit } from './review-job.mjs'
 
 export function reject(status, message) {
   throw Object.assign(new Error(message), { status })
 }
+// Another request was saved between reading the world and writing it. A person
+// has to look again; a helper sends the same thing once more.
+function rejectConflict() {
+  throw Object.assign(
+    new Error('다른 변경이 먼저 저장되었습니다. 다시 확인하세요.'),
+    { status: 409, retry: true },
+  )
+}
 // How long a helper's permission for one job lasts: while nobody has taken it,
-// and once a computer works on it. Slow ones bake for hours, and an editor can
-// cancel or take over a job at any time.
+// and once a computer works on it. Slow ones bake for hours and may sleep in
+// between, and an editor can cancel or take over a job at any time.
 export const waitingDeadline = () => Date.now() + 2 * 3600000
-export const workingDeadline = () => Date.now() + 8 * 3600000
+export const workingDeadline = () => Date.now() + 24 * 3600000
 
 export async function world(db) {
   const row = await db
@@ -88,7 +97,7 @@ export async function saveDraft(
   reason,
 ) {
   const { next, records } = changeDraft(state, expected, model, layout, reason)
-  next.job = null
+  next.job = jobAfterEdit(state.job, next.draft)
   if (reason === 'import') next.incoming = null
   await commit(
     db,
@@ -150,7 +159,7 @@ export async function commit(db, version, state, file, setting, records = []) {
         const rows = fileRows(db, staged, file.bytes, version, start, Math.min(file.bytes.length, start + groupSize))
         const results = await db.batch(rows)
         if (results.some((r) => !r.meta.changes))
-          reject(409, '다른 변경이 먼저 저장되었습니다. 다시 확인하세요.')
+          rejectConflict()
       }
     }
     await commitWorld(db, version, state, file, setting, records, staged)
@@ -231,7 +240,7 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
   )
   const results = await db.batch(statements)
   if (!results[change].meta.changes)
-    reject(409, '다른 변경이 먼저 저장되었습니다. 다시 확인하세요.')
+    rejectConflict()
   await sweepLargeFiles(db).catch(() => {})
 }
 

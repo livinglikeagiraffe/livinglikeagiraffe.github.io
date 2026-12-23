@@ -1,6 +1,12 @@
 import { layerName, layerResponse } from '../../cloud/room-layers.mjs'
-import { lightingInput } from '../../shared/lighting-input.mjs'
 import { castKey } from '../../shared/character-delivery.mjs'
+import {
+  active,
+  bakeKey,
+  castOf,
+  continueWith,
+  finishedBake,
+} from '../../cloud/review-job.mjs'
 import {
   characterByteLimit,
   editorListing,
@@ -13,7 +19,6 @@ import {
   characterTransfer,
 } from '../../cloud/character-delivery.mjs'
 import { characterListing, editCharacters } from '../../cloud/characters.mjs'
-import { characterSheet } from '../../shared/character-sheet.mjs'
 import {
   availableImport,
   uploadedScene,
@@ -66,7 +71,6 @@ const setting = (db, name) =>
     .first('value')
 const catalog = async (db, model) =>
   JSON.parse(await setting(db, 'catalog/' + model))
-const active = (job) => job?.token && job.deadline > Date.now()
 function characterBuildStatus(task) {
   if (!task) return null
   return { id: task.id, status: active(task) || !task.token ? task.status : '실패', error: task.error }
@@ -138,7 +142,10 @@ async function helper(db, req, route, current) {
     return asset(db, 'source/' + (inspecting ? id : state.draft.model))
   if (
     ['start', 'blend', 'result', 'reuse', 'characters'].includes(action) &&
-    req.headers.get('X-Publisher-Version') !== publisherVersion
+    // A studio deployed meanwhile still takes what it had asked for.
+    ![publisherVersion, action !== 'start' && j.version].includes(
+      req.headers.get('X-Publisher-Version'),
+    )
   )
     reject(409, '작업하는 동안 스튜디오가 업데이트되었습니다. 다시 시도하세요.')
   if (action === 'start' && req.method === 'POST') {
@@ -148,16 +155,20 @@ async function helper(db, req, route, current) {
         '다른 도우미가 처리 중입니다. 이어서 처리하려면 스튜디오에서 선택하세요.',
       )
     const attempt = secret()
+    const recipes = inspecting ? undefined : recipesFor(j, state.draft.layout)
     await commit(db, version, {
       ...state,
       [field]: {
         ...j,
         attempt,
+        // An edit during the job changes neither what it converts nor its bake.
+        ...(field === 'job' && { recipes, startedFor: state.draft.id }),
+        version: publisherVersion,
         deadline: workingDeadline(),
         status: inspecting ? '파일 확인 중' : preparing ? '최적화' : '베이크',
       },
     })
-    const characters = inspecting ? undefined : await remaining(db, recipesFor(j,state.draft.layout))
+    const characters = inspecting ? undefined : await remaining(db, recipes)
     if (preparing) return json({attempt,kind:j.kind,characters})
     const model = await catalog(db,state.draft.model)
     return json({
@@ -229,6 +240,11 @@ async function helper(db, req, route, current) {
   if (action === 'reuse' && req.method === 'POST' && j.status === '베이크') {
     if (!j.blend || !j.reuseAsset)
       reject(409, '재사용할 조명과 이 개정의 Blender 파일을 확인하세요.')
+    if (j.startedFor !== state.draft.id) {
+      const job = await continueWith(db, j, state.draft, j.reuseAsset)
+      await commit(db, version, { ...state, job })
+      return json({ again: true })
+    }
     const fixed = await finishCast(db, j.cast, state.draft.layout)
     await commit(
       db,
@@ -243,6 +259,11 @@ async function helper(db, req, route, current) {
     const model = await catalog(db, state.draft.model)
     validateResult(bytes, model.rooms, state.draft.layout.items)
     const hash = digest(bytes)
+    if (j.startedFor !== state.draft.id) {
+      const job = await continueWith(db, j, state.draft, hash)
+      await commit(db, version, { ...state, job }, { name: 'baked/' + hash, bytes })
+      return json({ again: true })
+    }
     const fixed = await finishCast(db, j.cast, state.draft.layout)
     await commit(
       db,
@@ -492,7 +513,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       'character/' + route.slice('admin/characters/files/'.length),
     )
   if (route === 'admin/status' && method === 'GET') {
-    const { token, deadline, attempt, ...view } = job || {}
+    const { token, deadline, attempt, recipes, ...view } = job || {}
     if (token && !active(job))
       Object.assign(view, {
         status: '실패',
@@ -501,6 +522,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     return json({
       published: published.id,
       previous: !!state.previous,
+      baked: !!finishedBake(state, bakeKey(draft)),
       characterBuild: characterBuildStatus(state.characterBuild),
       job: job ? view : null,
       helper: active(job)
@@ -512,21 +534,9 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     const { revision } = await input(req)
     if (revision !== draft.id) reject(409, '저장된 최신 초안을 확인하세요.')
     const kind = route.endsWith('reviews') ? 'review' : 'publish'
-    const cast = characterSheet(
-      draft.layout,
-      await characterListing(db, draft.layout),
-    )
-    const signature = castKey(cast)
-    const bakeKey = digest(
-      JSON.stringify([
-        publisherVersion,
-        draft.model,
-        ...lightingInput(draft.layout),
-      ]),
-    )
-    const reusable = [state.published, state.previous, job].find(
-      (s) => s?.asset && s.bakeKey === bakeKey,
-    )
+    const { cast, castKey: signature } = await castOf(db, draft)
+    const key = bakeKey(draft)
+    const reuseAsset = finishedBake(state, key)
     if (active(job) || job?.status === '검토 가능') {
       if (job.kind !== kind) reject(409, '준비 중인 결과를 먼저 확인하세요.')
       if (
@@ -542,8 +552,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       kind,
       cast,
       castKey: signature,
-      bakeKey,
-      ...(reusable && { reuseAsset: reusable.asset }),
+      bakeKey: key,
+      ...(reuseAsset && { reuseAsset }),
       status: '대기',
       token: secret(),
       deadline: waitingDeadline(),
@@ -555,7 +565,10 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   if (route === 'admin/reviews/cancel' && method === 'POST') {
     const { job: id } = await input(req)
     if (job?.id === id && active(job))
-      await commit(db, version, { ...state, job: null })
+      await commit(db, version, {
+        ...state,
+        job: { id, revision: job.revision, kind: job.kind, status: '취소' },
+      })
     return json({ ok: true })
   }
   const review = /^admin\/reviews\/([^/]+)(?:\/(asset|publish))?$/.exec(route)
@@ -603,6 +616,6 @@ export async function onRequest(ctx) {
       console.error(e.message)
       return json({ error: '저장소 요청을 완료할 수 없습니다.' }, 503)
     }
-    return json({ error: e.message }, e.status || 400)
+    return json({ error: e.message, retry: e.retry }, e.status || 400)
   }
 }

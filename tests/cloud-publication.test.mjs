@@ -705,7 +705,104 @@ test('도우미가 만든 전달 파일만 검토·발행하고 기존 동작 ID
   assert.equal((await baking('wanted')).status, 200)
   await cancel(rebuilt.job)
   assert.equal((await baking('wanted')).status, 403)
-  assert.equal((await world(db)).state.job, null)
+  assert.equal((await world(db)).state.job.status, '취소')
+  assert.equal((await world(db)).state.job.token, undefined)
+})
+
+test('조명과 관계없는 수정은 굽기를 이어 가고 끝난 조명을 다시 쓴다', async () => {
+  const lamp = { id: 'l', room: 'r', position: [0, 1, 0], color: '#fff', energy: 1 }
+  const draft = {
+    id: 'one',
+    model: 'initial',
+    layout: { items: [], lights: [lamp], pages: [] },
+  }
+  const db = store({ draft, published: { id: 'live', asset: 'old' }, job: null })
+  db.prepare('INSERT INTO settings VALUES(?,?)')
+    .bind('catalog/initial', JSON.stringify({ rooms: [] }))
+    .run()
+  const token = 'e'.repeat(64)
+  db.prepare('INSERT INTO sessions VALUES(?,?)')
+    .bind(createHash('sha256').update(token).digest('hex'), Date.now() + 60000)
+    .run()
+  const origin = 'https://studio.test'
+  const send = (route, method, body, headers) =>
+    onRequest({
+      env: { STUDIO: db },
+      params: { path: route.split('/') },
+      request: new Request(origin + '/api/' + route, { method, body, headers }),
+    })
+  const state = async () => (await world(db)).state
+  const edit = async (layout) => {
+    const current = await world(db)
+    const { id } = current.state.draft
+    await saveDraft(db, current, id, 'initial', {
+      ...current.state.draft.layout,
+      ...layout,
+    })
+  }
+  const prepare = async () => {
+    const answer = await (
+      await send(
+        'admin/reviews',
+        'POST',
+        JSON.stringify({ revision: (await state()).draft.id }),
+        {
+          Cookie: 'riragi=' + token,
+          'Content-Type': 'application/json',
+          Origin: origin,
+        },
+      )
+    ).json()
+    assert.ok(answer.job, answer.error)
+    return answer.job
+  }
+  const helper = async (id) => {
+    const headers = {
+      Authorization: 'Bearer ' + (await state()).job.token,
+      'X-Publisher-Version': publisherVersion,
+    }
+    return async (action, method, body) => {
+      const answer = await (
+        await send('helper/' + id + '/' + action, method, body, headers)
+      ).json()
+      if (answer.attempt) headers['X-Publisher-Attempt'] = answer.attempt
+      return answer
+    }
+  }
+  const blend = Buffer.from('BLENDER-v402' + ' '.repeat(80))
+  const baked = glb({
+    asset: { version: '2.0' },
+    meshes: [{}],
+    nodes: [],
+    buffers: [{ byteLength: 4 }],
+  })
+
+  const id = await prepare()
+  const ask = await helper(id)
+  assert.equal((await ask('start', 'POST')).snapshot.id, 'one')
+  await edit({ pages: [{ id: 'p', title: '오타를 고친 글' }] })
+  assert.deepEqual(await ask('wanted', 'GET'), { ok: true })
+  await ask('blend', 'PUT', blend)
+  assert.deepEqual(await ask('result', 'PUT', baked), { again: true })
+  // The second round packs the new draft with the light that was baked.
+  const again = await ask('start', 'POST')
+  assert.equal(again.reuseLighting, true)
+  assert.equal(again.snapshot.layout.pages[0].title, '오타를 고친 글')
+  await ask('blend', 'PUT', blend)
+  assert.deepEqual(await ask('reuse', 'POST'), { ok: true })
+  const { job, draft: current } = await state()
+  assert.equal(job.status, '검토 가능')
+  assert.equal(reviewed(await state(), id).id, current.id)
+
+  // Editing after it finished asks for a new result, but not for a new bake.
+  await edit({ pages: [] })
+  await assert.rejects(async () => reviewed(await state(), id))
+  const next = await prepare()
+  assert.notEqual(next, id)
+  assert.equal((await state()).job.reuseAsset, job.asset)
+
+  await edit({ lights: [{ ...lamp, energy: 2 }] })
+  assert.equal((await state()).job, null)
 })
 
 test('Blender 후보와 실제 적용이 같은 안내 표시를 사용하고 직전 초안을 보존한다', async () => {
