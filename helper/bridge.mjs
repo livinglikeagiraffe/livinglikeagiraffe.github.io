@@ -10,17 +10,22 @@ import {
   studioOrigin,
   taskURL,
 } from '../shared/helper-connection.mjs'
+import { Installation } from './installation.mjs'
 import { publish } from './publish.mjs'
+import { installLatest } from './release.mjs'
+import { updates } from './updates.mjs'
+import { progress, stayAwake } from './job-progress.mjs'
 
 export function bridge({
   key,
   origin = studioOrigin,
   port = bridgePort,
   run = publish,
+  notice = () => undefined,
 }) {
   const jobs = new Map()
   let tail = Promise.resolve()
-  return http.createServer(
+  const server = http.createServer(
     { requestTimeout: 10000, headersTimeout: 10000 },
     async (req, res) => {
       function send(status, data) {
@@ -59,13 +64,13 @@ export function bridge({
           const proof = createHmac('sha256', key)
             .update(data.challenge)
             .digest('hex')
+          const job = jobs.get(data.job)
           return send(200, {
             proof,
             publisherVersion,
-            bakeProgress: true,
-            stage: jobs.get(data.job)?.stage,
-            bakePercent: jobs.get(data.job)?.bakePercent,
-            error: jobs.get(data.job)?.error,
+            update: notice(data.version),
+            ...job?.progress.view,
+            error: job?.error,
           })
         }
         if (req.url !== '/run') return send(404, {})
@@ -83,43 +88,47 @@ export function bridge({
         const url = taskURL(ticket, origin)
         const id = url.pathname.split('/').pop()
         const now = Date.now()
-        for (const [id, entry] of jobs) if (entry.expires < now) jobs.delete(id)
+        for (const [id, entry] of jobs)
+          if (entry.finished < now - 7200000) jobs.delete(id)
         if (!jobs.has(id) || (data.retry === true && jobs.get(id).error)) {
-          const entry = {
-            stage: '이 컴퓨터에서 작업 대기 중',
-            expires: now + 7200000,
-          }
+          const entry = { progress: progress() }
           jobs.set(id, entry)
           tail = tail.then(async () => {
+            const rest = stayAwake()
             try {
               await run(ticket, {
                 local: origin !== studioOrigin,
                 claimWaiting: data.retry !== true,
-                onStage: (stage, bakePercent) => {
-                  entry.bakePercent = bakePercent
-                  entry.stage = stage
-                },
+                onStage: entry.progress.at,
               })
-              entry.stage = '완료'
+              entry.progress.at('완료')
             } catch (e) {
               entry.error = String(e.message).slice(0, 300)
-              entry.stage = '처리 중단'
+              entry.progress.at('처리 중단')
             } finally {
-              delete entry.bakePercent
+              rest()
+              entry.finished = Date.now()
             }
           })
         }
-        return send(202, { stage: jobs.get(id).stage })
+        return send(202, jobs.get(id).progress.view)
       } catch {
         return send(400, { error: '도우미를 다시 연결하세요.' })
       }
     },
   )
+  return Object.assign(server, {
+    /** Runs `work` once the jobs already taken are finished. */
+    afterJobs(work) {
+      tail = tail.then(work)
+      return tail
+    },
+  })
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  const directory = process.argv[2]
-  const file = path.join(directory, 'connection.key')
+  const installation = new Installation(process.argv[2])
+  const file = path.join(installation.root, 'connection.key')
   if (!fs.existsSync(file)) {
     try {
       fs.writeFileSync(file, randomBytes(32).toString('hex'), {
@@ -132,9 +141,26 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   }
   const key = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex')
   if (key.length !== 32) throw Error('도우미 연결 정보를 읽지 못했습니다.')
-  const server = bridge({ key })
-  server.on('error', (e) => {
-    process.exitCode = e.code === 'EADDRINUSE' ? 0 : 1
+  const server = bridge({
+    key,
+    notice: updates({
+      id: path.basename(path.resolve(import.meta.dirname, '..')),
+      version: publisherVersion,
+      install: (onStage) => installLatest(installation, onStage),
+      restart: () =>
+        server.afterJobs(async () => {
+          const closed = new Promise((resolve) => server.close(resolve))
+          server.closeAllConnections()
+          await closed
+          installation.startBridge()
+          process.exit(0)
+        }),
+    }),
   })
-  server.listen(bridgePort, '127.0.0.1')
+  // Another helper already answers here. It hands over when asked for a newer
+  // version, so this one has nothing to do.
+  server.on('error', (e) => process.exit(e.code === 'EADDRINUSE' ? 0 : 1))
+  server.listen(bridgePort, '127.0.0.1', () =>
+    installation.sweep().catch((e) => console.error(e.message)),
+  )
 }

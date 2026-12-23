@@ -11,6 +11,7 @@
     "test:world": "node tests/world-integration.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:helper": "node tests/helper-flow-browser.mjs",
+    "test:helper-install": "node tests/helper-install.mjs",
     "bench:characters": "vite build && node tests/character-bench.mjs --from https://living-like-a-giraffe.pages.dev",
     "build:cloud": "vite build && node scripts/package-helper.mjs"
   },

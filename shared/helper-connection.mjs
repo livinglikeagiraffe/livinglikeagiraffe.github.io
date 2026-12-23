@@ -1,14 +1,14 @@
 export const publisherVersion = '13'
 export const studioOrigin = 'https://living-like-a-giraffe.pages.dev'
-// A running v12 process can finish its own work while v13 is installed.
+// The port stays. Since v13 a helper replaces itself, so two releases never have
+// to answer side by side.
 export const bridgePort = 49740
 export const bridgeOrigin = 'http://127.0.0.1:' + bridgePort
-// Each release that must not share a port with the previous one takes the next
-// number. The studio asks every earlier port only which version is running.
-const firstBridgePort = 49731
+// Helpers before v13 took a new port each release and cannot update themselves.
+// The studio asks these only which version is running.
 export const olderBridgeOrigins = Array.from(
-  { length: bridgePort - firstBridgePort },
-  (_, n) => 'http://127.0.0.1:' + (bridgePort - 1 - n),
+  { length: 9 },
+  (_, n) => 'http://127.0.0.1:' + (49739 - n),
 )
 
 export function taskURL(ticket, origin = studioOrigin) {

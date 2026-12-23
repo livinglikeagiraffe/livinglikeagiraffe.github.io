@@ -1,6 +1,5 @@
 #!/bin/bash
 set -eu
-resources="$(cd "$(dirname "$0")" && pwd)"
-cache="$HOME/Library/Application Support/Living Like A Giraffe"
-cd "$cache/$(cat "$resources/lib/BUILD")"
-exec node/bin/node helper/bridge.mjs "$cache"
+root="$HOME/Library/Application Support/Living Like A Giraffe"
+id="$(/usr/bin/plutil -extract id raw -o - "$root/current.json")"
+exec "$root/releases/$id/helper/open-mac.sh" "$root" start

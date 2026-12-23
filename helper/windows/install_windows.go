@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+// The files that install a release when nothing is installed yet.
 // package-helper.mjs generates this archive in the build directory.
 //
 //go:embed lib.zip
@@ -106,64 +108,94 @@ func setRegistry(path, name, value string) error {
 	defer key.Close()
 	return key.SetStringValue(name, value)
 }
-func dependencies(dir, node string) error {
-	// The first launch shows the actual installer's output while downloading Blender.
-	windows.NewLazySystemDLL("kernel32.dll").NewProc("AllocConsole").Call()
-	console, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+
+type release struct {
+	ID   string `json:"id"`
+	Node string `json:"node"`
+}
+
+// helper/installation.mjs owns this file and the folders it names.
+func current(root string) (release, string, bool) {
+	var r release
+	data, err := os.ReadFile(filepath.Join(root, "current.json"))
+	if err != nil || json.Unmarshal(data, &r) != nil || r.ID == "" {
+		return r, "", false
+	}
+	return r, filepath.Join(root, "releases", r.ID), true
+}
+
+// Installs Node if it is missing and lets release.mjs do the rest.
+func install(root string) error {
+	lib := filepath.Join(root, "installer")
+	if err := os.RemoveAll(lib); err != nil {
+		return err
+	}
+	if err := unpack(payload, lib); err != nil {
+		return err
+	}
+	var tools struct {
+		Node struct {
+			Version string
+			Windows struct{ URL, SHA256 string }
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(lib, "helper", "tools.json"))
 	if err != nil {
 		return err
 	}
-	defer console.Close()
-	fmt.Fprintln(console, "Giraffe Studio - preparing Blender on this computer...")
-	if err := unpack(payload, dir); err != nil {
+	if err = json.Unmarshal(data, &tools); err != nil {
 		return err
 	}
-	if err := download("https://nodejs.org/dist/v22.17.0/node-v22.17.0-win-x64.zip", "721ab118a3aac8584348b132767eadf51379e0616f0db802cc1e66d7f0d98f85", dir); err != nil {
-		return err
+	if _, _, ok := current(root); !ok {
+		// The first launch shows what it is doing while it downloads Blender.
+		kernel := windows.NewLazySystemDLL("kernel32.dll")
+		kernel.NewProc("AllocConsole").Call()
+		kernel.NewProc("SetConsoleOutputCP").Call(65001)
+		defer kernel.NewProc("FreeConsole").Call()
 	}
-	if err := download("https://github.com/astral-sh/uv/releases/download/0.9.5/uv-x86_64-pc-windows-msvc.zip", "515dc53d7553f1357d0abc1f70acd921fbb9e30230b1d9a08737236daa6ee920", dir); err != nil {
-		return err
+	// Without a console, e.g. while updating, the output goes nowhere.
+	console, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+	if err == nil {
+		defer console.Close()
+		fmt.Fprintln(console, "Giraffe Studio를 준비하고 있습니다. 끝나면 스튜디오가 저절로 열립니다.")
 	}
-	// uv's managed base interpreter and all wheels live inside this release.
-	setEnv := func(k, v string) { os.Setenv(k, v) }
-	setEnv("UV_PYTHON_INSTALL_DIR", filepath.Join(dir, "python"))
-	setEnv("UV_LINK_MODE", "copy")
-	setEnv("PATH", filepath.Dir(node)+";"+os.Getenv("PATH"))
-	uv := filepath.Join(dir, "uv.exe")
-	run := func(cmd *exec.Cmd) error { cmd.Dir = dir; cmd.Stdout = console; cmd.Stderr = console; return cmd.Run() }
-	for _, args := range [][]string{{"python", "install", "3.11.14"}, {"venv", "--managed-python", "--python", "3.11.14", ".venv"}, {"pip", "install", "--python", filepath.Join(dir, ".venv", "Scripts", "python.exe"), "--only-binary=:all:", "-r", "world/requirements.txt"}} {
-		if err := run(hidden(uv, args...)); err != nil {
+	node := filepath.Join(root, "parts", "node-"+tools.Node.Version)
+	if _, err := os.Stat(filepath.Join(node, "ready")); os.IsNotExist(err) {
+		partial := node + ".partial"
+		for _, dir := range []string{node, partial} {
+			if err := os.RemoveAll(dir); err != nil {
+				return err
+			}
+		}
+		if err := download(tools.Node.Windows.URL, tools.Node.Windows.SHA256, partial); err != nil {
+			return fmt.Errorf("실행 도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 여세요. (%v)", err)
+		}
+		// The archive holds one folder named after the version.
+		inner, err := filepath.Glob(filepath.Join(partial, "node-*"))
+		if err != nil || len(inner) != 1 {
+			return fmt.Errorf("내려받은 실행 도구가 올바르지 않습니다. 다시 여세요.")
+		}
+		if err = os.Rename(inner[0], node); err != nil {
+			return err
+		}
+		os.RemoveAll(partial)
+		if err = os.WriteFile(filepath.Join(node, "ready"), nil, 0600); err != nil {
 			return err
 		}
 	}
-	npm := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-	if err := run(hidden(node, npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund")); err != nil {
-		return err
+	cmd := hidden(filepath.Join(node, "node.exe"), filepath.Join(lib, "helper", "release.mjs"), root)
+	cmd.Dir = lib
+	var errors bytes.Buffer
+	cmd.Stderr = &errors
+	if console != nil {
+		cmd.Stdout = console
+		cmd.Stderr = io.MultiWriter(&errors, console)
 	}
-	py := hidden(uv, "python", "find", "--managed-python", "--system", "3.11.14")
-	py.Dir = dir
-	base, err := py.Output()
-	if err != nil {
-		return err
+	if err := cmd.Run(); err != nil {
+		lines := strings.Split(strings.TrimSpace(errors.String()), "\n")
+		return fmt.Errorf("%s", strings.TrimSpace(lines[len(lines)-1]))
 	}
-	if err = os.WriteFile(filepath.Join(dir, "python-path"), bytes.TrimSpace(base), 0600); err != nil {
-		return err
-	}
-	if err = prepareSandbox(dir); err != nil {
-		return err
-	}
-	test, err := os.MkdirTemp("", "giraffe-setup-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(test)
-	if err = isolated(dir, test, []string{"-c", "import bpy, os; os._exit(0)"}); err != nil {
-		return err
-	}
-	if err = run(hidden(node, "--input-type=module", "-e", "await import('./helper/publish.mjs')")); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "ready"), nil, 0600)
+	return nil
 }
 
 // Windows passes the clicked link after --url. Only this exact link changes what
@@ -177,13 +209,13 @@ func launch() error {
 	if len(os.Args) > 1 && os.Args[1] == "--worker" {
 		return worker(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--prepare" {
+		return prepareSandbox()
+	}
 	// A paired studio tab only needs the helper running; it finds it by itself.
 	background := len(os.Args) > 1 && (os.Args[1] == "--login" || startOnly(os.Args[1:]))
 	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "Living Like A Giraffe")
-	hash := sha256.Sum256(payload)
-	dir := filepath.Join(root, fmt.Sprintf("%x", hash[:10]))
-	node := filepath.Join(dir, "node-v22.17.0-win-x64", "node.exe")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
 	runtime.LockOSThread()
@@ -198,27 +230,19 @@ func launch() error {
 		return fmt.Errorf("다른 설치가 진행 중입니다")
 	}
 	defer windows.ReleaseMutex(lock)
-	if _, err := os.Stat(filepath.Join(dir, "ready")); os.IsNotExist(err) {
-		if err := dependencies(dir, node); err != nil {
+	// Opening the app by hand also repairs or updates it. A link or the login
+	// only starts it, and without a connection the installed release still does.
+	_, _, ok := current(root)
+	if !background || !ok {
+		if err := install(root); err != nil && !ok {
 			return err
 		}
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+	now, dir, ok := current(root)
+	if !ok {
+		return fmt.Errorf("도우미를 설치하지 못했습니다. 다시 열어 주세요.")
 	}
-	installed := filepath.Join(dir, "Giraffe Studio.exe")
-	if !strings.EqualFold(exe, installed) {
-		data, err := os.ReadFile(exe)
-		if err != nil {
-			return err
-		}
-		if _, err = os.Stat(installed); os.IsNotExist(err) {
-			if err = os.WriteFile(installed, data, 0700); err != nil {
-				return err
-			}
-		}
-	}
+	installed := filepath.Join(root, title+".exe")
 	const scheme = `Software\Classes\giraffe-studio`
 	if err = setRegistry(scheme, "", "URL:Giraffe Studio"); err != nil {
 		return err
@@ -229,45 +253,33 @@ func launch() error {
 	if err = setRegistry(scheme+`\shell\open\command`, "", windows.ComposeCommandLine([]string{installed, "--url"})+` "%1"`); err != nil {
 		return err
 	}
-	bridge := hidden(node, "helper/bridge.mjs", root)
-	bridge.Dir = dir
-	if err = bridge.Start(); err != nil {
-		return err
-	}
-	bridge.Process.Release()
-	if background {
-		return nil
-	}
-	check := hidden(node, "helper/connect.mjs", root)
-	check.Dir = dir
-	link, err := check.Output()
+	start := hidden(now.Node, "helper/launch.mjs", root)
+	start.Dir = dir
+	link, err := start.Output()
 	if err != nil {
-		return fmt.Errorf("도우미 연결에 실패했습니다. 다시 열어 주세요.")
+		return fmt.Errorf("도우미가 응답하지 않습니다. 컴퓨터를 다시 시작한 뒤 열어 주세요.")
 	}
+	// Starting with Windows is set up once. Turning it off in Task Manager or
+	// having declined before stays respected.
 	const loginKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 	choice := filepath.Join(root, "login-choice")
-	if _, err = os.Stat(choice); os.IsNotExist(err) {
-		if message("Windows에 로그인할 때 도우미를 자동으로 켤까요?", 4) == 6 {
-			if err = setRegistry(loginKey, title, windows.ComposeCommandLine([]string{installed, "--login"})); err != nil {
-				return err
-			}
-			if err = os.WriteFile(choice, []byte("on"), 0600); err != nil {
-				return err
-			}
-		} else if err = os.WriteFile(choice, []byte("off"), 0600); err != nil {
-			return err
-		}
-	} else if v, _ := os.ReadFile(choice); string(v) == "on" {
+	chosen, err := os.ReadFile(choice)
+	if os.IsNotExist(err) || string(chosen) == "on" {
 		if err = setRegistry(loginKey, title, windows.ComposeCommandLine([]string{installed, "--login"})); err != nil {
 			return err
 		}
+		if err = os.WriteFile(choice, []byte("on"), 0600); err != nil {
+			return err
+		}
 	}
-	message("준비됐어요. 확인을 누르면 스튜디오가 열립니다.", 0)
+	if background {
+		return nil
+	}
 	return windows.ShellExecute(0, ptr("open"), ptr(string(link)), nil, nil, 1)
 }
 func main() {
 	if err := launch(); err != nil {
-		if len(os.Args) > 1 && os.Args[1] == "--worker" {
+		if len(os.Args) > 1 && (os.Args[1] == "--worker" || os.Args[1] == "--prepare") {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 		} else {
 			message(err.Error(), 16)

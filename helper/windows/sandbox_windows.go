@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,19 +41,47 @@ func acl(args ...string) error {
 	}
 	return nil
 }
-func prepareSandbox(dir string) error {
+
+// helper/setup.mjs writes this next to the release: where the shared Blender
+// environment is, its base interpreter, and its packages.
+type blenderRuntime struct{ Folder, Python, Packages string }
+
+func readRuntime(release string) (blenderRuntime, error) {
+	var r blenderRuntime
+	data, err := os.ReadFile(filepath.Join(release, "runtime.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &r)
+	}
+	return r, err
+}
+
+// Lets the container read this release and checks that Blender starts in it.
+func prepareSandbox() error {
+	release, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	blender, err := readRuntime(release)
+	if err != nil {
+		return err
+	}
 	sid, err := containerSID()
 	if err != nil {
 		return err
 	}
 	defer windows.FreeSid(sid)
 	grant := "*" + sid.String() + ":(OI)(CI)RX"
-	for _, name := range []string{"python", ".venv", "world"} {
-		if err := acl(filepath.Join(dir, name), "/grant", grant, "/T", "/Q"); err != nil {
+	for _, dir := range []string{blender.Folder, filepath.Join(release, "world")} {
+		if err := acl(dir, "/grant", grant, "/T", "/Q"); err != nil {
 			return err
 		}
 	}
-	return nil
+	work, err := os.MkdirTemp("", "giraffe-setup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	return isolated(release, work, []string{"-c", "import bpy, os; os._exit(0)"})
 }
 
 type securityCapabilities struct {
@@ -83,11 +112,11 @@ func isolated(root, work string, scriptArgs []string) error {
 	if err = acl(work, "/setintegritylevel", "(OI)(CI)L", "/T", "/Q"); err != nil {
 		return err
 	}
-	base, err := os.ReadFile(filepath.Join(root, "python-path"))
+	blender, err := readRuntime(root)
 	if err != nil {
 		return err
 	}
-	python := string(base)
+	python := blender.Python
 	args := append([]string{python}, scriptArgs...)
 	attrs, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
@@ -111,7 +140,7 @@ func isolated(root, work string, scriptArgs []string) error {
 		return err
 	}
 	sysroot := os.Getenv("SystemRoot")
-	env := []string{"PATH=" + filepath.Dir(python) + ";" + filepath.Join(sysroot, "System32"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1", "PYTHONPATH=" + filepath.Join(root, ".venv", "Lib", "site-packages"), "PYTHONUTF8=1", "SystemRoot=" + sysroot, "TEMP=" + work, "TMP=" + work, "USERPROFILE=" + work}
+	env := []string{"PATH=" + filepath.Dir(python) + ";" + filepath.Join(sysroot, "System32"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1", "PYTHONPATH=" + blender.Packages, "PYTHONUTF8=1", "SystemRoot=" + sysroot, "TEMP=" + work, "TMP=" + work, "USERPROFILE=" + work}
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
 	info := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
 	info.Cb = uint32(unsafe.Sizeof(info))
@@ -128,6 +157,9 @@ func isolated(root, work string, scriptArgs []string) error {
 		windows.TerminateProcess(pi.Process, 1)
 		return err
 	}
+	// The computer stays awake while this process waits for Blender.
+	const continuous, systemRequired = 0x80000000, 0x00000001
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(continuous | systemRequired)
 	if _, err = windows.ResumeThread(pi.Thread); err != nil {
 		return err
 	}

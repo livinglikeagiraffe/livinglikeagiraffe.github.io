@@ -1,31 +1,44 @@
+// Builds what the studio serves for the helper:
+//   giraffe-publisher-mac.zip, giraffe-publisher-windows.exe
+//     the app a person opens once. It only installs and starts releases.
+//   helper.json, helper-<system>-<id>.tgz
+//     the current release. Installed helpers fetch it by themselves.
+// The id is a hash of the contents, so an unchanged helper updates nobody.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'giraffe-package-'))
-const dir = path.join(temp, 'payload'),
-  lib = path.join(dir, 'lib')
+
 const project = fileURLToPath(new URL('../', import.meta.url))
 const downloads = path.resolve(
   process.argv[2] || path.join(project, 'dist'),
   'downloads',
 )
 process.chdir(project)
-const dest = path.join(downloads, 'giraffe-publisher-mac.zip')
-try {
-  for (const folder of ['server', 'world', 'shared', 'helper'])
-    fs.mkdirSync(path.join(lib, folder), { recursive: true })
-  for (const name of fs
-    .readdirSync('world')
-    .filter(
-      (n) =>
-        n.endsWith('.py') ||
-        ['optimize.mjs', 'instances.mjs', 'layers.mjs', 'requirements.txt'].includes(n),
-    ))
-    fs.copyFileSync('world/' + name, path.join(lib, 'world', name))
-  for (const name of [
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'giraffe-package-'))
+
+const copy = (into, folder, names) => {
+  fs.mkdirSync(path.join(into, folder), { recursive: true })
+  for (const name of names)
+    fs.copyFileSync(path.join(folder, name), path.join(into, folder, name))
+}
+// What installs a release when nothing is installed yet.
+const installer = {
+  helper: ['release.mjs', 'installation.mjs', 'tools.json'],
+  shared: ['helper-connection.mjs'],
+}
+
+function buildRelease(dir) {
+  copy(dir, 'world', [
+    ...fs.readdirSync('world').filter((name) => name.endsWith('.py')),
+    'optimize.mjs',
+    'instances.mjs',
+    'layers.mjs',
+    'requirements.txt',
+  ])
+  copy(dir, 'server', [
     'render-visitor.mjs',
     'build-character.mjs',
     'character-surface.mjs',
@@ -35,18 +48,24 @@ try {
     'blend-handoff.mjs',
     'blender.mjs',
   ])
-    fs.copyFileSync('server/' + name, path.join(lib, 'server', name))
-  for (const name of ['publish.mjs', 'bridge.mjs', 'connect.mjs'])
-    fs.copyFileSync('helper/' + name, path.join(lib, 'helper', name))
-  for (const name of [
+  copy(dir, 'shared', [
+    ...installer.shared,
     'room-layers.mjs',
-    'helper-connection.mjs',
     'character-levels.mjs',
     'character-import.mjs',
     'character-delivery.mjs',
     'character-route.mjs',
   ])
-    fs.copyFileSync(path.join('shared', name), path.join(lib, 'shared', name))
+  copy(dir, 'helper', [
+    ...installer.helper,
+    'setup.mjs',
+    'bridge.mjs',
+    'updates.mjs',
+    'job-progress.mjs',
+    'publish.mjs',
+    'studio-task.mjs',
+    'launch.mjs',
+  ])
   const { dependencies } = JSON.parse(fs.readFileSync('package.json'))
   const required = Object.fromEntries(
     Object.entries(dependencies).filter(
@@ -58,7 +77,7 @@ try {
     ),
   )
   fs.writeFileSync(
-    path.join(lib, 'package.json'),
+    path.join(dir, 'package.json'),
     JSON.stringify({
       name: 'giraffe-publisher',
       private: true,
@@ -66,7 +85,7 @@ try {
       dependencies: required,
     }),
   )
-  fs.copyFileSync('package-lock.json', path.join(lib, 'package-lock.json'))
+  fs.copyFileSync('package-lock.json', path.join(dir, 'package-lock.json'))
   execFileSync(
     'npm',
     [
@@ -77,16 +96,33 @@ try {
       '--no-audit',
       '--no-fund',
     ],
-    { cwd: lib },
+    { cwd: dir },
   )
+}
+
+function identify(dir) {
   const hash = createHash('sha256')
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const file = path.join(dir, name)
     if (fs.statSync(file).isFile())
-      hash.update(name).update(fs.readFileSync(file))
+      hash.update(name).update('\0').update(fs.readFileSync(file))
   }
-  fs.writeFileSync(path.join(lib, 'BUILD'), hash.digest('hex').slice(0, 20))
-  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  return hash.digest('hex').slice(0, 20)
+}
+
+function pack(dir, system) {
+  const id = identify(dir)
+  const file = path.join(downloads, `helper-${system}-${id}.tgz`)
+  execFileSync('tar', ['-czf', file, '-C', dir, '.'], {
+    env: { ...process.env, COPYFILE_DISABLE: '1' },
+  })
+  const sha256 = createHash('sha256')
+    .update(fs.readFileSync(file))
+    .digest('hex')
+  return { id, sha256 }
+}
+
+function buildMacApp() {
   const app = path.join(temp, 'Giraffe Studio.app')
   execFileSync('osacompile', ['-o', app, 'helper/launcher.applescript'])
   const plist = path.join(app, 'Contents/Info.plist')
@@ -104,22 +140,35 @@ try {
     ]),
   )
   const resources = path.join(app, 'Contents/Resources')
-  fs.cpSync(lib, path.join(resources, 'lib'), { recursive: true })
-  for (const [source, name] of [
-    ['install-mac.sh', 'install.sh'],
-    ['runtime-mac.sh', 'runtime.sh'],
-    ['login-mac.sh', 'login.sh'],
-  ]) {
-    fs.copyFileSync('helper/' + source, path.join(resources, name))
-    fs.chmodSync(path.join(resources, name), 0o755)
+  for (const [folder, names] of Object.entries(installer))
+    copy(path.join(resources, 'lib'), folder, names)
+  for (const name of ['bootstrap', 'login']) {
+    const file = path.join(resources, name + '.sh')
+    fs.copyFileSync('helper/' + name + '-mac.sh', file)
+    fs.chmodSync(file, 0o755)
   }
   execFileSync('codesign', ['--force', '--sign', '-', app])
-  fs.rmSync(dest, { force: true })
-  execFileSync('ditto', ['-c', '-k', '--keepParent', '--norsrc', app, dest])
+  execFileSync('ditto', [
+    '-c',
+    '-k',
+    '--keepParent',
+    '--norsrc',
+    app,
+    path.join(downloads, 'giraffe-publisher-mac.zip'),
+  ])
+}
 
-  const win = path.join(temp, 'windows')
-  fs.cpSync('helper/windows', win, { recursive: true })
-  execFileSync('zip', ['-qr', path.join(win, 'lib.zip'), '.'], { cwd: lib })
+function buildWindowsApp() {
+  const source = path.join(temp, 'windows-app')
+  fs.cpSync('helper/windows', source, { recursive: true })
+  const lib = path.join(temp, 'windows-installer')
+  for (const [folder, names] of Object.entries(installer))
+    copy(lib, folder, names)
+  // Fixed times keep the archive, and with it the release id, reproducible.
+  for (const name of fs.readdirSync(lib, { recursive: true }))
+    fs.utimesSync(path.join(lib, name), 1e9, 1e9)
+  execFileSync('zip', ['-qrX', path.join(source, 'lib.zip'), '.'], { cwd: lib })
+  const app = path.join(downloads, 'giraffe-publisher-windows.exe')
   execFileSync(
     process.env.GO_BINARY || 'go',
     [
@@ -128,11 +177,11 @@ try {
       '-trimpath',
       '-ldflags=-s -w -H=windowsgui',
       '-o',
-      path.join(downloads, 'giraffe-publisher-windows.exe'),
+      app,
       '.',
     ],
     {
-      cwd: win,
+      cwd: source,
       env: {
         ...process.env,
         GOOS: 'windows',
@@ -141,6 +190,24 @@ try {
       },
       stdio: 'inherit',
     },
+  )
+  return app
+}
+
+try {
+  fs.rmSync(downloads, { recursive: true, force: true })
+  fs.mkdirSync(downloads, { recursive: true })
+  const mac = path.join(temp, 'mac')
+  buildRelease(mac)
+  const windows = path.join(temp, 'windows')
+  fs.cpSync(mac, windows, { recursive: true })
+  copy(mac, 'helper', ['open-mac.sh', 'browser-mac.js'])
+  buildMacApp()
+  // A release carries the program that isolates Blender on Windows.
+  fs.copyFileSync(buildWindowsApp(), path.join(windows, 'Giraffe Studio.exe'))
+  fs.writeFileSync(
+    path.join(downloads, 'helper.json'),
+    JSON.stringify({ mac: pack(mac, 'mac'), windows: pack(windows, 'windows') }),
   )
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })
