@@ -4,7 +4,7 @@ import {
   pendingTask,
   forgetTask,
 } from './helper-controls.js'
-import { api } from './ui.js'
+import { api, withSession } from './ui.js'
 import {
   el,
   Button,
@@ -12,6 +12,7 @@ import {
   Dialog,
   FileDrop,
   RadioCards,
+  renderKeepingFocus,
   Select,
   Spinner,
   Steps,
@@ -146,7 +147,8 @@ export function openHandoff({
   }
   async function download(which) {
     if (which === 'draft') await flush()
-    const res = await fetch('/api/admin/download/' + which)
+    const path = 'admin/download/' + which
+    const res = await withSession(path, 'POST', () => fetch('/api/' + path))
     if (!res.ok)
       throw Error((await res.json().catch(() => ({}))).error || '다운로드 실패')
     const url = URL.createObjectURL(await res.blob())
@@ -159,39 +161,46 @@ export function openHandoff({
     }).click()
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
+  function send(file) {
+    return new Promise((resolve, reject) => {
+      const req = new XMLHttpRequest()
+      req.open('POST', '/api/admin/upload')
+      req.responseType = 'json'
+      req.setRequestHeader('Content-Type', 'application/octet-stream')
+      req.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          busy =
+            '파일 올리는 중 · ' +
+            Math.round((event.loaded / event.total) * 100) +
+            '%'
+          render()
+        }
+      }
+      req.onload = () => resolve(req)
+      req.onerror = req.ontimeout = () =>
+        reject(Error('연결을 확인하고 파일을 다시 올리세요.'))
+      req.timeout = 15 * 60000
+      req.send(file)
+    })
+  }
+  async function sendToHelper(file) {
+    const { status, response } = await withSession('admin/upload', 'POST', () =>
+      send(file),
+    )
+    if (status < 200 || status >= 300)
+      throw Error(response?.error || '파일을 올리지 못했습니다.')
+    return response
+  }
   async function upload(file) {
     invalidateInspection()
-    await flush()
     if (cloud && file.size > 96 * 1024 * 1024)
       throw Error('96 MiB 이하의 .blend 파일을 선택하세요.')
     if (!file.name.toLowerCase().endsWith('.blend'))
       throw Error('.blend 파일 하나를 선택하세요.')
+    if (cloud) controls.begin()
+    await flush()
     const result = cloud
-      ? await new Promise((resolve, reject) => {
-          const req = new XMLHttpRequest()
-          req.open('POST', '/api/admin/upload')
-          req.responseType = 'json'
-          req.setRequestHeader('Content-Type', 'application/octet-stream')
-          req.upload.onprogress = (event) => {
-            if (event.lengthComputable) {
-              busy =
-                '파일 올리는 중 · ' +
-                Math.round((event.loaded / event.total) * 100) +
-                '%'
-              render()
-            }
-          }
-          req.onload = () =>
-            req.status >= 200 && req.status < 300
-              ? resolve(req.response)
-              : reject(
-                  Error(req.response?.error || '파일을 올리지 못했습니다.'),
-                )
-          req.onerror = req.ontimeout = () =>
-            reject(Error('연결을 확인하고 파일을 다시 올리세요.'))
-          req.timeout = 120000
-          req.send(file)
-        })
+      ? await sendToHelper(file)
       : await api('admin/upload', 'POST', file)
     if (cloud) rememberTask('inspect', result.id)
     candidate = cloud ? null : result
@@ -277,7 +286,7 @@ export function openHandoff({
   function dropzone() {
     return FileDrop({
       accept: '.blend',
-      disabled: !!busy,
+      disabled: !!busy || (cloud && !controls.usable),
       onError,
       label: candidate
         ? '다른 .blend 파일 선택'
@@ -457,7 +466,7 @@ export function openHandoff({
 
   function render() {
     const layout = draft()
-    dialog.body.replaceChildren(
+    renderKeepingFocus(dialog.body, () => [
       Steps({
         label: 'Blender 인계 단계',
         steps: [
@@ -495,16 +504,17 @@ export function openHandoff({
             content: el(
               'div',
               {},
+              cloud && controls.intro && el('p', {}, controls.intro),
               dropzone(),
               cloud &&
                 !candidate &&
-                incoming?.helper &&
+                (incoming?.helper || !controls.usable) &&
                 el(
                   'div',
                   { class: 'handoff-helper' },
                   controls.panel({
-                    ticket: incoming.helper,
-                    waiting: incoming.status === '대기',
+                    ticket: incoming?.helper,
+                    waiting: incoming?.status === '대기',
                     refresh: checkUpload,
                   }),
                 ),
@@ -526,7 +536,7 @@ export function openHandoff({
       busy
         ? el('div', { class: 'handoff-busy', role: 'status' }, Spinner(), busy)
         : '',
-    )
+    ])
     if (!candidate) dialog.setFooter()
   }
   render()

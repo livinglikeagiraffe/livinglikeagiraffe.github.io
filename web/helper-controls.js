@@ -34,8 +34,7 @@ const steps = {
   checking: { title: '도우미를 확인하는 중', busy: true },
   absent: {
     begin: 'install',
-    intro:
-      '처음 한 번만 도우미를 설치합니다. 설치가 끝나면 이어서 만듭니다.',
+    intro: '처음 한 번만 도우미를 설치합니다. 설치가 끝나면 이어서 만듭니다.',
     title: '처음 한 번, 도우미를 설치하세요',
     text: '이 컴퓨터에서 조명을 굽고 파일을 검사하는 앱입니다.',
     actions: [
@@ -50,12 +49,15 @@ const steps = {
     title: '도우미를 설치하세요',
     busy: true,
     guide: onWindows
-      ? ['내려받은 파일을 여세요', '경고가 나오면 ‘추가 정보 → 실행’']
+      ? [
+          '내려받은 파일을 여세요. 브라우저가 막으면 ‘유지’를 누르세요',
+          '경고가 나오면 ‘추가 정보 → 실행’',
+        ]
       : [
           '내려받은 ZIP을 풀고 Giraffe Studio를 여세요',
-          '경고가 나오면 ‘완료’를 누르고, 보안 설정 아래쪽에서 ‘그래도 열기’',
+          '경고가 나오면 ‘완료’를 누르고, 보안 설정 아래쪽에서 ‘그래도 열기’. 암호를 물으면 이 Mac의 암호를 입력하세요',
         ],
-    note: '그다음은 저절로 진행되고, 몇 분 걸릴 수 있습니다. 이후 컴퓨터를 켜면 함께 켜집니다.',
+    note: '그다음은 저절로 진행되고, 몇 분 걸릴 수 있습니다.',
     links: [
       ...(onWindows ? [] : [{ label: '보안 설정 열기', act: 'security' }]),
       { label: '다시 받기', act: 'install' },
@@ -70,6 +72,17 @@ const steps = {
     tone: 'warning',
     text: '이번 한 번만 설치하면 다음부터는 저절로 업데이트됩니다.',
     actions: [download],
+  },
+  unpaired: {
+    begin: 'pair',
+    title: '이 브라우저를 도우미에 연결하세요',
+    text: '브라우저가 물으면 ‘Giraffe Studio 열기’를 누르세요.',
+    actions: [{ label: '연결', act: 'pair' }],
+  },
+  stale: {
+    title: '스튜디오가 업데이트되었습니다',
+    text: '새로 고치면 하던 일이 이어집니다.',
+    actions: [{ label: '새로 고침', act: 'reload' }],
   },
   updating: {
     title: '도우미를 업데이트하는 중',
@@ -116,14 +129,18 @@ const steps = {
     actions: [{ label: '도우미 다시 열기', act: 'pair' }, download],
   },
   browser: {
+    elsewhere: true,
     title: 'Safari에서는 도우미에 연결할 수 없습니다',
     tone: 'warning',
     text: 'Chrome에서 스튜디오를 여세요. 편집은 여기서도 할 수 있습니다.',
+    actions: [{ label: '스튜디오 주소 복사', act: 'copyAddress' }],
   },
   unsupported: {
+    elsewhere: true,
     title: '이 컴퓨터에서는 도우미를 쓸 수 없습니다',
     tone: 'warning',
     text: 'Apple Silicon Mac이나 Windows 컴퓨터에서 스튜디오를 여세요. 편집은 여기서도 할 수 있습니다.',
+    actions: [{ label: '스튜디오 주소 복사', act: 'copyAddress' }],
   },
 }
 
@@ -252,6 +269,7 @@ export function helperControls(kind, { onError, onChange } = {}) {
         ...steps[state],
         next:
           id &&
+          !steps[state].elsewhere &&
           (waiting
             ? '연결되면 바로 시작합니다.'
             : '연결되면 멈춘 작업을 이어서 합니다.'),
@@ -310,6 +328,10 @@ export function helperControls(kind, { onError, onChange } = {}) {
     },
     get available() {
       return helperLink.state === 'ready'
+    },
+    /** Changes whenever the panel would. */
+    get view() {
+      return JSON.stringify([helperLink.state, helperLink.update, detail])
     },
     get working() {
       return !!detail?.stage && !detail.error

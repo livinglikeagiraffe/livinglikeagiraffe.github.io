@@ -8,6 +8,7 @@ import {
   Popover,
   StatusText,
   Steps,
+  toast,
 } from './ds/index.js'
 import { previewReview } from './preview.js'
 
@@ -78,7 +79,13 @@ function classify(status, revision) {
 
 // The publish control lives in the top bar. Its popover walks through
 // prepare → review → publish and always says what the visitor sees now.
-export function publishControl({ flush, revision, onError, helper = false }) {
+export function publishControl({
+  flush,
+  revision,
+  onError,
+  signIn,
+  helper = false,
+}) {
   const controls =
     helper &&
     helperControls('publish', {
@@ -89,7 +96,9 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     watched = null,
     cancelled = false,
     // The result became ready while the editor was in another tab.
-    unseen = false
+    unseen = false,
+    signedOut = false,
+    shown = null
   const title = document.title
   document.addEventListener('visibilitychange', () => {
     unseen &&= document.hidden
@@ -116,13 +125,14 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     } catch (e) {
       onError(e.message)
     }
-    await refresh()
+    await refresh().catch((e) => signedOut || onError(e.message))
   }
   const actions = {
     async prepare() {
+      // Opening the app needs the click itself, before anything is awaited.
+      if (helper) controls.begin()
       await flush()
       cancelled = false
-      if (helper) controls.begin()
       const job = await api('admin/reviews', 'POST', { revision: revision() })
       if (helper) rememberTask('publish', job.job)
     },
@@ -154,8 +164,15 @@ export function publishControl({ flush, revision, onError, helper = false }) {
 
   let confirmed = null
   async function refresh() {
-    const wasBuilding = building(status?.job)
-    status = await api('admin/status')
+    const before = building(status?.job) && status.job.id
+    try {
+      status = await api('admin/status')
+      signedOut = false
+    } catch (e) {
+      signedOut = e.status === 401
+      if (signedOut) render()
+      throw e
+    }
     if (status.published && confirmed !== status.published) {
       const published = status.published
       try {
@@ -177,18 +194,38 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       watched = null
     }
     if (pending) {
-      if (wasBuilding && !building(job)) unseen = document.hidden
+      if (before === job.id && !building(job)) {
+        unseen = document.hidden
+        toast('공개 전 미리보기가 준비되었습니다.', {
+          action: { label: '열어 보기', onClick: () => run(actions.review) },
+          duration: 12000,
+        })
+      }
       watched = job.revision
       cancelled = false
     }
+    if (before && before === job?.id && job.status === '실패')
+      onError('결과를 만들지 못했습니다. 발행에서 이유를 확인하세요.')
     render()
     return status
   }
 
   function render() {
+    const view = JSON.stringify([
+      status,
+      revision(),
+      confirmed,
+      cancelled,
+      signedOut,
+      controls?.view,
+    ])
+    if (helper) showTitle()
+    if (view === shown) return
+    shown = view
     const key = classify(status, revision())
     const state = states[key]
     const badge =
+      (signedOut && ['로그인 필요', 'warning']) ||
       (controls?.stuck &&
         building(status.job) &&
         status.job.status === '대기' && ['도우미 필요', 'warning']) ||
@@ -198,12 +235,12 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       badge ? Badge({ label: badge[0], tone: badge[1] }) : '',
     )
     popover.refresh()
-    if (helper) showTitle()
   }
 
   // A bake takes minutes, so the browser tab says how far it is.
   function showTitle() {
-    const percent = building(status.job) ? controls.bakePercent : null
+    const percent =
+      building(status.job) && !signedOut ? controls.bakePercent : null
     document.title =
       (unseen
         ? '✓ 미리보기 준비됨 · '
@@ -227,15 +264,19 @@ export function publishControl({ flush, revision, onError, helper = false }) {
   }
   function helperText(key) {
     return {
-      idle: [
-        '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
-        controls.intro,
-      ]
-        .filter(Boolean)
-        .join(' '),
+      idle:
+        controls.usable &&
+        [
+          status.baked
+            ? '가구와 조명이 그대로라 금방 만듭니다.'
+            : '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
+          controls.intro,
+        ]
+          .filter(Boolean)
+          .join(' '),
       preparing:
         controls.working &&
-        '창을 닫아도 계속됩니다. 그동안 장면을 고치면 다시 만들어야 합니다.',
+        '창을 닫아도 계속됩니다. 글과 캐릭터는 고쳐도 되고, 가구나 조명을 고치면 다시 만들어야 합니다.',
       ready: '장면을 확인한 뒤 ‘이 결과 공개’를 누르세요.',
       publishing: '작업을 마치면 바로 공개됩니다.',
     }[key]
@@ -264,9 +305,37 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       return [
         el('p', { class: 'publish-panel__loading' }, '상태를 불러오는 중…'),
       ]
+    if (signedOut)
+      return el(
+        'div',
+        { class: 'publish-panel' },
+        el(
+          'header',
+          { class: 'publish-panel__head' },
+          el('strong', { class: 'publish-panel__title' }, '발행'),
+          StatusText({ label: '로그인이 만료되었습니다', tone: 'warning' }),
+        ),
+        building(status.job) &&
+          el(
+            'p',
+            {},
+            '맡긴 작업은 계속됩니다. 로그인하면 진행 상황이 보입니다.',
+          ),
+        Button({
+          label: '다시 로그인',
+          variant: 'primary',
+          wide: true,
+          onClick: () => signIn(),
+        }),
+      )
     const key = classify(status, revision())
     const state = states[key]
-    const [statusLabel, tone] = state.status
+    const idleHelper =
+      helper && status.job?.status === '대기' && !controls.available
+    const [statusLabel, tone] =
+      building(status.job) && idleHelper
+        ? ['도우미를 기다리는 중입니다', 'warning']
+        : state.status
     const busy = key === 'preparing' || key === 'publishing'
     const text = helper && helperText(key)
     // With a helper, the panel shows one main action: the connection step
@@ -356,8 +425,9 @@ export function publishControl({ flush, revision, onError, helper = false }) {
         'footer',
         { class: 'publish-panel__foot' },
         (key === 'live' || key === 'ready') &&
+          (!helper || controls.usable) &&
           Button({
-            label: '캐릭터 확인 후 다시 준비',
+            label: '다시 만들기',
             variant: 'link',
             onClick: () => run(actions.prepare),
           }),
@@ -376,13 +446,13 @@ export function publishControl({ flush, revision, onError, helper = false }) {
               onClick: () => run(restore),
             })
           : null,
-        el(
-          'small',
-          { class: 'publish-panel__version' },
-          (confirmed && confirmed === status.published
-            ? '공개 확인 · '
-            : '공개 확인 대기 · ') + (status.published || '').slice(0, 8),
-        ),
+        status.published &&
+          confirmed !== status.published &&
+          el(
+            'small',
+            { class: 'publish-panel__version' },
+            '방문자 화면에 반영하는 중',
+          ),
       ),
     )
   }

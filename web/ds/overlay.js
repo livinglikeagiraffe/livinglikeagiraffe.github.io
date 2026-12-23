@@ -1,4 +1,4 @@
-import { el, cx } from './dom.js'
+import { el, cx, renderKeepingFocus } from './dom.js'
 import { options, is, invariant } from './contract.js'
 import { IconButton } from './button.js'
 import { Icon } from './icon.js'
@@ -80,6 +80,7 @@ export function Popover(props) {
     ),
     role: o.role,
     'aria-label': o.label,
+    tabindex: -1,
     hidden: true,
   })
   const wrap = el(
@@ -112,7 +113,7 @@ export function Popover(props) {
   }
   const fill = () => {
     if (typeof o.content === 'function')
-      panel.replaceChildren(...[].concat(o.content(controller)).filter(Boolean))
+      renderKeepingFocus(panel, () => [].concat(o.content(controller)))
     else if (!panel.firstChild) panel.append(o.content)
   }
   const controller = Object.freeze({

@@ -1,179 +1,19 @@
-// The publish panel against a simulated helper in real Chrome. Every bridge
-// port is intercepted, so a helper installed on this computer is never asked.
-import {
-  createDecipheriv,
-  createHmac,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-import fs from 'node:fs'
+// The publish panel from the first installation to review and update.
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
-import { copyPreparedWorld } from './prepared-world.mjs'
-import {
-  bridgeOrigin,
-  bridgePort,
-  olderBridgeOrigins,
-  publisherVersion,
-} from '../shared/helper-connection.mjs'
+import { bridgePort, publisherVersion } from '../shared/helper-connection.mjs'
+import { helperStudio } from './helper-studio.mjs'
 
 const shots = process.argv[2]
-const root = fs.mkdtempSync(path.resolve('.world/browser-'))
-copyPreparedWorld(root)
-const key = randomUUID()
-const server = spawn(process.execPath, ['server/start.mjs', '--production'], {
-  env: { ...process.env, PORT: '0', RIRAGI_DATA: root, RIRAGI_ADMIN_KEY: key },
-  stdio: ['ignore', 'pipe', 'inherit'],
-})
-// An exception inside a route handler skips `finally`; never leave the server.
-process.on('exit', () => server.kill('SIGKILL'))
-const limit = setTimeout(() => {
-  console.error('75초 안에 끝나지 않았습니다.')
-  process.exit(1)
-}, 75000)
-let browser
+const studio = await helperStudio()
+const { origin, secret, browser, errors, bridge, cloud, request } = studio
 try {
-  const [line] = await once(server.stdout, 'data')
-  const origin = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
-  browser = await chromium.launch({
-    channel: 'chrome',
-    args: ['--enable-unsafe-swiftshader'],
-  })
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 850 },
-  })
-  const secret = randomBytes(32)
-  const errors = []
-  // `port` is where a helper listens; null means it is not running.
-  const bridge = {
-    port: null,
-    version: publisherVersion,
-    jobs: {},
-    runs: [],
-    asked: 0,
-  }
-  const cloud = { job: null, upload: false, published: 'live' }
-  const ticket = () =>
-    origin + '/api/helper/' + cloud.job.id + '#' + 'a'.repeat(64)
-
-  const bridges = [bridgeOrigin, ...olderBridgeOrigins]
-  await context.route((url) => bridges.includes(url.origin), async (route) => {
-    const url = new URL(route.request().url())
-    if (Number(url.port) !== bridge.port)
-      return route.abort('connectionrefused')
-    const data = route.request().postDataJSON()
-    const reply = (body) =>
-      route.fulfill({
-        json: body,
-        headers: { 'Access-Control-Allow-Origin': origin },
-      })
-    if (url.pathname === '/status') {
-      bridge.asked++
-      return reply({
-        proof: createHmac('sha256', secret)
-          .update(data.challenge)
-          .digest('hex'),
-        publisherVersion: bridge.version,
-        update: data.version === bridge.version ? undefined : bridge.update,
-        ...bridge.jobs[data.job],
-      })
-    }
-    const sealed = Buffer.from(data.sealed, 'base64')
-    const open = createDecipheriv('aes-256-gcm', secret, sealed.subarray(0, 12))
-    open.setAuthTag(sealed.subarray(-16))
-    const text =
-      open.update(sealed.subarray(12, -16), null, 'utf8') + open.final('utf8')
-    assert.equal(text, ticket())
-    bridge.runs.push(data.retry)
-    bridge.jobs[cloud.job.id] = {
-      stage: '조명 굽기',
-      bakePercent: 34,
-      minutesLeft: 8,
-    }
-    cloud.job.status = '베이크'
-    return reply({ stage: '조명 굽기' })
-  })
-  await context.route('**/api/admin/draft', async (route) => {
-    const response = await route.fetch()
-    if (!response.ok()) return route.fulfill({ response })
-    const body = await response.json()
-    return route.fulfill({ response, json: { ...body, publishing: 'helper' } })
-  })
-  await context.route('**/api/admin/status', (route) =>
-    route.fulfill({
-      json: {
-        published: cloud.published,
-        previous: false,
-        job: cloud.upload ? null : cloud.job,
-        helper:
-          !cloud.upload &&
-          cloud.job &&
-          ['대기', '베이크'].includes(cloud.job.status)
-            ? ticket()
-            : null,
-      },
-    }),
-  )
-  const request = (revision) => {
-    cloud.job = { id: randomUUID(), kind: 'review', revision, status: '대기' }
-    return cloud.job.id
-  }
-  await context.route('**/api/admin/reviews', (route) =>
-    route.fulfill({
-      json: { job: request(route.request().postDataJSON().revision) },
-    }),
-  )
-  await context.route('**/api/admin/reviews/cancel', (route) => {
-    assert.equal(route.request().postDataJSON().job, cloud.job.id)
-    cloud.job = null
-    return route.fulfill({ json: { ok: true } })
-  })
-  await context.route('**/api/admin/upload-status', (route) =>
-    route.fulfill({
-      json: cloud.upload
-        ? { id: cloud.job.id, status: cloud.job.status, helper: ticket() }
-        : {},
-    }),
-  )
-  await context.addInitScript(() => {
-    const status = Object.assign(new EventTarget(), { state: 'granted' })
-    const query = navigator.permissions.query.bind(navigator.permissions)
-    navigator.permissions.query = (d) =>
-      d.name === 'loopback-network' ? Promise.resolve(status) : query(d)
-    window.setLoopback = (state) => {
-      status.state = state
-      status.dispatchEvent(new Event('change'))
-    }
-  })
-  context.setDefaultTimeout(15000)
+  const context = await studio.newContext()
   const page = await context.newPage()
-  page.on('pageerror', (e) => errors.push(e.message))
-  const launches = []
-  const cdp = await context.newCDPSession(page)
-  await cdp.send('Page.enable')
-  cdp.on('Page.frameRequestedNavigation', ({ url }) => {
-    if (url.startsWith('giraffe-studio:')) launches.push(url)
-  })
-  await page.goto(origin + '/studio')
-  await page.getByLabel('관리자 키').fill(key)
-  await page.getByRole('button', { name: '스튜디오 열기' }).click()
-  const panel = page.getByRole('dialog', { name: '발행' })
-  const button = (name) => panel.getByRole('button', { name, exact: true })
-  const sees = (text) =>
-    panel
-      .getByText(text)
-      .first()
-      .waitFor({ timeout: 9000 })
-      .catch(async () => {
-        const shown = await panel.innerText()
-        assert.fail(text + ' 대신 보인 화면: ' + shown + JSON.stringify(bridge))
-      })
+  const { launches, cdp } = await studio.launchesOf(page)
+  await studio.signIn(page)
+  const { panel, button, press, sees } = studio.publishPanel(page)
   const prepare = button('비공개 미리보기 만들기')
-  // Chrome asks before opening an app, and that dialog swallows real clicks.
-  const press = (name) => button(name).dispatchEvent('click')
   let count = 0
   // One main action at a time, whatever the situation.
   async function look(name) {
@@ -328,7 +168,6 @@ try {
 
   // Chrome's own question appears only after the editor asks to connect.
   const fresh = await context.newPage()
-  fresh.on('pageerror', (e) => errors.push(e.message))
   await fresh.addInitScript(() => window.setLoopback('prompt'))
   bridge.asked = 0
   await fresh.goto(origin + '/studio')
@@ -356,11 +195,9 @@ try {
   if (shots) await files.screenshot({ path: path.join(shots, 'files.png') })
 
   assert.deepEqual(errors, [])
-  console.log('도우미 설치·연결·자동 시작·취소·재개·인계·업데이트·권한 차단 확인')
+  console.log(
+    '도우미 설치·연결·자동 시작·취소·재개·인계·업데이트·권한 차단 확인',
+  )
 } finally {
-  clearTimeout(limit)
-  await browser?.close()
-  server.kill()
-  await once(server, 'exit')
-  fs.rmSync(root, { recursive: true, force: true })
+  await studio.close()
 }

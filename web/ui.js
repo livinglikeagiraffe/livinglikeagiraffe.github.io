@@ -3,18 +3,35 @@
 // live in ./ds; import them from './ds/index.js'.
 import { brandName, el, IconButton, Spinner, Toolbar } from './ds/index.js'
 
+// A session ends after some hours. The studio decides whether to ask for the key
+// again right away; the request that found out is then sent once more.
+let signInAgain = async () => false
+export const onSignedOut = (handler) => {
+  signInAgain = handler
+}
+export async function withSession(path, method, send) {
+  const response = await send()
+  return response.status === 401 && (await signInAgain(path, method))
+    ? send()
+    : response
+}
+
 export async function api(path, method = 'GET', data, signal) {
   const raw = data instanceof File
-  const response = await fetch('/api/' + path, {
-    method,
-    signal,
-    headers: data
-      ? {
-          'Content-Type': raw ? 'application/octet-stream' : 'application/json',
-        }
-      : {},
-    body: raw ? data : data ? JSON.stringify(data) : undefined,
-  })
+  const response = await withSession(path, method, () =>
+    fetch('/api/' + path, {
+      method,
+      signal,
+      headers: data
+        ? {
+            'Content-Type': raw
+              ? 'application/octet-stream'
+              : 'application/json',
+          }
+        : {},
+      body: raw ? data : data ? JSON.stringify(data) : undefined,
+    }),
+  )
   if (!response.ok) {
     const reason = await response.json().catch(() => null)
     throw Object.assign(

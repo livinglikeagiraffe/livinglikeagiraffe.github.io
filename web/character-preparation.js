@@ -13,7 +13,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
     cloud &&
     helperControls('characters', {
       onError: (message) => show('error', message),
-      onChange: () => phase === 'waiting' && refresh(),
+      onChange: () => asked && refresh(),
     })
   const importing = new Set()
   let folderFiles = []
@@ -22,6 +22,9 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
     seen = '',
     revision = 0,
     retryRequested = false,
+    // The job that is not finished yet: its ticket, and whether it still waits.
+    asked = null,
+    drawn = '',
     pending
   const show = (next, text = '') => {
     if (phase === next && message === text) return
@@ -34,6 +37,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
     show('checking', '등록 파일 확인 중')
     const task = await api('admin/characters/prepare', 'POST', {})
     if (version !== revision) return
+    asked = null
     if (task.library || task.ready) {
       const library = task.library ?? (await api('admin/characters'))
       if (version !== revision) return
@@ -47,22 +51,26 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
       return
     }
     if (!cloud) throw Error('로컬 서버를 다시 시작한 뒤 최적화를 확인하세요.')
-    if (task.status === '최적화')
-      return show('working', '도우미가 캐릭터 파일을 최적화하는 중')
-    if (pairedHelper()) {
-      rememberTask('characters', task.id)
-      await controls.check(task.ticket, true)
+    const waiting = task.status === '대기'
+    if (waiting && pairedHelper()) rememberTask('characters', task.id)
+    asked = { ticket: task.ticket, waiting }
+    if (retry) controls.begin()
+    await controls.check(task.ticket, waiting)
+    if (version !== revision) return
+    if (retry && controls.error) {
+      await controls.check(task.ticket, waiting, true)
       if (version !== revision) return
-      if (retry && controls.error) {
-        rememberTask('characters', task.id)
-        await controls.check(task.ticket, true, true)
-        if (version !== revision) return
-      }
-      if (controls.error) return show('error', controls.error)
-      if (controls.available)
-        return show('working', '도우미에 최적화 작업을 요청했습니다.')
     }
-    show('waiting', '최적화 대기 · 도우미가 연결되면 이어집니다.')
+    if (controls.error) return show('error', controls.error)
+    show('working')
+  }
+
+  // The helper may stop, return or get further while the job stays the same.
+  async function follow() {
+    await controls.check(asked?.ticket, asked?.waiting)
+    if (pending || !asked) return
+    if (controls.error) return show('error', controls.error)
+    if (drawn !== controls.view) refresh()
   }
 
   function run(retry = false) {
@@ -99,15 +107,14 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
     observe(task, available) {
       if (!cloud || !task) return
       const key = JSON.stringify([task.id, task.status, available])
-      if (key === seen || pending) return
+      if (pending) return
+      if (key === seen) return asked && follow()
       seen = key
       if (task.status === '실패')
         return show(
           'error',
           task.error || '최적화 작업이 만료되었습니다. 다시 확인하세요.',
         )
-      if (task.status === '최적화')
-        return show('working', '도우미가 캐릭터 파일을 최적화하는 중')
       run()
     },
     panel(summary, importFolderFile) {
@@ -115,29 +122,28 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
       const count = summary
         ? '편집용 파일 ' + summary.ready + ' / ' + summary.total + '개 준비됨'
         : ''
+      const working = phase === 'working' && asked
+      if (cloud) drawn = controls.view
       return PropertyRow({
         label: '캐릭터 최적화',
         stack: true,
         children: [
-          StatusText({
-            label:
-              message ||
-              errors[0] ||
-              count ||
-              '자료실의 등록 파일을 점검할 수 있습니다.',
-            tone:
-              phase === 'error' || errors.length
-                ? 'danger'
-                : phase === 'waiting'
-                  ? 'warning'
-                  : 'neutral',
-          }),
+          !working &&
+            StatusText({
+              label:
+                message ||
+                errors[0] ||
+                count ||
+                '자료실의 등록 파일을 점검할 수 있습니다.',
+              tone: phase === 'error' || errors.length ? 'danger' : 'neutral',
+            }),
           message && count && el('small', {}, count),
-          Button({
-            label: '최적화 확인 및 실행',
-            disabled: phase === 'checking',
-            onClick: () => run(true),
-          }),
+          !working &&
+            Button({
+              label: '최적화 확인 및 실행',
+              disabled: phase === 'checking',
+              onClick: () => run(true),
+            }),
           folderFiles.length > 0 &&
             el(
               'small',
@@ -162,7 +168,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
               },
             }),
           ),
-          phase === 'waiting' && controls.panel({ refresh: () => run(true) }),
+          working && controls.panel({ ...asked, refresh: () => run(true) }),
         ].filter(Boolean),
       })
     },

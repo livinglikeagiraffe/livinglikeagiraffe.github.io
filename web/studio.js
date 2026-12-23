@@ -7,7 +7,7 @@ import {
 } from '../shared/source-lights.mjs'
 import { lightKinds } from '../shared/studio-lights.mjs'
 import './views/studio.css'
-import { app, api, stage } from './ui.js'
+import { app, api, onSignedOut, stage } from './ui.js'
 import {
   el,
   renderKeepingFocus,
@@ -351,11 +351,19 @@ export async function studio() {
       if (state === 'saved') publish.refresh().catch(() => {})
     },
   })
-  const flush = () => autosave.flush()
+  async function flush() {
+    try {
+      await autosave.flush()
+    } catch (e) {
+      if (autosave.state !== 'unauthorized' || !(await signIn())) throw e
+      await autosave.flush()
+    }
+  }
   const publish = publishControl({
     flush,
     revision: () => saved.id,
     onError: fail,
+    signIn,
     helper: cloud,
   })
 
@@ -572,26 +580,58 @@ export async function studio() {
     ),
   )
 
-  function resumeSave() {
-    const form = keyForm('로그인하고 저장', async () => {
-      dialog.close()
-      await flush().catch(() => {})
+  // ---- Session ----
+  // The one place that asks for the key again. Whatever was asked for meanwhile
+  // waits for the answer and then goes on.
+  let signedOut = false,
+    signingIn = null
+  function signIn() {
+    signingIn ??= new Promise((resolve) => {
+      let done = false
+      const saving = autosave.state === 'unauthorized'
+      const form = keyForm(saving ? '로그인하고 저장' : '로그인', () => {
+        done = true
+        dialog.close()
+      })
+      const dialog = Dialog({
+        title: '다시 로그인',
+        description:
+          saving
+            ? autosave.error
+            : '로그인이 만료되었습니다. 다시 로그인하면 하던 일이 이어집니다.',
+        size: 'sm',
+        children: [form],
+        onClose() {
+          signingIn = null
+          resolve(done)
+          if (!done) return
+          signedOut = false
+          renderSave()
+          if (autosave.state === 'unauthorized')
+            autosave.flush().catch(() => {})
+          publish.refresh().catch(() => {})
+        },
+      })
+      dialog.open()
+      form.querySelector('input').focus()
     })
-    const dialog = Dialog({
-      title: '다시 로그인',
-      description: autosave.error,
-      size: 'sm',
-      children: [form],
-    })
-    dialog.open()
-    form.querySelector('input').focus()
+    return signingIn
   }
+  // Saving and looking go on by themselves, so they only leave a button in the
+  // top bar instead of covering what someone is doing.
+  onSignedOut((path, method) => {
+    if (!path.startsWith('admin/')) return false
+    if (method !== 'GET' && path !== 'admin/draft') return signIn()
+    signedOut = true
+    renderSave()
+    return false
+  })
 
   function renderSave() {
     const s = autosave.state
     saveStatus.dataset.saveState = s
     saveStatus.title = autosave.error || '편집하면 초안에 자동으로 저장됩니다.'
-    if (saveStates[s]) {
+    if (saveStates[s] && !signedOut) {
       const [label, tone] = saveStates[s]
       saveStatus.replaceChildren(
         StatusText({ label, tone, pulse: s === 'saving' }),
@@ -599,9 +639,9 @@ export async function studio() {
     } else {
       const [label, onClick] = {
         conflict: ['다른 창에서 변경됨 · 다시 열기', reopen],
-        unauthorized: ['다시 로그인하고 저장', resumeSave],
+        unauthorized: ['다시 로그인하고 저장', signIn],
         error: ['저장 실패 · 다시 시도', () => flush().catch(() => {})],
-      }[s]
+      }[s] ?? ['다시 로그인', signIn]
       saveStatus.replaceChildren(
         Button({
           label,

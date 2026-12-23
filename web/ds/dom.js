@@ -18,10 +18,19 @@ export function el(tag, attrs = {}, ...children) {
 export const cx = (...names) => names.filter(Boolean).join(' ')
 
 // Re-render a container without losing the field the user is typing in or
-// tabbing to. Controls opt in by carrying a stable `data-key`.
+// tabbing to. Fields opt in by carrying a stable `data-key`; a button is found
+// again by its label, or else the container keeps the place.
+const labelOf = (node) => node.getAttribute('aria-label') || node.textContent
 export function renderKeepingFocus(container, build) {
   const active = document.activeElement
-  const key = container.contains(active) ? active.dataset.key : null
+  const inside = container.contains(active) && active !== container
+  const key = inside ? active.dataset.key : null
+  const label = inside && active.tagName === 'BUTTON' && labelOf(active)
+  const alike = () =>
+    [...container.querySelectorAll('button')].filter(
+      (node) => labelOf(node) === label,
+    )
+  const place = label ? alike().indexOf(active) : -1
   let range = null
   try {
     if (key && active.selectionStart != null)
@@ -30,8 +39,10 @@ export function renderKeepingFocus(container, build) {
     /* Number and color inputs have no text selection. */
   }
   container.replaceChildren(...build().filter(Boolean))
-  if (!key) return
-  const next = container.querySelector('[data-key="' + CSS.escape(key) + '"]')
+  if (!key && !label) return
+  const next = key
+    ? container.querySelector('[data-key="' + CSS.escape(key) + '"]')
+    : (alike()[place] ?? (container.hasAttribute('tabindex') && container))
   if (!next) return
   next.focus({ preventScroll: true })
   try {
