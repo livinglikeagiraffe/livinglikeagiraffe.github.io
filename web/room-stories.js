@@ -8,6 +8,7 @@ export const originals = [
     date: '2026.05.11',
     venue: '연희예술극장',
     summary: '감각을 깨우고, 마음에 쌓인 것을 비우다.',
+    cover: '/assets/projects/previews/sauna-bts/01-display.jpg',
   },
   {
     id: 'sports-day',
@@ -16,8 +17,12 @@ export const originals = [
     date: '2026.08.22',
     venue: '누부크',
     summary: '함께 움직이며, 새롭게 나를 찾는 시간.',
+    cover: '/assets/projects/previews/sports-photos/04-display.jpg',
   },
 ]
+/** A photo of the event, or the world itself for a page without one. */
+export const coverOf = (id) =>
+  originals.find((page) => page.id === id)?.cover ?? '/images/world.jpg'
 export function stories(layout) {
   const pages = new Map(originals.map((p) => [p.id, p]))
   for (const p of layout.pages) {

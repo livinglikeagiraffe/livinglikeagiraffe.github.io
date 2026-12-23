@@ -1,4 +1,4 @@
-import { stories, tourRooms } from './room-stories.js'
+import { coverOf, stories, tourRooms } from './room-stories.js'
 import { api, app, stage } from './ui.js'
 import {
   el,
@@ -30,9 +30,6 @@ async function draftPages() {
     return null
   }
 }
-const photo = (id) =>
-  id === 'mental-sauna' ? 'sauna' : id === 'sports-day' ? 'sports' : 'world'
-const coverSrc = (id) => '/images/' + photo(id) + '.jpg'
 
 // ---- Site header ----
 function header() {
@@ -71,7 +68,7 @@ function eventCard(p) {
     el(
       'div',
       { class: 'event-card__media' },
-      el('img', { src: coverSrc(p.id), alt: '', loading: 'lazy' }),
+      el('img', { src: coverOf(p.id), alt: '', loading: 'lazy' }),
     ),
     el(
       'div',
@@ -145,7 +142,7 @@ function detail(page) {
       ),
       el('img', {
         class: 'event-detail__cover',
-        src: coverSrc(page.id),
+        src: coverOf(page.id),
         alt: '',
       }),
       el('p', { class: 'prose' }, page.body),
@@ -346,7 +343,7 @@ async function visit(data, sceneModule) {
       p
         ? el('img', {
             class: 'place-card__media',
-            src: coverSrc(p.id),
+            src: coverOf(p.id),
             alt: '',
           })
         : '',

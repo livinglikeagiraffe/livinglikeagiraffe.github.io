@@ -603,6 +603,14 @@
     display: none;
   }
   @media (min-width: 761px) {
+    /* Cards share the height of the one with a photo; the rest sit centred. */
+    .tour-rail {
+      align-items: center;
+    }
+    .tour-info > svg {
+      inset-block: 0;
+      margin-block: auto;
+    }
     .tour-rail .tour-thumb {
       position: relative;
       display: block;
