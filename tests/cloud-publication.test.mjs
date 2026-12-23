@@ -25,6 +25,7 @@ import { publisherVersion } from '../shared/helper-connection.mjs'
 import { validateResult } from '../cloud/glb.mjs'
 import { workFor } from '../cloud/review-job.mjs'
 import { buildCharacter } from '../server/build-character.mjs'
+import { fakeBlender } from './fake-blender.mjs'
 
 function store(state) {
   const sqlite = new DatabaseSync(':memory:')
@@ -717,7 +718,7 @@ test('도우미가 만든 전달 파일만 검토·발행하고 기존 동작 ID
 })
 
 // A studio with one lamp, its editor and the helper that takes its jobs.
-async function bakery() {
+async function bakery(files) {
   const lamp = {
     id: 'l',
     room: 'r',
@@ -746,10 +747,16 @@ async function bakery() {
   const origin = 'https://studio.test'
   const send = (route, method, body, headers) =>
     onRequest({
-      env: { STUDIO: db },
+      env: { STUDIO: db, FILES: files },
       params: { path: route.split('/') },
-      request: new Request(origin + '/api/' + route, { method, body, headers }),
+      request: new Request(origin + '/api/' + route, {
+        method,
+        body,
+        headers,
+        duplex: 'half',
+      }),
     })
+  const login = { Cookie: 'riragi=' + token, Origin: origin }
   const admin = async (route, method, body) =>
     (
       await send(
@@ -757,8 +764,7 @@ async function bakery() {
         method,
         body instanceof Uint8Array ? body : body && JSON.stringify(body),
         {
-          Cookie: 'riragi=' + token,
-          Origin: origin,
+          ...login,
           'Content-Type':
             body instanceof Uint8Array
               ? 'application/octet-stream'
@@ -820,7 +826,10 @@ async function bakery() {
     nodes: [],
     buffers: [{ byteLength: 4 }],
   })
-  return { db, lamp, send, admin, state, edit, prepare, helper, blend, baked }
+  return {
+    ...{ db, lamp, send, login, admin, state, edit, prepare, helper },
+    ...{ blend, baked },
+  }
 }
 
 test('조명과 관계없는 수정은 굽기를 이어 가고 끝난 조명을 다시 쓴다', async () => {
@@ -915,9 +924,216 @@ test('굽는 동안 스튜디오가 배포되어도 시작한 도우미가 끝�
   assert.deepEqual(await running.round(), { ok: true, reused: true })
 })
 
+// An upload that takes a while; `during` happens after the studio began reading.
+function slowly(bytes, during) {
+  const middle = bytes.length >> 1
+  let begun = false
+  return new ReadableStream(
+    {
+      async pull(stream) {
+        if (!begun) {
+          begun = true
+          return stream.enqueue(new Uint8Array(bytes.subarray(0, middle)))
+        }
+        await during()
+        stream.enqueue(new Uint8Array(bytes.subarray(middle)))
+        stream.close()
+      },
+    },
+    { highWaterMark: 0 },
+  )
+}
+
+test('올리는 동안 자동 저장되어도 결과를 받고, 무효가 된 작업만 거절한다', async (t) => {
+  const bucket = memoryBucket()
+  const stored = []
+  const put = bucket.put
+  bucket.put = (name, bytes) => {
+    stored.push(name)
+    return put(name, bytes)
+  }
+  t.after(() => useLargeFiles(null))
+  const { db, lamp, admin, state, edit, prepare, helper, blend, baked } =
+    await bakery(bucket)
+  const { id: model } = await admin(
+    'characters/models',
+    'POST',
+    await riggedGiraffe(),
+  )
+  await edit({ characters: [{ id: 'a', model, wear: [], motion: model + '/Idle' }] })
+  let saves = 0
+  const save = () => edit({ pages: [{ id: 'p', title: '글 ' + ++saves }] })
+
+  const id = await prepare()
+  const { ask, headers } = await helper(id)
+  const { characters } = await ask('start', 'POST')
+  assert.ok(characters.length)
+  for (const { key, recipe } of characters) {
+    const file = await asset(db, 'character/' + recipe.source + '.glb')
+    const bytes = await buildCharacter(new Uint8Array(await file.arrayBuffer()), recipe)
+    assert.deepEqual(
+      await ask('characters/' + key + '/result', 'PUT', slowly(Buffer.from(bytes), save)),
+      { ok: true },
+    )
+  }
+  assert.deepEqual(await ask('blend', 'PUT', slowly(blend, save)), { ok: true })
+  // Running again on the new state does not send the large file twice.
+  assert.equal(stored.length, 1)
+  assert.deepEqual(await ask('result', 'PUT', slowly(baked, save)), { again: true })
+  assert.equal((await state()).draft.layout.pages[0].title, '글 ' + saves)
+  assert.equal((await state()).job.id, id)
+
+  // Someone else took the job over, changed the light or cancelled meanwhile.
+  await ask('start', 'POST')
+  const mine = headers['X-Publisher-Attempt']
+  assert.match(
+    (
+      await ask('blend', 'PUT', slowly(blend, async () => {
+        await (await helper(id)).ask('start', 'POST')
+      }))
+    ).error,
+    /이어받았습니다/,
+  )
+  assert.notEqual((await state()).job.attempt, mine)
+  const second = await helper(id)
+  await second.ask('start', 'POST')
+  const late = slowly(blend, () => edit({ lights: [{ ...lamp, energy: 5 }] }))
+  assert.match((await second.ask('blend', 'PUT', late)).error, /장면이 바뀌었습니다/)
+  assert.equal((await state()).job, null)
+  const third = await prepare()
+  const cancelled = await helper(third)
+  await cancelled.ask('start', 'POST')
+  const stop = slowly(blend, () => admin('reviews/cancel', 'POST', { job: third }))
+  assert.ok((await cancelled.ask('blend', 'PUT', stop)).error)
+  assert.equal((await state()).job.status, '취소')
+})
+
+test('관리자가 올리는 파일도 그사이의 자동 저장과 겹쳐 버려지지 않는다', async () => {
+  const { send, state, edit, blend, login } = await bakery()
+  const save = () => edit({ pages: [{ id: 'p', title: '글' }] })
+  const response = await send('admin/upload', 'POST', slowly(blend, save), login)
+  assert.equal(response.status, 202)
+  assert.equal((await state()).incoming.id, (await response.json()).id)
+  assert.equal((await state()).draft.layout.pages[0].title, '글')
+})
+
+test('직전 공개본 복원은 초안의 미리보기 작업을 그대로 두고 바로 발행만 멈춘다', async () => {
+  const { db, admin, state, prepare, helper } = await bakery()
+  const first = await prepare()
+  await (await helper(first)).round()
+  await admin('reviews/' + first + '/publish', 'POST')
+  // What was published is not the public scene any more.
+  await admin('restore', 'POST')
+  assert.equal((await state()).published.id, 'live')
+  assert.equal((await state()).job, null)
+
+  const id = await prepare()
+  const { ask, headers } = await helper(id)
+  await ask('start', 'POST')
+  await admin('restore', 'POST')
+  assert.equal((await state()).published.id, 'one')
+  assert.deepEqual(await ask('wanted', 'GET'), { ok: true })
+  assert.ok(headers['X-Publisher-Attempt'])
+  assert.equal((await (await helper(id)).round()).ok, true)
+  await admin('restore', 'POST')
+  assert.equal(reviewed(await state(), id).id, 'one')
+  assert.deepEqual(await admin('reviews/' + id + '/publish', 'POST'), { ok: true })
+  assert.equal((await state()).published.id, 'one')
+
+  // This one would replace the restored scene by itself.
+  const current = await world(db)
+  await commit(db, current.version, { ...current.state, job: null })
+  await admin('publish', 'POST', { revision: 'one' })
+  assert.equal((await state()).job.kind, 'publish')
+  await admin('restore', 'POST')
+  assert.equal((await state()).job, null)
+})
+
+test(
+  '도우미는 하는 일을 단계마다 알리고 구운 조명부터 보관한다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { send, admin, state, edit, prepare, baked } = await bakery()
+    const { load, root } = await fakeBlender(
+      t,
+      `[ "$1" = publish-handoff ] && cp "$(dirname "$0")/baked.glb" "$3/raw.glb"
+printf 'BLENDER-v402%080d' 0 > "$3/world.blend"
+`,
+    )
+    fs.writeFileSync(root + '/world/baked.glb', baked)
+    const { publish } = await load('helper/publish.mjs')
+    const original = globalThis.fetch
+    t.after(() => (globalThis.fetch = original))
+    t.mock.method(console, 'error', () => {})
+    let stages, calls, stop, older, onLight
+    globalThis.fetch = async (url, { method, body, headers }) => {
+      const action = new URL(url).pathname.split('/').pop()
+      calls.push([action, stages.at(-1)])
+      if (action === 'source') return new Response('BLENDER')
+      if (action === 'result') await onLight?.()
+      if (action === stop)
+        return Response.json({ error: '받을 수 없음' }, { status: 422 })
+      const answer = await send(
+        new URL(url).pathname.slice(5),
+        method,
+        body,
+        headers,
+      )
+      if (action !== 'start' || !older) return answer
+      // A studio from before this change says nothing about the light.
+      const { lightFirst, ...rest } = await answer.json()
+      assert.equal(lightFirst, true)
+      return Response.json(rest)
+    }
+    const run = async (options = {}) => {
+      stages = ['대기']
+      calls = []
+      ;({ stop, older, onLight } = options)
+      const id = await prepare()
+      const ticket =
+        'http://127.0.0.1/api/helper/' + id + '#' + (await state()).job.token
+      await publish(ticket, {
+        local: true,
+        onStage: (stage) => stages.push(stage),
+      })
+      assert.equal((await state()).job.status, '검토 가능')
+      return calls.map(([action]) => action)
+    }
+
+    await assert.rejects(run({ stop: 'blend' }), /받을 수 없음/)
+    assert.equal((await admin('status')).baked, true)
+    // Only the Blender file is made again.
+    assert.deepEqual(await run(), ['start', 'source', 'blend', 'reuse'])
+
+    await edit({ lights: [{ ...(await state()).draft.layout.lights[0], energy: 7 }] })
+    const order = await run({
+      onLight: () => edit({ pages: [{ id: 'p', title: '글' }] }),
+    })
+    assert.deepEqual(order, [
+      ...['start', 'source', 'result', 'blend', 'reuse'],
+      ...['start', 'source', 'blend', 'reuse'],
+    ])
+    for (const [action, stage] of calls) {
+      if (action === 'source') assert.match(stage, /내려받는 중/)
+      if (['result', 'blend'].includes(action)) assert.match(stage, /올리는 중/)
+    }
+
+    await edit({ lights: [{ ...(await state()).draft.layout.lights[0], energy: 8 }] })
+    assert.deepEqual(await run({ older: true }), [
+      ...['start', 'source', 'blend', 'result'],
+    ])
+  },
+)
+
 test('비교할 수 없는 조명이 든 파일은 검사에서 이유를 알리고 거절한다', async () => {
-  const { lamp, admin, state, send, blend, baked } = await bakery()
-  const submit = async (webLights) => {
+  const { lamp, admin, state, send, edit, blend } = await bakery()
+  const scene = glb({
+    asset: { version: '2.0' },
+    meshes: [{}],
+    nodes: [{ extras: { roomId: 'r' } }],
+    buffers: [{ byteLength: 4 }],
+  })
+  const submit = async (webLights, during = () => {}) => {
     const { id } = await admin('upload', 'POST', blend)
     const headers = {
       Authorization: 'Bearer ' + (await state()).incoming.token,
@@ -940,7 +1156,7 @@ test('비교할 수 없는 조명이 든 파일은 검사에서 이유를 알리
     const result = await send(
       'helper/' + id + '/result',
       'PUT',
-      Buffer.concat([length, model, baked]),
+      slowly(Buffer.concat([length, model, scene]), during),
       headers,
     )
     return (await result.json()).error
@@ -949,7 +1165,8 @@ test('비교할 수 없는 조명이 든 파일은 검사에서 이유를 알리
   assert.match(await submit([bright]), /‘창가 등’ 조명의 세기를 0~10000W로/)
   assert.match(await submit([{ ...bright, energy: -5 }]), /0~10000W로/)
   assert.match(await submit(Array(17).fill(lamp)), /16개까지/)
-  assert.doesNotMatch((await submit([{ ...bright, energy: 500 }])) ?? '', /조명/)
+  const save = () => edit({ pages: [{ id: 'p', title: '글' }] })
+  assert.equal(await submit([{ ...bright, energy: 500 }], save), undefined)
 })
 
 test('도우미의 기록과 겹친 요청은 최신 상태에서 다시 처리한다', async () => {

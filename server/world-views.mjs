@@ -42,3 +42,16 @@ export function publishedState(state, snapshot) {
     job: { ...state.job, status: '공개 완료' },
   }
 }
+
+/** Swaps the two public scenes. A preview is made from the draft alone, so it
+    goes on. A job that publishes by itself would undo this, and a finished one
+    describes a scene that is not public any more. */
+export function restoredState({ job, ...state }) {
+  const preview = job?.kind === 'review' && job.status !== '공개 완료'
+  return {
+    ...state,
+    published: state.previous,
+    previous: state.published,
+    job: preview ? job : null,
+  }
+}

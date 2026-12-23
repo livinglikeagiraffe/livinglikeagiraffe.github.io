@@ -419,7 +419,8 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       el(
         'footer',
         { class: 'publish-panel__foot' },
-        (key === 'live' || key === 'ready') &&
+        // Asking again while one is ready would only return that one.
+        key === 'live' &&
           (!helper || controls.usable) &&
           Button({
             label: '다시 만들기',

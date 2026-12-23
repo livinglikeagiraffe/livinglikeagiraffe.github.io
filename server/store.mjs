@@ -7,7 +7,7 @@ import {
   versionName,
   versionRecord,
 } from './draft-versions.mjs'
-import { publishedState } from './world-views.mjs'
+import { publishedState, restoredState } from './world-views.mjs'
 import { validate, seed } from './layout.mjs'
 
 import {
@@ -19,7 +19,7 @@ import {
   versionFile,
 } from './world-files.mjs'
 import { cachedLighting } from './baked-lighting.mjs'
-import { initialAsset } from './visitor-asset.mjs'
+import { assetKey, initialAsset } from './visitor-asset.mjs'
 
 export function conflict(message) {
   return Object.assign(Error(message), { status: 409 })
@@ -31,6 +31,7 @@ export class WorldStore {
   #file = path.join(root, 'state.json')
   #state
   #castAvailable
+  #bakes = new Set()
   constructor(castAvailable = () => true) {
     this.#castAvailable = castAvailable
     if (fs.existsSync(this.#file)) this.#state = json(this.#file)
@@ -60,6 +61,19 @@ export class WorldStore {
   #save(next) {
     put(this.#file, next)
     this.#state = structuredClone(next)
+    this.#stopUnwanted()
+  }
+  #active(id) {
+    return this.#state.job?.id === id && building(this.#state.job)
+  }
+  // A bake may outlive its job: as long as the draft keeps that light, the next
+  // request finds it finished. Otherwise it only keeps others waiting.
+  #stopUnwanted() {
+    for (const bake of this.#bakes)
+      if (!this.#active(bake.id) && bake.light !== assetKey(this.#state.draft)) {
+        this.#bakes.delete(bake)
+        bake.stop.abort(conflict('가구나 조명이 바뀌어 굽기를 멈췄습니다.'))
+      }
   }
   get state() {
     return structuredClone(this.#state)
@@ -158,7 +172,9 @@ export class WorldStore {
     })
     // The worker can complete only this request. The authoritative snapshot and
     // destination never cross the callback boundary.
-    const active = () => this.#state.job?.id === id && building(this.#state.job)
+    const active = () => this.#active(id)
+    const bake = { id, light: assetKey(draft), stop: new AbortController() }
+    this.#bakes.add(bake)
     const status = (status, error) => {
       this.#save({
         ...this.#state,
@@ -168,6 +184,9 @@ export class WorldStore {
     return {
       id,
       isCurrent: active,
+      signal: bake.stop.signal,
+      // The worker calls this once it is done with the request, however it ended.
+      end: () => this.#bakes.delete(bake),
       snapshot: structuredClone(draft),
       stage: (next, percent) => {
         if (!active()) return
@@ -252,11 +271,6 @@ export class WorldStore {
   }
   restore() {
     if (!this.#state.previous) throw conflict('복원할 이전 공개본이 없습니다.')
-    this.#save({
-      ...this.#state,
-      published: this.#state.previous,
-      previous: this.#state.published,
-      job: null,
-    })
+    this.#save(restoredState(this.#state))
   }
 }

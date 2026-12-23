@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as wait } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { fakeBlender } from './fake-blender.mjs'
 
 test(
   'Mac helper launches its bundled interpreter and worker from another checkout',
@@ -146,5 +147,62 @@ test(
     await wait(3000)
     running.child.kill('SIGCONT')
     await running
+  },
+)
+
+test(
+  'Blender가 멈춘 이유는 할 일로 알리고 원래 정보는 기록에 남긴다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { root, load } = await fakeBlender(
+      t,
+      `case "$1" in
+  killed) echo 'native trace' >&2; kill -KILL $$ ;;
+  crashed) exit 11 ;;
+  refused) echo 'ValueError: 방 기준점이 없습니다.' >&2; exit 1 ;;
+esac
+`,
+    )
+    const log = t.mock.method(console, 'error', () => {})
+    const { blender } = await load('server/blender.mjs')
+    const source = path.join(root, 'source.blend')
+    await fs.writeFile(source, '')
+    const fails = async (mode, message) => {
+      await assert.rejects(blender(mode, source, path.join(root, mode)), {
+        message,
+      })
+      return log.mock.calls.at(-1)?.arguments.join(' ') ?? ''
+    }
+    const advice = /^(?!.*SIGKILL).*다른 프로그램을 닫고 다시 시도하세요/
+    const logged = await fails('killed', advice)
+    assert.match(logged, /killed/)
+    assert.match(logged, /SIGKILL/)
+    assert.match(logged, /native trace/)
+    assert.match(await fails('crashed', advice), /11/)
+    await fails('refused', /방 기준점이 없습니다/)
+  },
+)
+
+test(
+  '멈추라고 한 Blender가 끝난 뒤에 돌아온다',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const { root, load } = await fakeBlender(
+      t,
+      'echo $$ > "$3/pid"\nexec sleep 30\n',
+    )
+    const { blender } = await load('server/blender.mjs')
+    const source = path.join(root, 'source.blend')
+    await fs.writeFile(source, '')
+    const stop = new AbortController()
+    const out = path.join(root, 'out')
+    const running = blender('studio', source, out, undefined, stop.signal)
+    const pid = async () =>
+      Number(await fs.readFile(path.join(out, 'pid'), 'utf8').catch(() => 0))
+    while (!(await pid())) await wait(20)
+    const worker = await pid()
+    stop.abort(Error('그만'))
+    await assert.rejects(running, /그만/)
+    assert.throws(() => process.kill(worker, 0), { code: 'ESRCH' })
   },
 )

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import {
   bridgeOrigin,
@@ -113,4 +114,60 @@ test('상황마다 편집자가 할 일을 하나로 정한다', () => {
   ]
   for (const [state, facts] of cases)
     assert.equal(linkState({ ...base, ...facts }), state, JSON.stringify(facts))
+})
+
+test('준비된 미리보기는 열기만 권하고, 공개한 뒤에는 다시 만들 수 있다', async (t) => {
+  // The panel as plain data: what each component was asked to show.
+  const stubs = {
+    '../ds/index.js': `
+      const part = (type) => (o) => ({ type, ...o })
+      export const [Badge, Button, Callout, StatusText, Steps] =
+        ['Badge', 'Button', 'Callout', 'StatusText', 'Steps'].map(part)
+      export const el = (tag, attrs, ...children) =>
+        ({ tag, children, append() {}, replaceChildren() {} })
+      export const Popover = ({ content }) => (globalThis.panel = content,
+        { element: el('div'), refresh() {}, close() {} })
+      export const confirmDialog = async () => true, toast = () => {}`,
+    '../ui.js': `
+      export const session = { ended: false, subscribe() {} }
+      export const api = async (path) =>
+        path === 'admin/status' ? globalThis.status : { id: 'live' }`,
+    './preview.js': 'export const previewReview = () => {}',
+    './helper-controls.js': `
+      export const rememberTask = () => {}
+      export const helperControls = () =>
+        ({ usable: true, available: true, check: async () => {} })`,
+  }
+  const hooks = registerHooks({
+    resolve: (name, context, next) =>
+      context.parentURL?.endsWith('/web/studio/publish.js') && stubs[name]
+        ? {
+            url: 'data:text/javascript,' + encodeURIComponent(stubs[name]),
+            shortCircuit: true,
+          }
+        : next(name, context),
+  })
+  globalThis.document = { title: '', addEventListener() {} }
+  t.after(() => {
+    hooks.deregister()
+    for (const name of ['document', 'panel', 'status']) delete globalThis[name]
+  })
+  const { publishControl } = await import('../web/studio/publish.js')
+  const buttons = (node) =>
+    node?.type === 'Button'
+      ? [node.label]
+      : (node?.children ?? []).flat().flatMap(buttons)
+  for (const helper of [true, false]) {
+    const control = publishControl({ helper, revision: () => 'draft' })
+    globalThis.status = {
+      published: 'live',
+      job: { id: 'j', kind: 'review', revision: 'draft', status: '검토 가능' },
+    }
+    await control.refresh()
+    assert.ok(buttons(globalThis.panel()).includes('공개 전 미리보기 열기'))
+    assert.ok(!buttons(globalThis.panel()).includes('다시 만들기'))
+    globalThis.status = { published: 'draft', job: null }
+    await control.refresh()
+    assert.ok(buttons(globalThis.panel()).includes('다시 만들기'))
+  }
 })

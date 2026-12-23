@@ -38,14 +38,16 @@ export class Jobs {
   #schedule(ticket, sheet) {
     if (ticket.snapshot)
       this.#enqueue(async () => {
-        if (!ticket.isCurrent()) return
         try {
+          if (!ticket.isCurrent()) return
           const cast = await this.prepareCast(ticket.snapshot.layout, sheet)
           if (!ticket.isCurrent()) return
-          await bakeLighting(ticket.snapshot, ticket.stage)
+          await bakeLighting(ticket.snapshot, ticket.stage, ticket.signal)
           ticket.complete(cast)
         } catch (error) {
           ticket.fail(error)
+        } finally {
+          ticket.end()
         }
       })
     return ticket.id

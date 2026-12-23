@@ -46,9 +46,27 @@ async function perform(task, claimWaiting, onStage) {
     kind,
     publication,
     reuseLighting,
+    // Missing from a studio that takes the light only after the Blender file.
+    lightFirst,
     characters = [],
   } = await task.start(claimWaiting)
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'giraffe-publish-'))
+  // The light took longest to make, so it is safe before anything else is sent.
+  async function submit(light) {
+    onStage('완성된 파일 올리는 중')
+    const sendLight = async () =>
+      request('result', 'PUT', await fs.readFile(light))
+    if (light && lightFirst) await sendLight()
+    await request(
+      'blend',
+      'PUT',
+      await fs.readFile(path.join(work, 'world.blend')),
+    )
+    const end = await (light && !lightFirst
+      ? sendLight()
+      : request('reuse', 'POST'))
+    return (await end.json()).again
+  }
   try {
     for (const [index, { key, recipe }] of characters.entries()) {
       signal.throwIfAborted()
@@ -64,6 +82,9 @@ async function perform(task, claimWaiting, onStage) {
       await request('result', 'PUT')
       return false
     }
+    onStage(
+      kind === 'inspect' ? '올린 파일 내려받는 중' : 'Blender 원본 내려받는 중',
+    )
     const source = path.join(work, 'source.blend')
     await fs.writeFile(
       source,
@@ -97,9 +118,8 @@ async function perform(task, claimWaiting, onStage) {
       return false
     } else if (reuseLighting) {
       onStage('기존 조명 사용 · Blender 파일 준비 중')
-      const blend = await exportHandoff(snapshot, source, work, signal)
-      await request('blend', 'PUT', await fs.readFile(blend))
-      return (await (await request('reuse', 'POST')).json()).again
+      await exportHandoff(snapshot, source, work, signal)
+      return await submit()
     } else {
       const output = await renderVisitor(
         snapshot,
@@ -117,14 +137,7 @@ async function perform(task, claimWaiting, onStage) {
         signal,
         true,
       )
-      onStage('완성된 파일 올리는 중')
-      await request(
-        'blend',
-        'PUT',
-        await fs.readFile(path.join(work, 'world.blend')),
-      )
-      const result = await request('result', 'PUT', await fs.readFile(output))
-      return (await result.json()).again
+      return await submit(output)
     }
   } finally {
     await fs.rm(work, { recursive: true, force: true })

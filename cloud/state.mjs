@@ -131,6 +131,8 @@ function fileRows(db, name, bytes, version, from = 0, to = bytes.length) {
 // same names; the D1 transaction still decides which state references them.
 // The binding is deployment configuration, identical for every request.
 let bucket = null
+// Which file already went there, for a request that has to run again.
+const uploaded = new WeakMap()
 export function useLargeFiles(binding) {
   bucket = binding ?? null
 }
@@ -143,7 +145,10 @@ export const largeFileLimit = 96 * 1024 * 1024
 export async function commit(db, version, state, file, setting, records = []) {
   if (file && largeFile(file.name)) {
     // Content outlives a failed commit only until the next draft save sweeps it.
-    await bucket.put(file.name, file.bytes)
+    if (uploaded.get(file.bytes) !== file.name) {
+      await bucket.put(file.name, file.bytes)
+      uploaded.set(file.bytes, file.name)
+    }
     return commitWorld(db, version, state, null, setting, records)
   }
   if (file && blobName.test(file.name) && file.bytes.length > 16 * 1024 * 1024)

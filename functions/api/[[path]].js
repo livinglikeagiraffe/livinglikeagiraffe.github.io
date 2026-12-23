@@ -33,6 +33,7 @@ import {
   editorView,
   visitorView,
   publishedState,
+  restoredState,
 } from '../../server/world-views.mjs'
 import {
   asset,
@@ -76,7 +77,13 @@ function characterBuildStatus(task) {
   return { id: task.id, status: active(task) || !task.token ? task.status : '실패', error: task.error }
 }
 const limit = 16 * 1024 * 1024
+// A request can be read once but may run more than once.
+const received = new WeakMap()
 async function body(req, maximum) {
+  if (!received.has(req)) received.set(req, await receive(req, maximum))
+  return received.get(req)
+}
+async function receive(req, maximum) {
   if (Number(req.headers.get('Content-Length')) > maximum)
     reject(413, '파일이 너무 큽니다.')
   const reader = req.body?.getReader()
@@ -190,6 +197,8 @@ async function helper(db, req, route, current) {
       attempt,
       characters,
       reuseLighting: !!work.reuseAsset,
+      // A helper that knows this sends the light before the Blender file.
+      lightFirst: true,
       kind: j.kind,
       publication: state.published.id,
       snapshot: inspecting ? undefined : state.draft,
@@ -259,14 +268,19 @@ async function helper(db, req, route, current) {
   }
   if (action === 'result' && req.method === 'PUT' && j.status === '베이크') {
     const bytes = await body(req, limit)
-    if (!j.blend) reject(409, '이 개정의 Blender 파일을 먼저 제출하세요.')
     const model = await catalog(db, state.draft.model)
     validateResult(bytes, model.rooms, state.draft.layout.items)
     const hash = digest(bytes)
     // Kept first and by itself: whatever happens next, this light is not baked
     // again.
-    const kept = { ...state, baked: { bakeKey: j.bakeKey, asset: hash } }
+    const kept = {
+      ...state,
+      baked: { bakeKey: j.bakeKey, asset: hash },
+      job: { ...j, reuseAsset: hash },
+    }
     await commit(db, version, kept, { name: 'baked/' + hash, bytes })
+    // The Blender file and `reuse` follow. Older helpers sent that file already.
+    if (!j.blend) return json({ kept: true })
     return finishJob(db, { state: kept, version: version + 1 }, hash)
   }
   reject(404, '작업을 찾을 수 없습니다.')
@@ -590,12 +604,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   }
   if (route === 'admin/restore' && method === 'POST') {
     if (!state.previous) reject(409, '직전 공개본이 없습니다.')
-    await commit(db, version, {
-      ...state,
-      published: state.previous,
-      previous: published,
-      job: null,
-    })
+    await commit(db, version, restoredState(state))
     return json({ ok: true })
   }
   reject(404, '이 클라우드 스튜디오에서 제공되지 않는 요청입니다.')
@@ -603,16 +612,15 @@ async function handle({ request: req, env, params, waitUntil, next }) {
 
 export async function onRequest(ctx) {
   const { env, params, waitUntil, next } = ctx
-  // The helper and an editor often write at the same moment. The one who came
-  // second wrote nothing, so a small request simply runs again on the new state.
-  // The helper repeats its own uploads.
-  const small = ctx.request.headers.get('Content-Type') === 'application/json'
+  // The helper and an editor often write at the same moment, and a draft is saved
+  // many times while a large file arrives. The one who came second wrote nothing,
+  // so the request runs again with what it already sent: every check is made on
+  // the new state, and a job that is no longer wanted is refused there.
   for (let round = 0; ; round++)
     try {
-      const request = small ? ctx.request.clone() : ctx.request
-      return await handle({ request, env, params, waitUntil, next })
+      return await handle({ request: ctx.request, env, params, waitUntil, next })
     } catch (e) {
-      if (e.retry && small && round < 5) continue
+      if (e.retry && round < 5) continue
       return failure(e)
     }
 }

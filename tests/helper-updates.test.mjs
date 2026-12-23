@@ -152,14 +152,21 @@ test('설치는 한 번에 하나만 하고 앞 사람이 끝나면 이어진다
   assert.deepEqual(order, ['first', 'second'])
 })
 
-test('굽는 속도로 남은 시간을 짐작하고 단계가 바뀌면 다시 잰다', () => {
-  let time = 0
-  const job = progress(() => time)
+test('굽는 속도로 남은 시간을 짐작하고 단계가 바뀌면 다시 잰다', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] })
+  const { timers } = t.mock
+  const pass = (seconds) => {
+    for (; seconds > 0; seconds -= 5) timers.tick(5000)
+  }
+  const job = progress()
   job.at('조명 굽기', 2)
-  time = 60000
+  pass(60)
   job.at('조명 굽기', 4)
   assert.equal(job.view.minutesLeft, undefined)
-  time = 300000
+  pass(120)
+  // The computer sleeps: the clock goes on and nothing here runs.
+  timers.setTime(Date.now() + 8 * 3600000)
+  pass(120)
   job.at('조명 굽기', 12)
   assert.deepEqual(job.view, {
     stage: '조명 굽기',
@@ -171,9 +178,11 @@ test('굽는 속도로 남은 시간을 짐작하고 단계가 바뀌면 다시 
 })
 
 test('잠깐 끊긴 연결은 다시 시도하고 필요 없어진 작업은 멈춘다', async (t) => {
+  t.mock.method(console, 'error', () => {})
   const answers = {
     start: [[200, { attempt: 'mine' }]],
     result: [[503, {}], 'cut', [200, {}]],
+    source: ['half', [200, {}]],
     wanted: [[200, {}], 'cut', [403, { error: '장면이 바뀌었습니다.' }]],
   }
   const seen = []
@@ -182,6 +191,10 @@ test('잠깐 끊긴 연결은 다시 시도하고 필요 없어진 작업은 멈
     seen.push([action, req.headers['x-publisher-attempt']])
     const answer = answers[action].shift()
     if (answer === 'cut') return req.socket.destroy()
+    if (answer === 'half') {
+      res.writeHead(200, { 'Content-Length': 100 })
+      return res.write('x', () => res.socket.destroy())
+    }
     res.writeHead(answer[0], { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(answer[1]))
   })
@@ -197,8 +210,30 @@ test('잠깐 끊긴 연결은 다시 시도하고 필요 없어진 작업은 멈
   await task.start(true)
   await task.request('result', 'PUT', Buffer.from('baked'))
   assert.equal(seen.filter(([action]) => action === 'result').length, 3)
+  assert.deepEqual(await (await task.request('source', 'GET')).json(), {})
   if (!task.signal.aborted) await once(task.signal, 'abort')
   assert.throws(() => task.signal.throwIfAborted(), /장면이 바뀌었습니다/)
   assert.ok(seen.slice(1).every(([, attempt]) => attempt === 'mine'))
   task.close()
+})
+
+test('연결하지 못하면 할 일을 알려 주고 원래 오류는 기록에 남긴다', async (t) => {
+  const log = t.mock.method(console, 'error', () => {})
+  const server = http.createServer((req) => req.socket.destroy())
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const task = studioTask(
+    origin + '/api/helper/' + randomUUID() + '#' + 'a'.repeat(64),
+    origin,
+    { delays: [1] },
+  )
+  const advice = { message: /인터넷 연결.*다시 시도하세요/ }
+  await assert.rejects(task.start(true), advice)
+  await assert.rejects(task.request('result', 'PUT', Buffer.from('a')), advice)
+  assert.match(
+    log.mock.calls.map((call) => call.arguments.join(' ')).join(),
+    /fetch failed/,
+  )
 })

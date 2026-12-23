@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
+import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
@@ -54,23 +55,28 @@ export async function blender(
 
 // Counts only the time this computer was awake. After a sleep the clock jumps,
 // though neither this process nor the worker had a chance to do anything.
-function awakeTimer(patience, onEnd) {
-  const tick = Math.min(patience / 10, 30000)
-  let waited = 0,
+export function awakeClock(tick, onTick = () => {}) {
+  let awake = 0,
     last = Date.now()
-  const timer = setInterval(() => {
+  function elapsed() {
     const now = Date.now()
-    if (now - last < 2 * tick) waited += now - last
+    if (now - last < 2 * tick) awake += now - last
     last = now
-    if (waited >= patience) onEnd()
-  }, tick)
+    return awake
+  }
+  const timer = setInterval(() => onTick(elapsed()), tick)
   return {
+    elapsed,
     restart() {
-      waited = 0
+      awake = 0
     },
     stop: () => clearInterval(timer),
   }
 }
+const awakeTimer = (patience, onEnd) =>
+  awakeClock(Math.min(patience / 10, 30000), (waited) => {
+    if (waited >= patience) onEnd()
+  })
 
 async function reportingPercent(dir, work, onPercent) {
   // Keep reading our own file descriptor across the sandbox boundary on both OSes.
@@ -108,13 +114,31 @@ async function reportingPercent(dir, work, onPercent) {
   }
 }
 
+// What a person can do about it; the log keeps the rest.
+function failure({ code, signal, stderr = '' }, tooLarge) {
+  if (tooLarge)
+    return '장면이 커서 Blender의 메모리가 부족합니다. 가구나 큰 이미지를 줄인 뒤 다시 시도하세요.'
+  const reasons = stderr
+    .trim()
+    .split('\n')
+    .filter((line) => /Error:|오류|실패/.test(line))
+    .slice(-2)
+  if (!signal && reasons.length)
+    return 'Blender 작업을 마치지 못했습니다 · ' + reasons.join(' · ')
+  return signal || typeof code === 'number'
+    ? 'Blender가 갑자기 종료되었습니다. 다른 프로그램을 닫고 다시 시도하세요.'
+    : 'Blender를 시작하지 못했습니다. 컴퓨터를 다시 시작한 뒤 다시 시도하세요.'
+}
+
 async function runBlender(mode, source, dir, input, signal) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'riragi-job-'))
+  let running,
+    tooLarge = false
   try {
     const args = [worker, mode, path.resolve(source), path.resolve(dir)]
     if (input) args.push(path.resolve(input))
     if (process.platform === 'win32') {
-      await exec(
+      running = exec(
         path.join(runtime, 'Giraffe Studio.exe'),
         ['--worker', path.resolve(dir), ...args],
         {
@@ -123,6 +147,7 @@ async function runBlender(mode, source, dir, input, signal) {
           signal,
         },
       )
+      await running
       return
     }
     if (process.platform !== 'darwin')
@@ -139,7 +164,7 @@ async function runBlender(mode, source, dir, input, signal) {
       '(deny file-write* (require-all ' +
       except([dir, tmp]) +
       '(require-not (literal "/dev/null"))))'
-    const running = exec(
+    running = exec(
       '/usr/bin/sandbox-exec',
       ['-p', policy, python, ...args],
       {
@@ -165,8 +190,10 @@ async function runBlender(mode, source, dir, input, signal) {
           '-p',
           String(running.child.pid),
         ])
-        if (Number(stdout.trim()) > 6 * 1024 * 1024)
+        if (Number(stdout.trim()) > 6 * 1024 * 1024) {
+          tooLarge = true
           running.child.kill('SIGKILL')
+        }
       } catch {
         /* The worker has already exited. */
       }
@@ -177,18 +204,18 @@ async function runBlender(mode, source, dir, input, signal) {
       clearInterval(watch)
     }
   } catch (e) {
+    // An abort answers before the process is gone. It may still be writing, and
+    // the next worker needs its memory.
+    const { child } = running ?? {}
+    if (child?.pid && child.exitCode === null && child.signalCode === null)
+      await once(child, 'exit')
     signal.throwIfAborted()
-    if (process.env.RIRAGI_DEBUG) console.error(e.stderr?.slice(-6000))
-    const detail =
-      (e.stderr || '')
-        .trim()
-        .split('\n')
-        .filter((line) => /Error:|오류|실패/.test(line))
-        .slice(-2)
-        .join(' · ') ||
-      e.signal ||
-      '작업자 시작 실패'
-    throw Error('Blender ' + mode + ' 처리 실패 · ' + detail)
+    console.error(
+      'Blender ' + mode,
+      e.signal ?? e.code ?? e.message,
+      e.stderr?.slice(-6000) ?? '',
+    )
+    throw Error(failure(e, tooLarge))
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
