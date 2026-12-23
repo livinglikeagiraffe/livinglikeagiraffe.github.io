@@ -722,7 +722,8 @@ async function bakery() {
     id: 'l',
     room: 'r',
     position: [0, 1, 0],
-    color: '#fff',
+    label: '등',
+    color: '#ffffff',
     energy: 1,
   }
   const draft = {
@@ -819,7 +820,7 @@ async function bakery() {
     nodes: [],
     buffers: [{ byteLength: 4 }],
   })
-  return { db, lamp, admin, state, edit, prepare, helper, blend, baked }
+  return { db, lamp, send, admin, state, edit, prepare, helper, blend, baked }
 }
 
 test('조명과 관계없는 수정은 굽기를 이어 가고 끝난 조명을 다시 쓴다', async () => {
@@ -912,6 +913,42 @@ test('굽는 동안 스튜디오가 배포되어도 시작한 도우미가 끝�
   await running.ask('blend', 'PUT', blend)
   assert.deepEqual(await running.ask('result', 'PUT', baked), { again: true })
   assert.deepEqual(await running.round(), { ok: true, reused: true })
+})
+
+test('비교할 수 없는 조명이 든 파일은 검사에서 이유를 알리고 거절한다', async () => {
+  const { lamp, admin, state, send, blend, baked } = await bakery()
+  const submit = async (webLights) => {
+    const { id } = await admin('upload', 'POST', blend)
+    const headers = {
+      Authorization: 'Bearer ' + (await state()).incoming.token,
+      'X-Publisher-Version': publisherVersion,
+    }
+    const start = await send('helper/' + id + '/start', 'POST', null, headers)
+    headers['X-Publisher-Attempt'] = (await start.json()).attempt
+    const model = Buffer.from(
+      JSON.stringify({
+        handoff: 'live',
+        rooms: [{ id: 'r', label: '방' }],
+        items: [],
+        sourceLights: [],
+        options: {},
+        webLights,
+      }),
+    )
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(model.length)
+    const result = await send(
+      'helper/' + id + '/result',
+      'PUT',
+      Buffer.concat([length, model, baked]),
+      headers,
+    )
+    return (await result.json()).error
+  }
+  const bright = { ...lamp, label: '창가 등', energy: 20000 }
+  assert.match(await submit([bright]), /‘창가 등’ 조명의 세기를 10000W 이하로/)
+  assert.match(await submit(Array(17).fill(lamp)), /16개까지/)
+  assert.doesNotMatch((await submit([{ ...bright, energy: 500 }])) ?? '', /조명/)
 })
 
 test('도우미의 기록과 겹친 요청은 최신 상태에서 다시 처리한다', async () => {

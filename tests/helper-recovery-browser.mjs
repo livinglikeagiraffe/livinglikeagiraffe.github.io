@@ -148,6 +148,10 @@ try {
   bridge.jobs[cloud.job.id].bakePercent = 80
   cloud.signedOut = false
   await files.getByText('조명 굽기 · 80%').waitFor()
+  // A file that cannot be compared says so instead of standing at 80%.
+  cloud.job.status = '검토 가능'
+  await files.getByText('비교할 수 없는 파일').waitFor()
+  assert.equal(await files.getByText('조명 굽기').count(), 0)
   await files.getByRole('button', { name: '닫기' }).dispatchEvent('click')
   cloud.upload = false
 

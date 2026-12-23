@@ -1,4 +1,4 @@
-import { api } from './ui.js'
+import { api, session } from './ui.js'
 import { Button, PropertyRow, StatusText, el } from './ds/index.js'
 import {
   helperControls,
@@ -15,6 +15,7 @@ export function characterPreparation({ cloud, applyLibrary, refresh }) {
       onError: (message) => show('error', message),
       onChange: () => asked && refresh(),
     })
+  if (cloud) session.subscribe(() => asked && refresh())
   const importing = new Set()
   let folderFiles = []
   let phase = 'idle',

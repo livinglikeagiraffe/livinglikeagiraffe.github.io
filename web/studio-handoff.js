@@ -108,6 +108,7 @@ export function openHandoff({
     },
   })
   let incoming,
+    refused = null,
     timer,
     checkNumber = 0
   let checked = null
@@ -234,13 +235,24 @@ export function openHandoff({
       invalidateInspection()
     }
     if (!candidate && incoming?.status === '검토 가능') {
-      const result = await api('admin/compare/' + incoming.id)
+      if (refused?.id !== incoming.id) await compareUpload(number)
       if (!dialog.isOpen || number !== checkNumber) return
+    }
+    render()
+  }
+  async function compareUpload(number) {
+    try {
+      const result = await api('admin/compare/' + incoming.id)
+      if (number !== checkNumber) return
       candidate = result
       choices = {}
       replacements = {}
+    } catch (e) {
+      // Only a lost connection or session passes. The studio refusing this file
+      // is the answer, and it stands in the dialog.
+      if (!(e.status < 500) || e.status === 401) throw e
+      refused = { id: incoming.id, reason: e.message }
     }
-    render()
   }
   async function compare() {
     invalidateInspection()
@@ -473,6 +485,9 @@ export function openHandoff({
 
   function render() {
     const layout = draft()
+    const problem =
+      incoming &&
+      (refused?.id === incoming.id ? refused.reason : incoming.error)
     renderKeepingFocus(dialog.body, () => [
       Steps({
         label: 'Blender 인계 단계',
@@ -525,9 +540,7 @@ export function openHandoff({
                     refresh: checkUpload,
                   }),
                 ),
-              cloud &&
-                incoming?.error &&
-                el('p', { role: 'alert' }, incoming.error),
+              problem && el('p', { role: 'alert' }, problem),
             ),
           },
           {

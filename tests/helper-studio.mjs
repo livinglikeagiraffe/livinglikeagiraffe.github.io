@@ -182,9 +182,16 @@ export async function helperStudio() {
     await serve('upload-status', (route) =>
       route.fulfill({
         json: cloud.upload
-          ? { id: cloud.job.id, status: cloud.job.status, helper: ticket() }
+          ? {
+              id: cloud.job.id,
+              status: cloud.job.status,
+              helper: cloud.job.status === '검토 가능' ? null : ticket(),
+            }
           : {},
       }),
+    )
+    await serve('compare/*', (route) =>
+      route.fulfill({ status: 400, json: { error: '비교할 수 없는 파일' } }),
     )
     await context.addInitScript(() => {
       const status = Object.assign(new EventTarget(), { state: 'granted' })

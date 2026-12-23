@@ -7,6 +7,8 @@ import { prepareHandoff, requireHandoffInspection } from '../server/prepare-hand
 import { characterListing } from './characters.mjs'
 import { editorView } from '../server/world-views.mjs'
 import { validateResult } from './glb.mjs'
+import { studioLights } from '../server/layout.mjs'
+import { lightLimit } from '../shared/studio-lights.mjs'
 
 export function checkBlend(bytes) {
   // Blender writes plain, gzip, or Zstandard-compressed project files.
@@ -143,6 +145,22 @@ export async function uploadedScene(db, current, req, route, io) {
   return json({ ...editorView(next, fileModel), publishing: 'helper' })
 }
 
+// Blender lets an artist go beyond what the studio can edit and compare.
+function requireStudioLights(lights) {
+  const [issue] = studioLights.safeParse(lights).error?.issues ?? []
+  if (!issue) return
+  if (lights.length > lightLimit)
+    reject(422, `웹 조명은 ${lightLimit}개까지 쓸 수 있습니다. 파일에는 ${lights.length}개가 있습니다.`)
+  const light = lights[issue.path[0]]
+  const name = light?.label ?? light?.id ?? '웹 조명'
+  reject(
+    422,
+    issue.path[1] === 'energy'
+      ? `‘${name}’ 조명의 세기를 10000W 이하로 낮춰 다시 올리세요.`
+      : `‘${name}’ 조명에 스튜디오가 쓸 수 없는 값이 있습니다(${issue.path.slice(1).join('.')}). Blender에서 고쳐 다시 올리세요.`,
+  )
+}
+
 export async function inspectResult(db, current, req, io) {
   const { state, version } = current
   const incoming = availableImport(state)
@@ -165,6 +183,7 @@ export async function inspectResult(db, current, req, io) {
     !model.options
   )
     reject(422, '파일의 방과 가구 정보를 확인하세요.')
+  requireStudioLights(model.webLights ?? [])
   const glb = bytes.subarray(4 + length)
   if (glb.length > io.limit) reject(413, '검토용 모델이 16 MiB를 넘었습니다.')
   validateResult(glb, model.rooms, model.items)
