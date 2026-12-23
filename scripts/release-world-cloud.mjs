@@ -9,7 +9,6 @@
 // swaps the world. Requires an R2 bucket bound to the Pages project as FILES.
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { catalog, modelDir, buildDir, root } from '../server/world-files.mjs'
 import { studioFile, buildStudioAsset } from '../server/studio-asset.mjs'
@@ -17,9 +16,15 @@ import { buildVisitorAsset } from '../server/visitor-asset.mjs'
 import { exportHandoff } from '../server/blend-handoff.mjs'
 import { validate } from '../server/layout.mjs'
 import { versionRecord } from '../server/draft-versions.mjs'
+import {
+  BUCKET,
+  DATABASE,
+  fileStatements,
+  quote,
+  rows,
+  wrangler,
+} from './cloud-database.mjs'
 
-const BUCKET = 'giraffe-files'
-const DATABASE = 'giraffe-studio'
 const [model] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const execute = process.argv.includes('--execute')
 if (!model || !fs.existsSync(path.join(modelDir(model), 'source.blend')))
@@ -27,13 +32,7 @@ if (!model || !fs.existsSync(path.join(modelDir(model), 'source.blend')))
     '사용법: node scripts/release-world-cloud.mjs <모델 ID> [--execute]',
   )
 
-const wrangler = (...args) =>
-  execFileSync('npx', ['--yes', 'wrangler@4.167.0', ...args], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  })
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'"
 
 const out = path.join(
   root,
@@ -41,18 +40,7 @@ const out = path.join(
   new Date().toISOString().replace(/[:.]/g, '-'),
 )
 fs.mkdirSync(out, { recursive: true })
-const [{ results }] = JSON.parse(
-  wrangler(
-    'd1',
-    'execute',
-    DATABASE,
-    '--remote',
-    '--json',
-    '--command',
-    'SELECT version,data FROM world WHERE id=1',
-  ),
-)
-const { version, data } = results[0]
+const [{ version, data }] = rows('SELECT version,data FROM world WHERE id=1')
 const remote = JSON.parse(data)
 if (remote.job?.token && remote.job.deadline > Date.now())
   throw Error('운영 스튜디오에서 진행 중인 작업이 끝난 뒤 다시 실행하세요.')
@@ -95,16 +83,7 @@ const next = {
 
 const sql = []
 const line = (s) => sql.push(s + ';')
-function file(name, bytes) {
-  for (let start = 0, part = 0; start < bytes.length; start += 48000, part++)
-    line(
-      'INSERT OR IGNORE INTO files VALUES (' +
-        [name, part, bytes.subarray(start, start + 48000).toString('base64')]
-          .map(quote)
-          .join(',') +
-        ')',
-    )
-}
+const file = (name, bytes) => sql.push(...fileStatements(name, bytes))
 file('editor/' + model, editor)
 file('baked/' + published.asset, visitor)
 line(

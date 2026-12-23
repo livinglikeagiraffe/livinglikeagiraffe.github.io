@@ -235,6 +235,8 @@ v25의 이전 공개 GLB에 한해 공개 API가 저장소에 포함된 보정�
 
 기존 D1을 버전 기록 지원 코드로 갱신할 때는 배포 전에 `npx wrangler@4 d1 execute giraffe-studio --remote --file=cloud/schema.sql`로 테이블과 인덱스를 추가한다.
 
+편집용 월드 파일은 .blend를 올릴 때 한 번 만들어진다. 굽는 방식(`world/`)을 고친 뒤 이미 올린 월드에도 적용하려면 코드를 배포하고 `node scripts/refresh-cloud-editor.mjs --execute`를 실행한다. 클라우드의 원본 .blend로 다시 구워 그 파일만 바꾸고, 초안·버전 기록·공개본은 그대로 둔다. `--execute`를 빼면 `.world/releases/`에 교체용 `refresh.sql`과 되돌리기용 `restore.sql`만 만든다.
+
 운영자는 로컬 초기 데이터에서 `node scripts/seed-cloud.mjs`로 D1 가져오기 파일과 권한이 제한된 `.world/cloud-editor-key`를 생성한다. 초기 가져오기는 새 데이터베이스에 한 번만 한다. `npx wrangler@4 d1 execute giraffe-studio --remote --file=.world/cloud-seed.sql`로 가져온 뒤 `node scripts/backfill-blends.mjs --remote`로 기존 개정의 .blend를 준비한다. Mac의 Xcode 명령줄 도구와 Go 1.23 이상으로 두 도우미를 패키징한다. Go가 PATH에 없으면 `GO_BINARY`에 실행 파일의 절대 경로를 지정한다. `npm run build:cloud`와 `npx wrangler@4 pages deploy dist --branch main`으로 배포한다. GitHub Actions의 `Deploy Cloudflare Pages`는 `main` 푸시 시 macOS에서 같은 빌드를 실행한 뒤 기존 Pages 프로젝트에 배포한다. 저장소 Actions 변수 `CLOUDFLARE_ACCOUNT_ID`와 시크릿 `CLOUDFLARE_API_TOKEN`(해당 계정의 Cloudflare Pages 편집 권한)이 필요하다. 데이터와 비밀 키는 배포 디렉터리 밖에 둔다.
 
 ## 스튜디오 편집
