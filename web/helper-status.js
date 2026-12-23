@@ -1,5 +1,6 @@
-// Only released bridge addresses can be checked. An older bridge answers a
-// pairing challenge but never receives a job ID or a run request.
+// Only released bridge addresses can be checked. The current one also hears which
+// version this studio needs and updates itself to it. A bridge from before v13
+// cannot; it answers a pairing challenge and never receives a job.
 import {
   bridgeOrigin,
   olderBridgeOrigins,
@@ -39,7 +40,7 @@ export async function pairedStatus(secret, job, post) {
       return error?.name === 'TimeoutError' ? busy : null
     }
   }
-  const current = await ask(bridgeOrigin, { job })
+  const current = await ask(bridgeOrigin, { job, version: publisherVersion })
   if (current === busy) return busy
   if (current)
     return {
@@ -53,7 +54,8 @@ export async function pairedStatus(secret, job, post) {
 
 // Names the one situation the editor is in. `attempt` is what they last asked
 // for: 'install', 'start', 'pair' (open the installed app once more so it hands
-// over its key), or 'missed' when a start or pair got no answer in time.
+// over its key), or 'missed' when that got no answer in time. 'update' covers the
+// moment in which an updating helper restarts and does not answer.
 export function linkState({
   found,
   checked,
@@ -68,6 +70,8 @@ export function linkState({
   if (!browserSupported) return 'browser'
   if (permission === 'denied') return 'blocked'
   if (secret && permission === 'prompt') return 'permission'
+  if (found?.status.update?.error) return 'updateFailed'
+  if (found?.status.update || attempt === 'update') return 'updating'
   if (attempt === 'install') return 'installing'
   if (found) return 'outdated'
   if (attempt === 'start') return 'starting'

@@ -77,6 +77,7 @@ try {
           .update(data.challenge)
           .digest('hex'),
         publisherVersion: bridge.version,
+        update: data.version === bridge.version ? undefined : bridge.update,
         ...bridge.jobs[data.job],
       })
     }
@@ -87,7 +88,11 @@ try {
       open.update(sealed.subarray(12, -16), null, 'utf8') + open.final('utf8')
     assert.equal(text, ticket())
     bridge.runs.push(data.retry)
-    bridge.jobs[cloud.job.id] = { stage: '조명 굽기', bakePercent: 34 }
+    bridge.jobs[cloud.job.id] = {
+      stage: '조명 굽기',
+      bakePercent: 34,
+      minutesLeft: 8,
+    }
     cloud.job.status = '베이크'
     return reply({ stage: '조명 굽기' })
   })
@@ -121,6 +126,11 @@ try {
       json: { job: request(route.request().postDataJSON().revision) },
     }),
   )
+  await context.route('**/api/admin/reviews/cancel', (route) => {
+    assert.equal(route.request().postDataJSON().job, cloud.job.id)
+    cloud.job = null
+    return route.fulfill({ json: { ok: true } })
+  })
   await context.route('**/api/admin/upload-status', (route) =>
     route.fulfill({
       json: cloud.upload
@@ -174,35 +184,54 @@ try {
       })
   }
 
+  // One button from the start: asking for the preview installs what it needs,
+  // and the request waits for the helper.
   await page.getByRole('button', { name: '발행', exact: true }).click()
-  await sees('처음 한 번, 도우미를 설치하세요')
-  assert.equal(await prepare.count(), 0)
+  await sees(/처음 한 번만 도우미를 설치합니다/)
   await look('absent')
-
   const download = page.waitForEvent('download')
-  await button('Mac용 도우미 받기').click()
+  await prepare.click()
   assert.match((await download).url(), /giraffe-publisher-mac\.zip/)
-  await sees('도우미가 열리기를 기다리는 중')
+  await sees('도우미를 설치하세요')
+  await sees('연결되면 바로 시작합니다.')
   await look('installing')
 
-  // The launcher opens its own tab; the first one continues by itself.
+  // The launcher opens its own tab, which closes itself; the first one goes on.
   bridge.port = bridgePort
-  const second = await context.newPage()
-  await second.goto(origin + '/studio#helper=' + secret.toString('hex'))
-  await second.getByRole('heading', { name: '도우미를 연결했습니다' }).waitFor()
-  assert.equal(new URL(second.url()).hash, '')
-  if (shots)
-    await second.screenshot({ path: path.join(shots, 'second-tab.png') })
-  await second.close()
+  const system = await browser.newBrowserCDPSession()
+  const { targetInfo } = await cdp.send('Target.getTargetInfo')
+  // A tab from outside the browser starts with this address, unlike newPage().
+  const opened = context.waitForEvent('page')
+  await system.send('Target.createTarget', {
+    url: origin + '/studio#helper=' + secret.toString('hex'),
+    browserContextId: targetInfo.browserContextId,
+  })
+  const second = await opened
+  if (!second.isClosed()) await second.waitForEvent('close')
   await page.bringToFront()
-  await sees('도우미 연결됨')
-  await prepare.waitFor()
-  await look('ready')
+  await sees('조명 굽기 · 34% · 약 8분 남음')
+  assert.match(await page.title(), /^34% · /)
+  assert.deepEqual(bridge.runs, [false])
 
-  // One click asks for the preview and turns the helper on.
+  // Cancelling returns to the start without blaming an edit.
+  page.once('dialog', (dialog) => dialog.accept())
+  await button('만들기 취소').hover()
+  await page.mouse.down()
+  // The panel redraws every three seconds, also while a button is held.
+  await page.waitForTimeout(3500)
+  await page.mouse.up()
+  await prepare.waitFor()
+  assert.equal(await panel.getByText('취소되었습니다').count(), 0)
+  await look('ready')
+  bridge.runs = []
+
+  // The same click also turns on a helper that is off.
   bridge.port = null
-  await sees(/꺼져 있는 도우미도 함께 켭니다/)
-  await look('off')
+  const off = Date.now() + 9000
+  while (bridge.asked && Date.now() < off) {
+    bridge.asked = 0
+    await page.waitForTimeout(3500)
+  }
   await prepare.click()
   await sees('도우미를 켜는 중')
   assert.deepEqual(launches, ['giraffe-studio://start'])
@@ -222,9 +251,22 @@ try {
   await sees('조명 굽기 · 34%')
   assert.deepEqual(bridge.runs, [false, true])
 
-  // Reviewing needs no helper, so a stopped one is not mentioned.
+  // Reviewing needs no helper, so a stopped one is not mentioned. Someone in
+  // another tab sees on this one that the result is ready.
   bridge.port = null
+  const hide = (hidden) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        value: hidden,
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  await hide(true)
   cloud.job.status = '검토 가능'
+  await page.waitForFunction(() => document.title.startsWith('✓ '))
+  await hide(false)
+  assert.equal(await page.title(), 'Living Like A Giraffe')
   await button('공개 전 미리보기').waitFor()
   assert.equal(await panel.getByRole('group', { name: '도우미' }).count(), 0)
   await look('review')
@@ -243,21 +285,43 @@ try {
   await sees('조명 굽기 · 34%')
   assert.deepEqual(bridge.runs, [false, true, true])
 
-  // A helper several releases old is running on its own port.
+  // A helper from before v13 has to be replaced by hand once.
   cloud.job = null
   Object.assign(bridge, { port: 49732, version: '5' })
-  await sees('도우미를 업데이트하세요')
-  await sees('설치된 버전은 v5, 필요한 버전은 v' + publisherVersion)
-  assert.equal(await prepare.count(), 0)
+  await sees(/이번 한 번만 새로 설치합니다/)
   await look('outdated')
 
+  // Later ones update themselves; a request made meanwhile just waits.
+  Object.assign(bridge, {
+    port: bridgePort,
+    version: '12.5',
+    update: { stage: 'Blender를 내려받는 중' },
+    jobs: {},
+    runs: [],
+  })
+  await panel.getByText(/이번 한 번만/).waitFor({ state: 'hidden' })
+  await press('비공개 미리보기 만들기')
+  await sees('도우미를 업데이트하는 중')
+  await sees('Blender를 내려받는 중')
+  await look('updating')
+  bridge.update = { error: '인터넷 연결을 확인하세요.' }
+  await sees('도우미를 업데이트하지 못했습니다')
+  bridge.update = { stage: '설치를 확인하는 중' }
+  await sees('설치를 확인하는 중')
+  bridge.port = null
+  await page.waitForTimeout(2500)
+  await sees('도우미를 업데이트하는 중')
   Object.assign(bridge, { port: bridgePort, version: publisherVersion })
-  await sees('도우미 연결됨')
+  await sees('조명 굽기 · 34% · 약 8분 남음')
+  assert.deepEqual(bridge.runs, [false])
+
+  cloud.job = null
+  await prepare.waitFor()
   await page.evaluate(() => window.setLoopback('denied'))
   await sees('브라우저가 도우미 연결을 막고 있습니다')
   await look('blocked')
   await page.evaluate(() => window.setLoopback('granted'))
-  await sees('도우미 연결됨')
+  await prepare.waitFor()
 
   if (shots) await page.screenshot({ path: path.join(shots, 'studio.png') })
   await page.close()
@@ -269,10 +333,13 @@ try {
   bridge.asked = 0
   await fresh.goto(origin + '/studio')
   await fresh.getByRole('button', { name: '발행', exact: true }).click()
-  await fresh.getByText('도우미 연결을 허용하세요').waitFor()
+  await fresh.getByText(/브라우저가 물으면 ‘허용’을 누르세요/).waitFor()
   assert.equal(bridge.asked, 0)
-  await fresh.getByRole('button', { name: '도우미 연결', exact: true }).click()
-  await fresh.getByText('도우미 연결됨').waitFor()
+  bridge.runs = []
+  await fresh.getByRole('button', { name: '비공개 미리보기 만들기' }).click()
+  await fresh.getByText('약 8분 남음').waitFor()
+  assert.deepEqual(bridge.runs, [false])
+  cloud.job = null
   await fresh.keyboard.press('Escape')
 
   // The Blender dialog mentions the helper only once a file is waiting for it.
@@ -284,12 +351,12 @@ try {
   request('upload')
   cloud.upload = true
   await files.getByRole('button', { name: '이 컴퓨터에서 처리' }).click()
-  await files.getByText('조명 굽기 · 34%').waitFor()
+  await files.getByText('약 8분 남음').waitFor()
   assert.deepEqual(bridge.runs, [false])
   if (shots) await files.screenshot({ path: path.join(shots, 'files.png') })
 
   assert.deepEqual(errors, [])
-  console.log('도우미 설치·연결·자동 시작·재개·인계·업데이트·권한 차단 확인')
+  console.log('도우미 설치·연결·자동 시작·취소·재개·인계·업데이트·권한 차단 확인')
 } finally {
   clearTimeout(limit)
   await browser?.close()

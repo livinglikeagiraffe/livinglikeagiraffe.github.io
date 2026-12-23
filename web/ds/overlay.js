@@ -90,7 +90,22 @@ export function Popover(props) {
   )
   o.trigger.setAttribute('aria-haspopup', o.role)
   o.trigger.setAttribute('aria-expanded', 'false')
-  let isOpen = false
+  let isOpen = false,
+    pressed = false,
+    stale = false
+  // Replacing a button between press and release would swallow the click.
+  panel.addEventListener('pointerdown', () => {
+    pressed = true
+    const release = () =>
+      setTimeout(() => {
+        removeEventListener('pointerup', release)
+        removeEventListener('pointercancel', release)
+        pressed = false
+        if (stale) controller.refresh()
+      })
+    addEventListener('pointerup', release)
+    addEventListener('pointercancel', release)
+  })
   const entry = {
     contains: (target) => wrap.contains(target),
     close: ({ restoreFocus } = {}) => controller.close({ restoreFocus }),
@@ -132,7 +147,8 @@ export function Popover(props) {
     },
     /** Rebuilds the panel content while it is open. */
     refresh() {
-      if (isOpen) fill()
+      stale = pressed
+      if (isOpen && !pressed) fill()
     },
   })
   o.trigger.addEventListener('click', () => controller.toggle())

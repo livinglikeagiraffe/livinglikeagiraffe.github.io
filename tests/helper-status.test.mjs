@@ -28,6 +28,7 @@ test('현재 도우미를 우선하고 이전 포트들에는 버전 확인만 �
     true,
   )
   assert.equal(calls.length, 1)
+  assert.equal(calls[0].data.version, publisherVersion)
   current = false
   const legacy = await pairedStatus(secret.toString('hex'), 'job', post)
   assert.equal(legacy.compatible, false)
@@ -83,6 +84,7 @@ test('상황마다 편집자가 할 일을 하나로 정한다', () => {
     browserSupported: true,
   }
   const old = { compatible: false, status: { publisherVersion: '5' } }
+  const renewing = (update) => ({ compatible: false, status: { update } })
   const cases = [
     ['ready', { found: { compatible: true }, attempt: 'install' }],
     ['checking', { checked: false }],
@@ -96,6 +98,9 @@ test('상황마다 편집자가 할 일을 하나로 정한다', () => {
     ['installing', { secret: null, attempt: 'install' }],
     ['outdated', { found: old }],
     ['installing', { found: old, attempt: 'install' }],
+    ['updating', { found: renewing({ stage: '확인' }) }],
+    ['updating', { attempt: 'update' }],
+    ['updateFailed', { found: renewing({ error: '끊김' }), attempt: 'update' }],
     ['permission', { permission: 'prompt' }],
     ['permission', { permission: 'prompt', attempt: 'install' }],
     ['blocked', { permission: 'denied' }],

@@ -7,6 +7,8 @@ import { el } from './ds/index.js'
 
 const pairing = 'giraffe.studio.helper'
 const agent = navigator.userAgent
+// Chrome tells an Intel Mac apart, which cannot run the helper, after a moment.
+let intel = false
 export const system = /Windows/.test(agent)
   ? 'windows'
   : /Macintosh/.test(agent)
@@ -19,7 +21,7 @@ const downloads = {
   windows: '/downloads/giraffe-publisher-windows.exe?v=' + publisherVersion,
 }
 // How long an answer may take. Pairing waits for a person to press a button.
-const patience = { start: 20000, pair: 90000, install: Infinity }
+const patience = { start: 20000, pair: 90000, update: 60000, install: Infinity }
 
 // The launcher opens /studio#helper=<key>. Keep the key and drop it from the URL.
 const fragment = /^#helper=([0-9a-f]{64})$/.exec(location.hash)
@@ -63,7 +65,7 @@ const current = () =>
     secret: secret(),
     permission: permissionState(),
     attempt,
-    system,
+    system: intel ? null : system,
     browserSupported,
   })
 let last = current()
@@ -74,6 +76,15 @@ function settle() {
   last = next
   for (const listener of listeners) listener(next)
 }
+
+if (system === 'mac')
+  navigator.userAgentData
+    ?.getHighEntropyValues(['architecture'])
+    .then(({ architecture }) => {
+      intel = architecture === 'x86'
+      settle()
+    })
+    .catch(() => {})
 
 async function post(origin, route, value, patienceMs = 4500) {
   const response = await fetch(origin + route, {
@@ -107,7 +118,9 @@ async function check(job) {
     found = result === busy ? null : result
     reached ||= !!found
     checked = true
-    settle()
+    // Keep asking through the restart that ends an update.
+    if (found?.status.update?.stage) begin('update')
+    else settle()
   }
   return result?.compatible ? result.status : null
 }
@@ -151,6 +164,11 @@ function pair() {
   location.assign('giraffe-studio://open')
   begin('pair')
 }
+function security() {
+  location.assign(
+    'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security',
+  )
+}
 function install() {
   el('a', { href: downloads[system], download: '' }).click()
   begin('install')
@@ -171,11 +189,14 @@ async function run(ticket, retry) {
   return post(bridgeOrigin, '/run', { sealed, retry })
 }
 
-// Another tab received the key from the launcher.
+// Another tab received the key from the launcher. Someone who asked for that here
+// expects the browser's question now and need not press anything for it.
 addEventListener('storage', (event) => {
   if (event.key !== pairing || !event.newValue) return
+  const asked = attempt !== null
   attempt = null
-  check()
+  if (asked && permissionState() === 'prompt') connect()
+  else check()
 })
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && checked && last !== 'ready') check()
@@ -188,12 +209,12 @@ export const helperLink = Object.freeze({
   get paired() {
     return !!secret()
   },
-  get installedVersion() {
-    return found?.status.publisherVersion
+  get update() {
+    return found?.status.update
   },
   check,
   run,
-  actions: Object.freeze({ connect, start, pair, install }),
+  actions: Object.freeze({ connect, start, pair, install, security }),
   subscribe(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)

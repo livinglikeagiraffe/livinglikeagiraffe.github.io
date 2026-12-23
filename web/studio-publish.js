@@ -87,7 +87,14 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     })
   let status = null,
     watched = null,
-    cancelled = false
+    cancelled = false,
+    // The result became ready while the editor was in another tab.
+    unseen = false
+  const title = document.title
+  document.addEventListener('visibilitychange', () => {
+    unseen &&= document.hidden
+    if (helper && status) showTitle()
+  })
   const badgeSlot = el('span', { class: 'publish-badge' })
   const trigger = Button({
     label: '발행',
@@ -115,7 +122,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     async prepare() {
       await flush()
       cancelled = false
-      if (helper) controls.wake()
+      if (helper) controls.begin()
       const job = await api('admin/reviews', 'POST', { revision: revision() })
       if (helper) rememberTask('publish', job.job)
     },
@@ -123,6 +130,11 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       popover.close()
       await previewReview(status.job.id, refresh)
     },
+  }
+  async function cancel() {
+    if (!confirm('만들고 있는 결과를 취소할까요?')) return
+    watched = null
+    await api('admin/reviews/cancel', 'POST', { job: status.job.id })
   }
   async function direct() {
     if (!confirm('구운 결과를 확인하지 않고 처리가 끝나는 즉시 공개할까요?'))
@@ -142,6 +154,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
 
   let confirmed = null
   async function refresh() {
+    const wasBuilding = building(status?.job)
     status = await api('admin/status')
     if (status.published && confirmed !== status.published) {
       const published = status.published
@@ -164,6 +177,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       watched = null
     }
     if (pending) {
+      if (wasBuilding && !building(job)) unseen = document.hidden
       watched = job.revision
       cancelled = false
     }
@@ -184,15 +198,25 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       badge ? Badge({ label: badge[0], tone: badge[1] }) : '',
     )
     popover.refresh()
+    if (helper) showTitle()
+  }
+
+  // A bake takes minutes, so the browser tab says how far it is.
+  function showTitle() {
+    const percent = building(status.job) ? controls.bakePercent : null
+    document.title =
+      (unseen
+        ? '✓ 미리보기 준비됨 · '
+        : Number.isInteger(percent)
+          ? percent + '% · '
+          : '') + title
   }
 
   // Only making a preview needs this computer. Reviewing, publishing and
   // restoring happen on the server, so those screens never mention the helper.
   function helperStep(key) {
     if (['idle', 'failed'].includes(key))
-      return controls.usable && !controls.available
-        ? null
-        : controls.panel({ refresh })
+      return controls.usable ? null : controls.panel({ refresh })
     if (['preparing', 'publishing'].includes(key))
       return controls.panel({
         ticket: status.helper,
@@ -203,12 +227,15 @@ export function publishControl({ flush, revision, onError, helper = false }) {
   }
   function helperText(key) {
     return {
-      idle: controls.off
-        ? '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다. 꺼져 있는 도우미도 함께 켭니다.'
-        : '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
+      idle: [
+        '이 컴퓨터에서 조명을 구워 방문자에게 보일 장면을 만듭니다.',
+        controls.intro,
+      ]
+        .filter(Boolean)
+        .join(' '),
       preparing:
         controls.working &&
-        '창을 닫아도 계속됩니다. 끝나면 미리보기를 열 수 있습니다.',
+        '창을 닫아도 계속됩니다. 그동안 장면을 고치면 다시 만들어야 합니다.',
       ready: '장면을 확인한 뒤 ‘이 결과 공개’를 누르세요.',
       publishing: '작업을 마치면 바로 공개됩니다.',
     }[key]
@@ -335,6 +362,13 @@ export function publishControl({ flush, revision, onError, helper = false }) {
             onClick: () => run(actions.prepare),
           }),
         !helper && directButton,
+        helper &&
+          busy &&
+          Button({
+            label: '만들기 취소',
+            variant: 'link',
+            onClick: () => run(cancel),
+          }),
         status.previous
           ? Button({
               label: '직전 공개본 복원',
@@ -357,6 +391,9 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     element: popover.element,
     refresh,
     close: () => popover.close(),
+    get making() {
+      return building(status?.job)
+    },
     get helperAvailable() {
       return !!controls?.available
     },

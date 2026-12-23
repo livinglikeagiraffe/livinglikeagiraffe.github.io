@@ -1,5 +1,4 @@
-import { Button, el, StatusText } from './ds/index.js'
-import { publisherVersion } from '../shared/helper-connection.mjs'
+import { Button, el, StatusText, Steps } from './ds/index.js'
 import { helperLink, system } from './helper-link.js'
 import { busy } from './helper-status.js'
 
@@ -26,14 +25,19 @@ export function forgetTask(kind, id) {
 const jobId = (ticket) => ticket && new URL(ticket).pathname.split('/').pop()
 
 // What the editor sees and can do next in each connection state. The first
-// action is the main one. Adding a state to linkState() means adding a row.
+// action is the main one. `begin` is what a request for work does by itself in
+// that state, and `intro` says so beforehand; the request then waits for the
+// helper. Adding a state to linkState() means adding a row.
 const onWindows = system === 'windows'
 const download = { label: '도우미 받기', act: 'install' }
 const steps = {
   checking: { title: '도우미를 확인하는 중', busy: true },
   absent: {
+    begin: 'install',
+    intro:
+      '처음 한 번만 도우미를 설치합니다. 설치가 끝나면 이어서 만듭니다.',
     title: '처음 한 번, 도우미를 설치하세요',
-    text: '조명 굽기와 Blender 파일 검사를 이 컴퓨터에서 처리하는 앱입니다.',
+    text: '이 컴퓨터에서 조명을 굽고 파일을 검사하는 앱입니다.',
     actions: [
       {
         label: onWindows ? 'Windows용 도우미 받기' : 'Mac용 도우미 받기',
@@ -43,35 +47,45 @@ const steps = {
     ],
   },
   installing: {
-    title: '도우미가 열리기를 기다리는 중',
+    title: '도우미를 설치하세요',
     busy: true,
-    text: onWindows
-      ? '받은 파일을 여세요. 준비가 끝나면 저절로 이어집니다.'
-      : '받은 ZIP을 풀고 Giraffe Studio를 여세요. 준비가 끝나면 저절로 이어집니다.',
-    note: onWindows
-      ? '열리지 않으면 경고 창에서 ‘추가 정보 → 실행’을 누르세요.'
-      : '열리지 않으면 시스템 설정의 ‘개인정보 보호 및 보안’에서 ‘그래도 열기’를 누르세요.',
+    guide: onWindows
+      ? ['내려받은 파일을 여세요', '경고가 나오면 ‘추가 정보 → 실행’']
+      : [
+          '내려받은 ZIP을 풀고 Giraffe Studio를 여세요',
+          '경고가 나오면 ‘완료’를 누르고, 보안 설정 아래쪽에서 ‘그래도 열기’',
+        ],
+    note: '그다음은 저절로 진행되고, 몇 분 걸릴 수 있습니다. 이후 컴퓨터를 켜면 함께 켜집니다.',
     links: [
+      ...(onWindows ? [] : [{ label: '보안 설정 열기', act: 'security' }]),
       { label: '다시 받기', act: 'install' },
-      { label: '설치한 도우미 열기', act: 'pair' },
+      { label: '이미 설치했습니다', act: 'pair' },
     ],
   },
   outdated: {
-    title: '도우미를 업데이트하세요',
+    begin: 'install',
+    intro:
+      '도우미를 이번 한 번만 새로 설치합니다. 다음부터는 저절로 업데이트됩니다.',
+    title: '도우미를 새로 받으세요',
     tone: 'warning',
-    text: () =>
-      '설치된 버전은 ' +
-      (helperLink.installedVersion
-        ? 'v' + helperLink.installedVersion
-        : '확인할 수 없고') +
-      ', 필요한 버전은 v' +
-      publisherVersion +
-      '입니다.',
-    actions: [{ label: '업데이트 받기', act: 'install' }],
+    text: '이번 한 번만 설치하면 다음부터는 저절로 업데이트됩니다.',
+    actions: [download],
+  },
+  updating: {
+    title: '도우미를 업데이트하는 중',
+    busy: true,
+    text: () => helperLink.update?.stage,
+  },
+  updateFailed: {
+    title: '도우미를 업데이트하지 못했습니다',
+    tone: 'warning',
+    text: () => helperLink.update.error + ' 저절로 다시 시도합니다.',
   },
   permission: {
+    begin: 'connect',
+    intro: '브라우저가 물으면 ‘허용’을 누르세요.',
     title: '도우미 연결을 허용하세요',
-    text: '연결을 누르면 브라우저가 권한을 묻습니다. ‘허용’을 선택하세요.',
+    text: '브라우저가 물으면 ‘허용’을 누르세요.',
     actions: [{ label: '도우미 연결', act: 'connect' }],
   },
   blocked: {
@@ -80,6 +94,7 @@ const steps = {
     text: '주소창 왼쪽의 사이트 설정에서 이 기기(로컬 네트워크) 접근을 허용하세요. 허용하면 바로 연결됩니다.',
   },
   off: {
+    begin: 'start',
     title: '도우미가 꺼져 있습니다',
     actions: [{ label: '도우미 켜기', act: 'start' }],
   },
@@ -91,7 +106,7 @@ const steps = {
   pairing: {
     title: '도우미를 여는 중',
     busy: true,
-    text: 'Giraffe Studio 창에서 ‘스튜디오 열기’를 누르면 연결됩니다.',
+    text: '브라우저가 물으면 ‘Giraffe Studio 열기’를 누르세요.',
     links: [download],
   },
   missing: {
@@ -117,6 +132,7 @@ function layout({
   tone = 'neutral',
   busy,
   text,
+  guide,
   note,
   next,
   actions,
@@ -124,6 +140,7 @@ function layout({
 }) {
   const [main, ...others] = actions ?? []
   const quiet = [...others, ...(links ?? [])]
+  const body = typeof text === 'function' ? text() : text
   const press = ({ act }) =>
     typeof act === 'string' ? helperLink.actions[act] : act
   return el(
@@ -133,7 +150,9 @@ function layout({
       'div',
       { class: 'helper-step__text' },
       StatusText({ label: title, tone, pulse: !!busy }),
-      text && el('p', {}, typeof text === 'function' ? text() : text),
+      body && el('p', {}, body),
+      guide &&
+        Steps({ label: '설치 방법', steps: guide.map((title) => ({ title })) }),
       note && el('small', {}, note),
       next && el('p', {}, next),
     ),
@@ -249,13 +268,15 @@ export function helperControls(kind, { onError, onChange } = {}) {
           },
         ],
       })
-    if (!id) return layout({ title: '도우미 연결됨', tone: 'success' })
+    if (!id) return null
     return layout({
-      title: !detail?.stage
-        ? '도우미에 작업을 전달하는 중'
-        : Number.isInteger(detail.bakePercent)
-          ? detail.stage + ' · ' + detail.bakePercent + '%'
-          : detail.stage,
+      title: [
+        detail?.stage ?? '도우미에 작업을 전달하는 중',
+        Number.isInteger(detail?.bakePercent) && detail.bakePercent + '%',
+        detail?.minutesLeft && '약 ' + detail.minutesLeft + '분 남음',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       tone: 'success',
       busy: true,
     })
@@ -264,21 +285,28 @@ export function helperControls(kind, { onError, onChange } = {}) {
   return {
     check,
     panel,
-    /** Starts the installed helper along with the click being handled. */
-    wake() {
-      if (helperLink.state === 'off') helperLink.actions.start()
+    /** Gets the helper going along with the click that asks it for work. */
+    begin() {
+      helperLink.actions[steps[helperLink.state]?.begin]?.()
     },
     dispose: () => unsubscribe?.(),
-    /** The next click can already make the helper take a job. */
+    /** A request made now will reach the helper without another decision. */
     get usable() {
-      return ['ready', 'off', 'checking'].includes(helperLink.state)
+      const { state } = helperLink
+      return (
+        ['ready', 'checking', 'updating'].includes(state) ||
+        !!steps[state]?.begin
+      )
+    },
+    /** What a request will ask of the editor first, if anything. */
+    get intro() {
+      return steps[helperLink.state]?.intro
     },
     /** Nothing more happens until the editor acts on the panel. */
     get stuck() {
-      return !['ready', 'starting', 'checking'].includes(helperLink.state)
-    },
-    get off() {
-      return helperLink.state === 'off'
+      return !['ready', 'starting', 'checking', 'updating'].includes(
+        helperLink.state,
+      )
     },
     get available() {
       return helperLink.state === 'ready'

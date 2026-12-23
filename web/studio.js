@@ -157,7 +157,7 @@ function login() {
 }
 
 // The helper hands its key over in a new tab. Someone already editing in
-// another tab only needs to go back to it.
+// another tab is returned to it; a browser that keeps this tab open says so.
 function helperConnected() {
   app.replaceChildren(
     el(
@@ -175,6 +175,7 @@ function helperConnected() {
       }),
     ),
   )
+  window.close()
 }
 
 export async function studio() {
@@ -1637,7 +1638,8 @@ export async function studio() {
   // ---- Status polling ----
   await publish.refresh().catch((e) => fail(e.message))
   const timer = setInterval(() => {
-    if (document.hidden) return
+    // Someone waiting for a result watches its progress on the tab.
+    if (document.hidden && !publish.making) return
     publish.refresh().then((s) => preparation.observe(s.characterBuild, publish.helperAvailable)).catch(() => {})
     if (cloud) resumeUpload().catch(() => {})
   }, 3000)
