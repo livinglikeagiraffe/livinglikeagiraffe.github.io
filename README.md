@@ -117,8 +117,6 @@
 
 [3D 전시 열기](https://living-like-a-giraffe.pages.dev/)에서 공간과 행사 표식을 탐색할 수 있다. 글만 보고 싶다면 [행사 기록](https://living-like-a-giraffe.pages.dev/events)으로 바로 들어간다.
 
-[로컬 실행 및 구현 근거](docs/portfolio-readme/source/verification.md)
-
 <details>
 <summary>기존 설치·개발 안내</summary>
 

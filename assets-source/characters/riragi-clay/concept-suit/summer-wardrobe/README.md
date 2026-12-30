@@ -2,8 +2,6 @@
 
 두발 기린의 체리 링거·소르베 라글란·마리나 스트라이프 반팔과, 캠프 롤업·코랄 러닝·항구 작업 반바지. 상·하의를 섞어 입힐 수 있고 몸판, 소매·밑단 배색은 스튜디오에서 바꿀 수 있다.
 
-![클레이 기린 여름 코디의 앞·뒤와 세부](clay-summer-lookbook.png)
-
 | 착용물 | 종류 | 삼각형 | 재질 패스 |
 | --- | --- | ---: | ---: |
 | 체리 링거 반팔 | 상의 | 3,442 | 2 |
@@ -26,7 +24,5 @@ node scripts/sheet-clay-summer-wardrobe.mjs <출력-디렉터리>
 ```
 
 기본 자세의 앞·뒤, 기존 Kimodo 걷기와 발굽 인사 표본으로 밑단, 겨드랑이, 꼬리 입구와 허리 경계를 확인했다. 대표 착장 사진은 세 가지 조합을 보여주며 모든 동작·체형 조합의 검수를 뜻하지는 않는다. 발행용 메시를 더 줄일 때는 밑단·줄무늬 경계, 어깨와 팔의 바인딩을 먼저 비교한다.
-
-![걷기·발굽 인사 자세에서 의상 변형 확인](clay-summer-motion-qa.png)
 
 참고: [Blender Vertex Weights](https://docs.blender.org/manual/en/latest/modeling/meshes/properties/vertex_groups/vertex_weights.html) · [Epic Mutable: Remove Unseen Mesh Parts](https://dev.epicgames.com/community/learning/tutorials/DPO8/unreal-engine-mutable-remove-unseen-mesh-parts)
