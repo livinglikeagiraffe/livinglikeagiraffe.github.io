@@ -124,11 +124,11 @@ v25의 이전 공개 GLB에 한해 공개 API가 저장소에 포함된 보정�
 
 #### 안경과 헤드셋 베이스
 
-안경은 정면에서 렌즈 중심을 눈에 맞추고 옆에서 코받침을 주둥이 뒤쪽 콧등에 앉힌다. 양쪽 림과 브리지를 얼굴 정면의 한 평면에 맞춘다. 콧등의 여유는 렌즈 아래 안쪽 윤곽과 짧은 코받침으로 확보하고, 귀로 돌아가는 곡선은 안경다리에 둔다. 안경다리 끝은 귀뿌리에 걸고 모자를 함께 쓸 때는 챙 안쪽과의 여유를 확인한다. [정면·위·옆에서 본 평면 안경테](../../assets-source/characters/riragi-clay/concept-suit/eyewear-flat-fit.png)
+안경은 정면에서 렌즈 중심을 눈에 맞추고 옆에서 코받침을 주둥이 뒤쪽 콧등에 앉힌다. 양쪽 림과 브리지를 얼굴 정면의 한 평면에 맞춘다. 콧등의 여유는 렌즈 아래 안쪽 윤곽과 짧은 코받침으로 확보하고, 귀로 돌아가는 곡선은 안경다리에 둔다. 안경다리 끝은 귀뿌리에 걸고 모자를 함께 쓸 때는 챙 안쪽과의 여유를 확인한다.
 
-목에 걸친 헤드셋은 어깨가 향하는 방향에 맞춰 이어컵을 배치한다. 옷과의 접촉은 안쪽 쿠션에 허용하고, 이어컵 껍질과 밴드가 옷 밖에 있는지 Kimodo 인사·걷기에서 확인한다. 이 방식은 스튜디오와 Blender에서 같은 형상을 사용하며 팔이나 목이 헤드셋 앞을 지나면 자연스럽게 가려진다. [모자 유무와 목 헤드셋 피팅 전후](../../assets-source/characters/riragi-clay/concept-suit/eyewear-neck-fit.png)
+목에 걸친 헤드셋은 어깨가 향하는 방향에 맞춰 이어컵을 배치한다. 옷과의 접촉은 안쪽 쿠션에 허용하고, 이어컵 껍질과 밴드가 옷 밖에 있는지 Kimodo 인사·걷기에서 확인한다. 이 방식은 스튜디오와 Blender에서 같은 형상을 사용하며 팔이나 목이 헤드셋 앞을 지나면 자연스럽게 가려진다.
 
-[액세서리 Blender 작업본](../../assets-source/characters/riragi-clay/concept-suit/clay-accessories.blend)에서 자주색 선글라스·투명 렌즈·렌즈 없는 안경은 테, 코받침, 다리의 메시 데이터를 공유한다. 원화와 실제 착장에 보이는 앞테·밴드·이어컵 비율은 [피팅 비교 이미지](../../assets-source/characters/riragi-clay/concept-suit/eyewear-and-headsets.png)에서 확인한다. 기본 안경 디자인은 [제작 스크립트](../../scripts/build-clay-accessories.py)의 테 윤곽과 렌즈 테두리 치수를 함께 조절한다. 새 디자인만 따로 편집할 때는 Blender에서 메시를 단일 사용자 사본으로 만든다. 렌즈 있는 두 모델은 테와 렌즈의 색을 따로 저장하며, 투명 렌즈는 색을 바꿔도 원래 알파값을 유지한다.
+[액세서리 Blender 작업본](../../assets-source/characters/riragi-clay/concept-suit/clay-accessories.blend)에서 자주색 선글라스·투명 렌즈·렌즈 없는 안경은 테, 코받침, 다리의 메시 데이터를 공유한다. 기본 안경 디자인은 [제작 스크립트](../../scripts/build-clay-accessories.py)의 테 윤곽과 렌즈 테두리 치수를 함께 조절한다. 새 디자인만 따로 편집할 때는 Blender에서 메시를 단일 사용자 사본으로 만든다. 렌즈 있는 두 모델은 테와 렌즈의 색을 따로 저장하며, 투명 렌즈는 색을 바꿔도 원래 알파값을 유지한다.
 
 [착용물 GLB](../../assets-source/characters/riragi-clay/concept-suit/clay-accessories.glb)에는 다섯 착용물이 들어 있다. 기존 캐릭터에 이 파일 하나를 추가하거나, 작업본을 `scripts/export-clay-wardrobe.py`로 내보낼 때 필요한 ID만 출력 경로 뒤에 나열한다. 안경 세 종류는 `eyes`를 공유해 서로 교체되며 야구모자와 공존한다. 귀 헤드셋은 머리뼈, 목 헤드셋은 첫 목뼈에 고정한다. 두 착용 상태는 `wearExcludes`로 서로 교체된다. 정장의 넥타이 자리(`tie`)는 목 소품 자리(`neck`)와 분리해 정장 위에도 헤드셋을 걸 수 있다. 두 착용형의 타원형 쿠션·이어컵·포크는 같은 치수이고, 밴드 곡선과 이어컵 방향만 각 위치에 맞춘다. 목에 거는 수건·목도리도 `wearCategory=neck`로 내보내면 **목** 목록에 들어가고 기본 점유 영역 `neck`을 공유한다.
 
@@ -147,11 +147,11 @@ v25의 이전 공개 GLB에 한해 공개 API가 저장소에 포함된 보정�
 
 [클레이 기린 의상 GLB](../../assets-source/characters/riragi-clay/concept-suit/clay-wardrobe.glb)는 파란 오버셔츠(재킷 본체·소맷단·티 바탕·줄무늬), 정장 상의(재킷 본체·라펠·셔츠·넥타이·단추), 초록 트랙 재킷 지퍼 열림·잠금, 아이보리 셔츠, 슬랙스(바지·허리띠), 트랙 팬츠(바지·옆줄·시보리, 바지통·기장 조절), 단독 반팔 티(몸판·소매·목 시보리), 김장 앞치마와 고무장갑(상의·앞치마·고무장갑), 짧은 챙 야구모자(본체·챙·장식), 수건 양머리(바탕·끝선)를 한 골격에 담는다. [내보내기 스크립트](../../scripts/export-clay-wardrobe.py)에 [반팔 피팅까지 반영한 Blender 원본](../../assets-source/characters/riragi-clay/concept-suit/clay-tee-rounded.blend)과 출력 GLB 경로를 차례로 전달하면 두 Kimodo 동작을 포함해 다시 생성한다.
 
-반팔 티는 [기존 의상 원본](../../assets-source/characters/riragi-clay/concept-suit/clay-apron.blend)의 셔츠 진동둘레에 [반팔 패턴](../../scripts/fit-clay-crew-tee.py)을 이어 만든다. 겨드랑이 봉합점은 맨몸의 접힘보다 조금 아래에 둔다. 소매 안쪽과 옆가슴을 잇는 여러 줄의 정점에 곡률과 위팔의 영향을 함께 나눠 주고, 청록 배색 끝은 소매 아랫면을 따라 앞뒤로 돌아가게 한다. 소매 끝은 위팔만 따라가며, 소맷구멍에는 점토 두께를 남긴다. [직전 피팅 원본](../../assets-source/characters/riragi-clay/concept-suit/clay-tee-fit.blend) · [Kimodo 인사에서 본 밑선 전후](../../assets-source/characters/riragi-clay/concept-suit/crew-tee-rounded-wave.mp4)
+반팔 티는 [기존 의상 원본](../../assets-source/characters/riragi-clay/concept-suit/clay-apron.blend)의 셔츠 진동둘레에 [반팔 패턴](../../scripts/fit-clay-crew-tee.py)을 이어 만든다. 겨드랑이 봉합점은 맨몸의 접힘보다 조금 아래에 둔다. 소매 안쪽과 옆가슴을 잇는 여러 줄의 정점에 곡률과 위팔의 영향을 함께 나눠 주고, 청록 배색 끝은 소매 아랫면을 따라 앞뒤로 돌아가게 한다. 소매 끝은 위팔만 따라가며, 소맷구멍에는 점토 두께를 남긴다. [직전 피팅 원본](../../assets-source/characters/riragi-clay/concept-suit/clay-tee-fit.blend)
 
-[김장 앞치마 단품](../../assets-source/characters/riragi-clay/concept-suit/kimjang-apron.glb)은 상의 한 벌로 몸통과 손을 차지한다. [제작 스크립트](../../scripts/build-clay-apron.py)는 피팅된 셔츠의 어깨·등판을 가져와 가슴받이 아래 앞판과 장갑 속 소매를 재단한다. 단품의 `coversSkin`은 긴소매 안쪽 피부, 손목, 좌우 손발굽을 지정한다. 장갑은 기린의 두 갈래 발굽을 감싸며 손목과 같은 아래팔 뼈를 따라간다. [착장 피팅](../../assets-source/characters/riragi-clay/concept-suit/kimjang-apron-fitting.png)
+[김장 앞치마 단품](../../assets-source/characters/riragi-clay/concept-suit/kimjang-apron.glb)은 상의 한 벌로 몸통과 손을 차지한다. [제작 스크립트](../../scripts/build-clay-apron.py)는 피팅된 셔츠의 어깨·등판을 가져와 가슴받이 아래 앞판과 장갑 속 소매를 재단한다. 단품의 `coversSkin`은 긴소매 안쪽 피부, 손목, 좌우 손발굽을 지정한다. 장갑은 기린의 두 갈래 발굽을 감싸며 손목과 같은 아래팔 뼈를 따라간다.
 
-맨몸의 꼬리 줄기·붓털은 첫 3면도 메시와 웨이트를 쓴다. 골반 `Hips` 아래 `Tail.01 → Tail.02`를 두고 슬랙스와 트랙 팬츠의 허리띠 아래 뒤중심에 트임을 낸다. 새 하의는 이 트임과 그 뒤에 살짝 들어간 뿌리 피부를 함께 보존한다. 옷에 가린 골반 피부를 넓게 노출하면 트임 밖으로 피부 면의 모서리가 비칠 수 있다. 등판이 꼬리를 덮는 상의는 원단과 꼬리가 만나는 높이에 트임을 맞춘다. [두 하의의 Kimodo 걷기·인사](../../assets-source/characters/riragi-clay/concept-suit/tail-pants-kimodo.mp4)
+맨몸의 꼬리 줄기·붓털은 첫 3면도 메시와 웨이트를 쓴다. 골반 `Hips` 아래 `Tail.01 → Tail.02`를 두고 슬랙스와 트랙 팬츠의 허리띠 아래 뒤중심에 트임을 낸다. 새 하의는 이 트임과 그 뒤에 살짝 들어간 뿌리 피부를 함께 보존한다. 옷에 가린 골반 피부를 넓게 노출하면 트임 밖으로 피부 면의 모서리가 비칠 수 있다. 등판이 꼬리를 덮는 상의는 원단과 꼬리가 만나는 높이에 트임을 맞춘다.
 
 후드나 지퍼처럼 새 모양이 필요하면 베이스 사본의 해당 부위만 모델링한다. [정장 사방 기준도](../../assets-source/characters/riragi-clay/references/riragi-navy-suit-turnaround.png)에 맞춰 셔츠·재킷·슬랙스는 각자 다른 폭과 길이로 재단했다. 셔츠는 허리띠 안으로 들어가고, 재킷은 골반 위로 곧게 떨어지며, 바지통은 무릎에서 발목으로 좁아진다. 슬랙스의 허리에서 양쪽 바짓단까지는 샅 솔기에서 만나는 한 몸판이다. 기준 정장은 셔츠와 재킷의 뒤목을 살짝 세우고, 목 옆에서 앞여밈까지 서서히 낮춘다. 넥타이 목띠와 매듭도 같은 경사를 따른다. 재킷은 앞판의 가장자리와 라펠 접힘선이 정점을 공유하고, 뒤목을 감싸는 윗깃이 양쪽 라펠의 홈 위에서 끝난다. 라펠 폭을 바꿀 때는 접힘선을 고정하고 윗깃과 만나는 V자 홈을 살린다. 어깨선은 소매산과 암홀을 함께 다듬고, 팔을 흔들 때 필요한 여유를 겨드랑이와 옆선에 나눠 준다.
 
@@ -195,7 +195,7 @@ v25의 이전 공개 GLB에 한해 공개 API가 저장소에 포함된 보정�
 
 ## 새 월드와 방 추가
 
-제작자의 맨 위 컬렉션 하나가 방 하나다. 컬렉션 안에 이름이 `grid origin`으로 끝나는 Empty(예: `sauna | grid origin`)를 두면 그 Empty가 방 기준점이 된다. 기준점이 없는 컬렉션(예: `Studio | render only`)은 장면 환경으로 남아 지면·하늘·빛 가림판·조명으로 굽기에만 참여한다. 방 컬렉션 안에서 부모가 없는 오브젝트는 작업자가 열 때 기준점 아래로 들어가며, 형상·재질·모디파이어는 바꾸지 않는다. 처음 인식한 방의 ID는 컬렉션 이름에서 만들고 기준점의 `roomId`로 유지한다. 별도 사용자 속성은 필요 없다. ([설계](../../openspec/changes/adopt-artist-world/design.md))
+제작자의 맨 위 컬렉션 하나가 방 하나다. 컬렉션 안에 이름이 `grid origin`으로 끝나는 Empty(예: `sauna | grid origin`)를 두면 그 Empty가 방 기준점이 된다. 기준점이 없는 컬렉션(예: `Studio | render only`)은 장면 환경으로 남아 지면·하늘·빛 가림판·조명으로 굽기에만 참여한다. 방 컬렉션 안에서 부모가 없는 오브젝트는 작업자가 열 때 기준점 아래로 들어가며, 형상·재질·모디파이어는 바꾸지 않는다. 처음 인식한 방의 ID는 컬렉션 이름에서 만들고 기준점의 `roomId`로 유지한다. 별도 사용자 속성은 필요 없다. ([명세](../../openspec/specs/world-model-handoff/spec.md))
 
 - 빛만 막거나 반사하는 판은 **Visibility → Camera**를 끈다. 굽기에는 쓰이고 웹 모델에서는 빠진다.
 - 저장 전에 **File → External Data → Pack Resources**로 이미지를 파일에 넣는다.
