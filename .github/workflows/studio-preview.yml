@@ -1,0 +1,58 @@
+# This file is installed as .github/workflows/studio-preview.yml on the
+# staging branch only. The main site and its deployment workflow are excluded.
+name: Studio · isolated Blender preview
+on: deployment
+permissions:
+  contents: read
+concurrency:
+  group: studio-isolated-preview
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/studio/blender-preview' &&
+      github.event.deployment.ref == 'studio/blender-preview' &&
+      github.event.deployment.sha == github.sha &&
+      github.event.deployment.environment == 'studio-blender-preview' &&
+      github.event.deployment.production_environment == false &&
+      github.event.deployment.transient_environment == true &&
+      (github.event.deployment.task == 'studio-check' || github.event.deployment.task == 'studio-bake')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment:
+      name: studio-blender-preview
+      deployment: false
+    steps:
+      - name: Verify the reviewed conversion revision
+        env:
+          REVIEWED_REVISION: ${{ vars.BLEND_PREVIEW_SHA }}
+        run: test "$GITHUB_SHA" = "$REVIEWED_REVISION"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /world/blend-zip/
+            /world/layers.mjs
+            /shared/baked-package.mjs
+            /shared/room-layers.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check conversion tools without uploading a model
+        if: github.event.deployment.task == 'studio-check'
+        run: |
+          node --check world/blend-zip/runner.mjs
+          docker build -q -f world/blend-zip/Dockerfile .
+      - name: Return a private model to the test studio
+        if: github.event.deployment.task == 'studio-bake'
+        env:
+          BLEND_ID: ${{ github.event.deployment.description }}
+          BLEND_STUDIO_ORIGIN: ${{ secrets.BLEND_STUDIO_ORIGIN }}
+          BLEND_RUNNER_KEY: ${{ secrets.BLEND_RUNNER_KEY }}
+        run: node world/blend-zip/runner.mjs
