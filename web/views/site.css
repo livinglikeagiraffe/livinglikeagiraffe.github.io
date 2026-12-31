@@ -285,6 +285,20 @@
   }
 
   /* ---------- Event detail ---------- */
+  .event-article {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100svh - var(--header-height));
+  }
+  .event-article__header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--gutter);
+    max-height: 20svh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
   .event-detail__back {
     margin: 0 0 var(--space-6) calc(var(--space-2) * -1);
   }

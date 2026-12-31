@@ -56,7 +56,8 @@ async function showPreview(state, { title, description, open, approve }) {
   target.host.classList.add('preview-stage')
   const note = el('p', { class: 'preview-note', role: 'status' })
   let viewer
-  const rooms = tourRooms(state, stories(state.layout))
+  const pages = stories(state.layout)
+  const rooms = tourRooms(state, pages)
   const { deck, sync, destroy } = RoomDeck({
     rooms,
     select: (id) => viewer?.selectRoom(id),
@@ -120,7 +121,7 @@ async function showPreview(state, { title, description, open, approve }) {
       },
       onPick: (owner) => !!cast?.pick(owner),
       onSpot: (s) => {
-        const page = state.layout.pages.find((p) => p.id === s.action.page)
+        const page = pages.find((p) => p.id === s.action.page)
         note.textContent =
           s.label + ' · ' + (page?.summary || s.action.url || '연결 확인 필요')
       },
@@ -138,7 +139,7 @@ async function showPreview(state, { title, description, open, approve }) {
         state,
         {
           onPage: (page, c) => {
-            const p = state.layout.pages.find((x) => x.id === page)
+            const p = pages.find((x) => x.id === page)
             note.textContent = c.label + ' · ' + (p?.summary || p?.title || '')
           },
         },

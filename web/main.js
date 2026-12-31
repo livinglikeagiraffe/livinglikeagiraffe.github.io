@@ -1,4 +1,4 @@
-import { coverOf, stories, tourRooms } from './room-stories.js'
+import { stories, tourRooms } from './room-stories.js'
 import { api, app, stage } from './ui.js'
 import {
   el,
@@ -12,9 +12,19 @@ import {
   RoomDeck,
   OverviewButton,
   StoryPanel,
+  StoryArticle,
+  storyCover,
+  storyPhotos,
 } from './ds/index.js'
 
 const route = location.pathname
+const webPreview =
+  route === '/' ? new URLSearchParams(location.search).get('webPreview') : null
+const storyDraft = route === '/' && webPreview === null && new URLSearchParams(location.search).has('storyPreview')
+function previewMessage(type) {
+  if (webPreview && window.parent !== window)
+    window.parent.postMessage({ type, id: webPreview }, location.origin)
+}
 const studioAvailable = !matchMedia(
   '(pointer: coarse) and (max-device-width: 960px)',
 ).matches
@@ -23,7 +33,7 @@ const studioAvailable = !matchMedia(
 let draftView = new URLSearchParams(location.search).has('draft')
 async function draftPages() {
   try {
-    return (await api('admin/draft')).layout.pages
+    return stories((await api('admin/draft')).layout)
   } catch (e) {
     if (e.status !== 401) throw e
     draftView = false
@@ -68,7 +78,7 @@ function eventCard(p) {
     el(
       'div',
       { class: 'event-card__media' },
-      el('img', { src: coverOf(p.id), alt: '', loading: 'lazy' }),
+      el('img', { src: storyCover(p), alt: '', loading: 'lazy' }),
     ),
     el(
       'div',
@@ -117,6 +127,19 @@ function archive(pages) {
 }
 
 function detail(page) {
+  const options = { draft: draftView }
+  if (page.date) {
+    const paper = el('article', { id: 'detail-content', tabindex: 0 })
+    app.replaceChildren(el('section', { class: 'story-paper event-article' },
+      el('header', { class: 'event-article__header' },
+        el('span', { class: 'eyebrow' }, draftView ? '행사 기록 · 공개 전 초안' : '행사 기록'),
+        el('h1', { class: 'sr-only' }, page.title),
+        el('span', {}, page.summary)),
+      paper))
+    const dispose = StoryArticle(paper, page, options)
+    dispose.startMedia()
+    return
+  }
   app.replaceChildren(
     el(
       'article',
@@ -141,11 +164,17 @@ function detail(page) {
         el('p', { class: 'page-lead' }, page.summary),
       ),
       el('img', {
-        class: 'event-detail__cover',
-        src: coverOf(page.id),
+        class: page.article?.poster ? 'story-photo' : 'event-detail__cover',
+        src: storyCover(page, options),
         alt: '',
       }),
       el('p', { class: 'prose' }, page.body),
+      ...storyPhotos(page, options).map((media, i) => el('img', {
+        class: 'story-photo',
+        src: media.display,
+        alt: page.title + ' 사진 ' + (i + 1),
+        loading: 'lazy',
+      })),
       el(
         'footer',
         { class: 'event-detail__footer' },
@@ -200,7 +229,8 @@ function events(pages, id) {
 // ---- World ----
 async function visit(data, sceneModule) {
   // Overlap the content-addressed model transfer with engine startup.
-  const model = fetch(data.asset + '?base=1').then(async (response) => {
+  const modelURL = data.webModel && !data.baked ? data.asset : data.asset + '?base=1'
+  const model = fetch(modelURL).then(async (response) => {
     if (!response.ok) throw Error('관람용 파일을 불러오지 못했습니다.')
     return new Uint8Array(await response.arrayBuffer())
   })
@@ -225,6 +255,7 @@ async function visit(data, sceneModule) {
       )
   }
   const reader = StoryPanel({
+    draft: storyDraft,
     dismiss: () => {
       if (history.state?.story) history.back()
       else {
@@ -265,6 +296,7 @@ async function visit(data, sceneModule) {
     })
   }
   const { deck, sync, step, advance } = RoomDeck({
+    draft: storyDraft,
     rooms,
     select,
     open: read,
@@ -337,13 +369,13 @@ async function visit(data, sceneModule) {
   window.addEventListener('popstate', navigate)
   navigate()
   function open(s) {
-    const p = data.layout.pages.find((p) => p.id === s.action.page)
+    const p = pages.find((p) => p.id === s.action.page)
     placeCard.className = 'place-card' + (p ? '' : ' place-card--text-only')
     placeCard.replaceChildren(
       p
         ? el('img', {
             class: 'place-card__media',
-            src: coverOf(p.id),
+            src: storyCover(p, { draft: storyDraft }),
             alt: '',
           })
         : '',
@@ -392,10 +424,18 @@ async function visit(data, sceneModule) {
       sceneModule ?? import('./scene.js'),
       model,
     ])
+    // A review is ready only after the first rendered frame, never on iframe load.
+    let onReady
+    const frame =
+      webPreview &&
+      new Promise((resolve) => {
+        onReady = resolve
+      })
     world = await openVisitorScene(
       view,
       { ...data, asset, layerURL: data.asset },
       {
+        onReady,
         onPick: (owner) => !!cast?.pick(owner),
         tour: true,
         closeUp: true,
@@ -424,7 +464,13 @@ async function visit(data, sceneModule) {
       (await import('./perf-readout.js')).perfReadout(view.host, world, {
         characters: () => cast?.stats(),
       })
+    if (webPreview) {
+      await frame
+      previewMessage('web-preview-ready')
+    }
   } catch (e) {
+    previewMessage('web-preview-error')
+    view.loading.hidden = false
     view.loading.replaceChildren(
       Icon('alert', 'sm'),
       '3D 공간을 열 수 없습니다.',
@@ -442,11 +488,21 @@ try {
   else {
     const id = route.split('/')[2]
     if (route.startsWith('/events') && id && draftView)
-      events((await draftPages()) ?? (await api('world')).layout.pages, id)
+      events((await draftPages()) ?? stories((await api('world')).layout), id)
     else {
       const earlyScene = route === '/' ? import('./scene.js') : null
       earlyScene?.catch(() => {}) // The metadata request can fail first.
-      const state = await api('world')
+      if (webPreview !== null && !/^[a-f0-9-]{36}$/.test(webPreview))
+        throw Error('미리보기 주소를 확인해 주세요.')
+      const state = await api(
+        webPreview ? 'admin/web-model/' + webPreview
+          : storyDraft ? 'admin/stories/preview?' + new URLSearchParams({
+            revision: new URLSearchParams(location.search).get('storyPreview'),
+            token: new URLSearchParams(location.search).get('token'),
+          }) : 'world',
+      )
+      if (webPreview && (!state.webModel || state.id !== webPreview))
+        throw Error('검사한 모델을 찾지 못했습니다.')
       const available = stories(state.layout)
       if (
         route.startsWith('/events') &&
@@ -457,6 +513,7 @@ try {
     }
   }
 } catch (e) {
+  previewMessage('web-preview-error')
   app.replaceChildren(
     el(
       'section',

@@ -273,6 +273,8 @@ export function Menu(props) {
   return menu
 }
 
+const dialogSize = is.oneOf(['sm', 'md', 'lg', 'xl'], 'md')
+
 /**
  * Modal dialog built on <dialog>. The dialog removes itself when closed, so
  * build a new one each time it opens.
@@ -281,7 +283,7 @@ export function Dialog(props) {
   const o = options('Dialog', props, {
     title: is.string().required,
     description: is.content(),
-    size: is.oneOf(['sm', 'md', 'lg', 'xl'], 'md'),
+    size: dialogSize,
     headerActions: is.children(),
     children: is.children(),
     footer: is.children(),
@@ -300,6 +302,12 @@ export function Dialog(props) {
     { class: 'ui-dialog__footer', hidden: !o.footer.length },
     ...o.footer,
   )
+  const dismiss = IconButton({
+    icon: 'close',
+    label: '닫기',
+    onClick: () => dialog.close(),
+  })
+  let size = o.size
   const dialog = el(
     'dialog',
     { class: cx('ui-dialog', 'ui-dialog--' + o.size), 'aria-label': o.title },
@@ -314,20 +322,14 @@ export function Dialog(props) {
           ? el('p', { class: 'ui-dialog__description' }, o.description)
           : null,
       ),
-      el(
-        'div',
-        { class: 'ui-dialog__actions' },
-        ...o.headerActions,
-        IconButton({
-          icon: 'close',
-          label: '닫기',
-          onClick: () => dialog.close(),
-        }),
-      ),
+      el('div', { class: 'ui-dialog__actions' }, ...o.headerActions, dismiss),
     ),
     body,
     footer,
   )
+  dialog.addEventListener('cancel', (event) => {
+    if (dismiss.disabled) event.preventDefault()
+  })
   dialog.addEventListener('close', () => {
     dialogs.splice(dialogs.indexOf(dialog), 1)
     o.onClose?.()
@@ -340,7 +342,8 @@ export function Dialog(props) {
     (e) => (downOnBackdrop = e.target === dialog),
   )
   dialog.addEventListener('click', (e) => {
-    if (downOnBackdrop && e.target === dialog) dialog.close()
+    if (!dismiss.disabled && downOnBackdrop && e.target === dialog)
+      dialog.close()
   })
   return Object.freeze({
     element: dialog,
@@ -357,6 +360,15 @@ export function Dialog(props) {
     },
     close() {
       dialog.close()
+    },
+    setSize(next) {
+      const value = dialogSize.required(next, 'Dialog', 'size')
+      dialog.classList.replace('ui-dialog--' + size, 'ui-dialog--' + value)
+      size = value
+    },
+    // Only while a requested change can no longer be cancelled.
+    setDismissible(value) {
+      dismiss.disabled = !is.boolean().required(value, 'Dialog', 'dismissible')
     },
     setFooter(...nodes) {
       footer.replaceChildren(...nodes.filter(Boolean))

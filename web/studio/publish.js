@@ -33,7 +33,7 @@ const busyBadge = (job, percent = job.bakePercent) => [
 const states = {
   live: {
     badge: null,
-    status: ['방문자가 이 초안을 보고 있습니다', 'success'],
+    status: ['방문자가 이 모델을 보고 있습니다', 'success'],
     primary: { label: '공개본이 최신입니다' },
     steps: ['done', 'done', 'done'],
   },
@@ -76,7 +76,7 @@ function classify(status, revision) {
   if (current && job.kind === 'review' && building(job)) return 'preparing'
   if (current && job.kind === 'review' && job.status === '검토 가능')
     return 'ready'
-  if (status?.published === revision) return 'live'
+  if (!status?.webModel && (status?.published === revision || status?.sceneRevision === revision)) return 'live'
   if (current && job.status === '실패') return 'failed'
   return 'idle'
 }
@@ -162,13 +162,14 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     await api('admin/publish', 'POST', { revision: revision() })
   }
   async function restore() {
+    const token = status.webToken
     const agreed = await confirmDialog({
       title: '직전 공개본으로 되돌릴까요?',
-      message: '방문자 화면이 바로 바뀝니다. 편집 중인 초안은 그대로 남습니다.',
+      message: '직전 모델로 되돌립니다. 공개한 글과 사진, 편집 중인 초안은 그대로 남습니다.',
       action: '직전 공개본 복원',
     })
     if (!agreed) return
-    await api('admin/restore', 'POST')
+    await api('admin/restore', 'POST', { token })
   }
 
   let confirmed = null
@@ -376,6 +377,17 @@ export function publishControl({ flush, revision, onError, helper = false }) {
         el('strong', { class: 'publish-panel__title' }, '발행'),
         StatusText({ label: statusLabel, tone, pulse: busy }),
       ),
+      !status.webModel &&
+        Callout({
+          message: '장면과 배치만 공개합니다. 행사 글과 사진, 방 카드는 콘텐츠에서 따로 발행하세요.',
+        }),
+      status.webModel &&
+        Callout({
+          tone: 'warning',
+          title: '방문자는 지금 웹 모델을 보고 있습니다.',
+          message:
+            '여기서 원본을 발행하면 웹 모델이 바뀝니다. 공개한 글과 사진은 유지됩니다.',
+        }),
       !helper &&
         Steps({
           label: '발행 단계',

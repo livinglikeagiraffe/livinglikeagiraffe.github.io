@@ -97,6 +97,7 @@ export function openHandoff({
   rooms,
   onError,
   cloud = false,
+  webModel = false,
   revision,
 }) {
   const controls = helperControls('inspect', {
@@ -134,9 +135,11 @@ export function openHandoff({
       unwatch()
       invalidateInspection()
     },
-    description: cloud
-      ? '공개 장면을 Blender에서 수정하고 웹 초안에 반영합니다.'
-      : '제작자와 전체 .blend 파일을 주고받고, 바뀐 점을 확인해 초안에 합칩니다.',
+    description: webModel
+      ? '교체 전 원본에는 ZIP으로 공개한 웹 모델의 모습이 들어 있지 않습니다.'
+      : cloud
+        ? '공개 장면을 Blender에서 수정하고 웹 초안에 반영합니다.'
+        : '제작자와 전체 .blend 파일을 주고받고, 바뀐 점을 확인해 초안에 합칩니다.',
     size: 'lg',
   })
 
@@ -156,7 +159,10 @@ export function openHandoff({
   }
   async function download(which) {
     if (which === 'draft') await flush()
-    const path = 'admin/download/' + which
+    const path =
+      'admin/download/' +
+      which +
+      (which === 'published' && webModel ? '?source=1' : '')
     const res = await withSession(path, 'POST', () => fetch('/api/' + path))
     if (!res.ok)
       throw Error((await res.json().catch(() => ({}))).error || '다운로드 실패')
@@ -315,7 +321,9 @@ export function openHandoff({
         ? '다른 .blend 파일 선택'
         : '.blend 파일을 끌어놓거나 선택',
       description: cloud
-        ? '현재 공개본에서 수정한 .blend · 최대 96 MiB'
+        ? webModel
+          ? '원본 .blend · 최대 96 MiB'
+          : '현재 공개본에서 수정한 .blend · 최대 96 MiB'
         : '외부 데이터를 패킹해 저장한 전체 파일 하나',
       onFile: (file) => task('파일 올리는 중…', () => upload(file)),
     })
@@ -521,10 +529,17 @@ export function openHandoff({
         label: 'Blender 인계 단계',
         steps: [
           {
-            title: cloud ? '현재 공개 장면' : '제작자에게 보낼 파일',
-            description: cloud
-              ? '방문자가 보는 장면의 가구와 조명이 담겨 있습니다.'
-              : '마지막으로 저장한 초안의 배치·복제본·옵션이 담긴 전체 .blend 파일입니다.',
+            title: cloud
+              ? webModel
+                ? '교체 전 원본'
+                : '현재 공개 장면'
+              : '제작자에게 보낼 파일',
+            description:
+              cloud && webModel
+                ? '웹 모델을 처음 교체하기 전에 공개한 장면이 담겨 있습니다.'
+                : cloud
+                  ? '방문자가 보는 장면의 가구와 조명이 담겨 있습니다.'
+                  : '마지막으로 저장한 초안의 배치·복제본·옵션이 담긴 전체 .blend 파일입니다.',
             state: candidate ? 'done' : 'current',
             content: el(
               'div',
@@ -539,7 +554,11 @@ export function openHandoff({
                     task('전체 파일을 만드는 중…', () => download('draft')),
                 }),
               Button({
-                label: cloud ? '공개본 .blend 내려받기' : '공개본 내려받기',
+                label: webModel
+                  ? '교체 전 원본 받기'
+                  : cloud
+                    ? '공개본 .blend 내려받기'
+                    : '공개본 내려받기',
                 icon: 'download',
                 disabled: !!busy,
                 onClick: () =>

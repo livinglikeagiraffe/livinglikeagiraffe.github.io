@@ -73,7 +73,7 @@ export function createMediaViewer({ onOpen, onClose }) {
       image.draggable = false
       image.src = item.display || item.src
       stage.append(image)
-      if (item.display) {
+      if (item.display && item.display !== item.src) {
         const original = new Image()
         original.src = item.src
         original

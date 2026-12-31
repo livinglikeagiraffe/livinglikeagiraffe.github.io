@@ -1,15 +1,115 @@
-import { cardOrder, stories, tourRooms } from '../../room-stories.js'
+import {
+  cardOrder,
+  originalOf,
+  stories,
+  tourRooms,
+} from '../../room-stories.js'
 import * as ops from '../edit-ops.js'
 
 // 콘텐츠: what visitors read and press — room cards, event pages and the
 // click areas that open them.
 
-export function contentCommands(ctx) {
+const uploadPhoto = async (file) =>
+  (await import('../story-upload.js')).uploadStoryPhoto(file)
+
+export function contentCommands(ctx, upload = uploadPhoto) {
   const { change, patch, select, notify, state } = ctx
-  const page = (id) => ops.find(ctx.layout, 'pages', id)
+  const page = (id) => stories(ctx.layout).find((p) => p.id === id)
+  let uploading = false
   const linkedSpots = (id) =>
     ctx.layout.spots.filter((s) => s.action.page === id)
 
+  // Materialise an original on the first edit only. Never persist a computed
+  // room, a thumbnail URL, or the merged gallery of a built-in event.
+  function editPage({ id, title, summary, body, url }, edit) {
+    change((d) => {
+      let row = ops.find(d, 'pages', id)
+      if (!row) d.pages.push((row = { id, title, summary, body, url }))
+      edit(row)
+    })
+  }
+  function setArticle(target, key, value) {
+    editPage(target, (row) => {
+      row.article ??= {}
+      if (value === undefined) delete row.article[key]
+      else row.article[key] = value
+      if (!Object.keys(row.article).length) delete row.article
+    })
+  }
+  function restoreText(original) {
+    const { id, title, summary, body, url } = original
+    change((d) => {
+      const row = ops.find(d, 'pages', id)
+      const { cover, poster, intro, gallery } = row.article ?? {}
+      const article = {}
+      if (cover) article.cover = cover
+      if (poster) article.poster = poster
+      if (intro) article.intro = intro
+      if (gallery) article.gallery = gallery
+      if (Object.keys(article).length)
+        Object.assign(row, { title, summary, body, url, article })
+      else d.pages = d.pages.filter((p) => p.id !== id)
+    })
+    notify('글을 원본으로 복원했습니다. 사진과 연결은 그대로입니다.', true)
+  }
+  function removePhoto(target, section, entries, index) {
+    if (uploading || entries[index]?.media.type !== 'image') return
+    const refs = entries.map((entry) => entry.ref)
+    refs.splice(index, 1)
+    setArticle(target, section, refs)
+    notify('사진 한 장을 뺐습니다.', true)
+  }
+  async function addPhoto(
+    target,
+    section,
+    file,
+    entries = [],
+    index = entries.length,
+  ) {
+    if (uploading) return
+    if (index === entries.length && entries.length >= 50)
+      return ctx.fail('사진과 영상을 합해 한 구역에 50개까지 넣을 수 있습니다.')
+    if (index < entries.length && entries[index].media.type !== 'image') return
+    const stored = ops.find(ctx.layout, 'pages', target.id)
+    uploading = true
+    state.refresh()
+    try {
+      const photo = await upload(file)
+      const current = page(target.id)
+      // Undo, deletion and editing can happen while the file is in flight.
+      if (
+        !current ||
+        (stored && !ops.find(ctx.layout, 'pages', target.id)) ||
+        JSON.stringify(current.article?.[section]) !==
+          JSON.stringify(target.article?.[section])
+      )
+        return ctx.fail(
+          '올리는 동안 사진 목록이 바뀌었습니다. 목록을 확인한 뒤 다시 올리세요.',
+        )
+      if (section === 'cover' || section === 'poster') {
+        setArticle(target, section, photo)
+      } else {
+        const refs = entries.map((entry) => entry.ref)
+        refs[index] = photo
+        setArticle(target, section, refs)
+      }
+      notify(
+        section === 'cover'
+          ? '초안의 대표 이미지를 바꿨습니다.'
+          : '사진을 초안에 넣었습니다.',
+        true,
+      )
+    } catch (error) {
+      ctx.fail(
+        error instanceof TypeError
+          ? '사진을 올리지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.'
+          : error.message,
+      )
+    } finally {
+      uploading = false
+      state.refresh()
+    }
+  }
   function addPage() {
     const id = ctx.newId()
     change((d) => ops.addPage(d, { id }))
@@ -39,7 +139,7 @@ export function contentCommands(ctx) {
       : [0, 1, 0]
     change((d) => {
       const target =
-        (pageId && ops.find(d, 'pages', pageId)) ||
+        (pageId && page(pageId)) ||
         d.pages[0] ||
         ops.addPage(d, { id: ctx.newId() })
       ops.addSpot(d, { id, anchor, page: target, position })
@@ -73,18 +173,43 @@ export function contentCommands(ctx) {
     },
     linkedSpots,
     addPage,
-    patchPage: (id, values) => patch('pages', id, values),
+    get uploading() {
+      return uploading
+    },
+    patchPage: (target, values) =>
+      editPage(target, (row) => Object.assign(row, values)),
+    setArticle,
+    restoreText,
+    addPhoto,
+    removePhoto,
+    resetPhotos(target, section) {
+      setArticle(target, section, undefined)
+      if (section === 'cover')
+        return notify('기본 이미지로 돌아갔습니다.', true)
+      notify(
+        originalOf(target.id)
+          ? '원본 사진으로 복원했습니다.'
+          : '사진을 뺐습니다.',
+        true,
+      )
+    },
     /**
      * Opens the saved draft of a page. The public /events route shows the
      * published world; `?draft` reads the draft instead. The tab opens first
      * so the browser does not block it.
      */
     async openPage(id) {
+      if (uploading) return ctx.fail('사진을 올린 뒤 초안을 열어 주세요.')
       const tab = window.open('about:blank', '_blank')
       if (!tab)
         return ctx.fail('브라우저가 새 창을 막았습니다. 팝업을 허용하세요.')
       tab.opener = null
-      await ctx.flush().catch(() => {})
+      try {
+        await ctx.flush()
+      } catch (error) {
+        tab.close()
+        return ctx.fail(error.message)
+      }
       tab.location.href = '/events/' + encodeURIComponent(id) + '?draft'
     },
     addSpot,
@@ -122,7 +247,7 @@ export function contentCommands(ctx) {
       })
     },
     verbs: {
-      page: () => ({ remove: removePage }),
+      page: (id) => (originalOf(id) ? {} : { remove: removePage }),
       spot: () => ({ remove: removeSpot }),
     },
   })

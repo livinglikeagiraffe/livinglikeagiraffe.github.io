@@ -281,6 +281,12 @@
   #detail-content .article-toc {
     padding-right: var(--space-10);
   }
+  .story-photo {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-block: var(--space-6);
+  }
   .story-copy {
     white-space: pre-line;
     margin: var(--space-6) 0;

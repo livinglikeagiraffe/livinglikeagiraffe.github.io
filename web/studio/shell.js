@@ -207,6 +207,12 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
 
   // ---- Top bar ----
   const status = saveStatus(draft, save)
+  const storyRelease = Button({
+    label: '글·사진 발행',
+    variant: 'primary',
+    icon: 'publish',
+    onClick: files.stories,
+  })
   const undo = IconButton({
     icon: 'undo',
     label: '되돌리기',
@@ -251,6 +257,12 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       { class: 'studio-bar__start' },
       Brand({ product: '스튜디오', compact: true }),
       status.node,
+      Button({
+        label: '웹 모델 교체',
+        variant: 'soft',
+        icon: 'upload',
+        onClick: files.webModel,
+      }),
     ),
     areaTabs,
     el(
@@ -264,6 +276,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
         onClick: files.preview,
       }),
       publish,
+      storyRelease,
     ),
   )
 
@@ -496,6 +509,8 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
         }),
     ])
     root.dataset.area = area
+    publish.hidden = area === 'content'
+    storyRelease.hidden = area !== 'content'
     exhibit.hidden = area !== 'library'
     exhibit.dataset.ready = String(stage.exhibiting)
     caption.textContent =

@@ -35,14 +35,20 @@ export async function uploadedScene(db, current, req, route, io) {
   const { json, body, input, limit, secret, catalog } = io
   const incoming = availableImport(state)
   if (route === 'admin/download/published' && req.method === 'GET') {
+    if (
+      published.webModel &&
+      new URL(req.url).searchParams.get('source') !== '1'
+    )
+      reject(409, '웹 모델을 교체하기 전의 원본 받기를 선택하세요.')
+    const sourceId = published.webModel?.sourceId ?? published.id
     const response = await asset(
       db,
-      published.blend || 'legacy/' + published.id,
+      published.blend || 'legacy/' + sourceId,
     )
     response.headers.set('Content-Type', 'application/octet-stream')
     response.headers.set(
       'Content-Disposition',
-      'attachment; filename="giraffe-' + published.id.slice(0, 8) + '.blend"',
+      'attachment; filename="giraffe-' + sourceId.slice(0, 8) + '.blend"',
     )
     return response
   }
@@ -171,7 +177,9 @@ export async function inspectResult(db, current, req, io) {
   if (length > 650000 || length + 4 >= bytes.length)
     reject(422, '검토 결과가 올바르지 않습니다.')
   const model = JSON.parse(bytes.toString('utf8', 4, 4 + length))
-  if (model.handoff !== state.published.id)
+  if (
+    model.handoff !== (state.published.webModel?.sourceId ?? state.published.id)
+  )
     reject(
       409,
       '현재 공개본에서 받은 .blend를 선택하세요. 공개본이 바뀌었다면 다시 내려받으세요.',

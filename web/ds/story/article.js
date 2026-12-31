@@ -1,9 +1,7 @@
-import { storyPhotos } from './photos.js'
+import { storyFields, storyMedia, storyPhotos, storyPoster } from './photos.js'
 import { mobile as mobileMedia } from './quality.js'
 import { bindGalleryDrag } from './gallery-drag.js'
 import { createMediaViewer } from './media-viewer.js'
-// Original project copy and local media, read from the four supplied posts.
-import posts from './posts.json'
 const escape = (s) =>
   String(s).replace(
     /[&<>"']/g,
@@ -12,11 +10,19 @@ const escape = (s) =>
         c
       ],
   )
-const external = (url, label) =>
-  `<a href="${escape(url)}" target="_blank" rel="noopener">${escape(label)}</a>`
-function gallery(key, title) {
-  const post = posts[key]
-  const cards = post.media
+function external(url, label) {
+  if (!url) return ''
+  try {
+    const address = new URL(url)
+    if (!/^https?:$/.test(address.protocol)) return ''
+    return `<a href="${escape(address.href)}" target="_blank" rel="noopener">${escape(label)}</a>`
+  } catch {
+    return ''
+  }
+}
+function gallery(key, title, media) {
+  if (!media.length) return ''
+  const cards = media
     .map((m, i) => {
       const video = m.type === 'video'
       const image = `<img class="media-preview" data-preview="${m.preview}" data-display="${m.display}" alt="${title} ${video ? '영상 미리보기' : '사진'} ${i + 1}" width="${m.width}" height="${m.height}" decoding="async" draggable="false">`
@@ -27,42 +33,93 @@ function gallery(key, title) {
       const play = video
         ? '<span class="media-play" aria-hidden="true">▶</span>'
         : ''
-      return `<figure class="media-slide"${m.width && m.height ? ` style="--media-ratio:${m.width / m.height}"` : ''} aria-label="${i + 1} / ${post.media.length}"><button class="media-open" aria-label="${title} ${i + 1} ${video ? '영상 보기' : '크게 보기'}">${image}${playback}${play}</button></figure>`
+      return `<figure class="media-slide"${m.width && m.height ? ` style="--media-ratio:${m.width / m.height}"` : ''} aria-label="${i + 1} / ${media.length}"><button class="media-open" aria-label="${title} ${i + 1} ${video ? '영상 보기' : '크게 보기'}">${image}${playback}${play}</button></figure>`
     })
     .join('')
-  return `<div class="media-gallery${post.media.every((m) => m.width && m.height) ? ' natural-media' : ''}${post.media.every((m) => m.width > m.height) ? ' landscape-media' : ''}" data-gallery="${key}" data-title="${title}"><div class="media-track" tabindex="0" aria-label="${title} 갤러리">${cards}</div><div class="gallery-controls"><span data-count aria-live="polite">01 / ${String(post.media.length).padStart(2, '0')}</span><div><button data-prev aria-label="${title} 이전 미디어">←</button><button data-next aria-label="${title} 다음 미디어">→</button></div></div></div>`
+  return `<div class="media-gallery${media.every((m) => m.width && m.height) ? ' natural-media' : ''}${media.every((m) => m.width > m.height) ? ' landscape-media' : ''}" data-gallery="${key}" data-title="${title}"><div class="media-track" tabindex="0" aria-label="${title} 갤러리">${cards}</div><div class="gallery-controls"><span data-count aria-live="polite">01 / ${String(media.length).padStart(2, '0')}</span><div><button data-prev aria-label="${title} 이전 미디어">←</button><button data-next aria-label="${title} 다음 미디어">→</button></div></div></div>`
 }
-function originalCopy(key) {
-  const body = posts[key].caption.split(/\n\n기획[ |@]/)[0]
-  const lines = body.split('\n')
-  const title = lines.shift()
-  return `<h3 class="intro-heading">${escape(title)}</h3>${lines
-    .join('\n')
-    .trim()
-    .split(/\n\s*\n/)
-    .map((p) => `<p>${escape(p.replace(/\s*\n\s*/g, ' '))}</p>`)
-    .join('')}`
+function copy(body) {
+  const [heading, ...lines] = body.split('\n')
+  const paragraphs = lines.join('\n').trim()
+  return (
+    `<h3 class="intro-heading">${escape(heading)}</h3>` +
+    (paragraphs
+      ? paragraphs
+          .split(/\n\s*\n/)
+          .map((p) => `<p>${escape(p.replace(/\s*\n\s*/g, ' '))}</p>`)
+          .join('')
+      : '')
+  )
 }
-function credits(key) {
-  const caption = posts[key].caption
-  const start = caption.search(/\n기획[ |@]/)
-  const lines = caption.slice(start).trim().split('\n')
-  return `<dl class="project-credits">${lines
+function credits(text) {
+  return `<dl class="project-credits">${text
+    .split('\n')
+    .filter((line) => line.trim())
     .map((line) => {
-      const handles = line.match(/@[a-zA-Z0-9._]+/g) || []
-      const role = line.split('@')[0].replace(/\|/g, '').trim()
-      return `<div><dt>${escape(role)}</dt><dd>${handles.map((h) => external(`https://www.instagram.com/${h.slice(1)}/`, h)).join(' ')}</dd></div>`
+      const split = line.includes('|') ? line.indexOf('|') : line.indexOf('@')
+      const role = split < 0 ? '' : line.slice(0, split).trim()
+      const names = (
+        split < 0 ? line : line.slice(split).replace(/^\|/, '')
+      ).trim()
+      const people = names
+        .split(/(@[a-zA-Z0-9._]+)/g)
+        .map((part) =>
+          part.startsWith('@') && /^@[a-zA-Z0-9._]+$/.test(part)
+            ? external('https://www.instagram.com/' + part.slice(1) + '/', part)
+            : escape(part),
+        )
+        .join('')
+      return `<div><dt>${escape(role)}</dt><dd>${people}</dd></div>`
     })
     .join('')}</dl>`
 }
-export function renderArticle(project) {
-  const sauna = project.id === 'sauna',
-    key = sauna ? 'sauna-intro' : 'sports-intro',
-    extra = sauna ? 'sauna-bts' : 'sports-photos',
-    extraTitle = sauna ? 'BTS' : '현장 사진'
-  return `<figure class="article-hero"><button class="hero-open" aria-label="${project.title} 포스터 크게 보기"><img class="hero-poster" fetchpriority="high" loading="eager" decoding="sync" src="${project.image}" alt="${project.title} 공식 포스터" width="1440" height="1800"></button><figcaption class="poster-caption"><strong>${project.title}</strong><time datetime="${project.date.replaceAll('.', '-')}">${project.date}${project.venue ? ' · ' + escape(project.venue) : ''}</time></figcaption></figure><div class="detail-body"><nav class="article-toc" aria-label="글 목차"><a href="#project-intro">프로젝트 소개</a><a href="#project-gallery">${extraTitle}</a><a href="#project-people">만든 사람들</a></nav><section id="project-intro"><h2>프로젝트 소개</h2>${gallery(key, '프로젝트 소개')}${originalCopy(key)}<p class="article-links">${external(posts[key].post, sauna ? '현장 영상과 후기' : '프로젝트 소개')}</p></section><section id="project-gallery"><h2>${extraTitle}</h2>${gallery(extra, extraTitle)}<p class="article-links">${external(posts[extra].post, extraTitle)}</p></section><section id="project-people"><h2>만든 사람들</h2>${credits(key)}</section><footer class="article-author"><a href="https://www.instagram.com/livinglikeagiraffe_/" target="_blank" rel="noopener" aria-label="Living Like a Giraffe Instagram"><img src="/assets/projects/team-profile.jpg" width="32" height="32" alt="Living Like a Giraffe 프로필"><span><span class="author-by">by </span>Living Like a Giraffe</span></a></footer></div>`
+
+export function renderArticle(page, options) {
+  const project = storyFields(page)
+  const sauna = project.id === 'mental-sauna'
+  const extraTitle = sauna ? 'BTS' : '현장 사진'
+  const sections = [
+    {
+      key: 'project-intro',
+      title: '프로젝트 소개',
+      album: 'intro',
+      url: project.url,
+      link: sauna ? '현장 영상과 후기' : '프로젝트 소개',
+      text: copy(project.body),
+    },
+    {
+      key: 'project-gallery',
+      title: extraTitle,
+      album: 'gallery',
+      url: project.extraUrl,
+      link: extraTitle,
+      text: '',
+    },
+  ]
+  if (project.credits.trim())
+    sections.push({
+      key: 'project-people',
+      title: '만든 사람들',
+      text: credits(project.credits),
+    })
+  const title = escape(project.title)
+  const date = escape(project.date)
+  const poster = escape(storyPoster(page, options))
+  const toc = sections.map((s) => `<a href="#${s.key}">${s.title}</a>`).join('')
+  const body = sections
+    .map((s) => {
+      const media = s.album
+        ? storyMedia(page, s.album, options).map((item) => item.media)
+        : []
+      const link = external(s.url, s.link)
+      return `<section id="${s.key}"><h2>${s.title}</h2>${gallery(s.album, s.title, media)}${s.text}${link ? '<p class="article-links">' + link + '</p>' : ''}</section>`
+    })
+    .join('')
+  return `<figure class="article-hero"><button class="hero-open" aria-label="${title} 포스터 크게 보기"><img class="hero-poster" fetchpriority="high" loading="eager" decoding="sync" src="${poster}" alt="${title} 공식 포스터" width="1440" height="1800"></button><figcaption class="poster-caption"><strong>${title}</strong><time datetime="${date.replaceAll('.', '-')}">${date}${project.venue ? ' · ' + escape(project.venue) : ''}</time></figcaption></figure><div class="detail-body"><nav class="article-toc" aria-label="글 목차">${toc}</nav>${body}<footer class="article-author"><a href="https://www.instagram.com/livinglikeagiraffe_/" target="_blank" rel="noopener" aria-label="Living Like a Giraffe Instagram"><img src="/assets/projects/team-profile.jpg" width="32" height="32" alt="Living Like a Giraffe 프로필"><span><span class="author-by">by </span>Living Like a Giraffe</span></a></footer></div>`
 }
-export function mountArticle(root) {
+/** Mount the same reading surface in Studio, a draft tab or the live panel. */
+export function StoryArticle(root, page, options) {
+  root.insertAdjacentHTML('beforeend', renderArticle(page, options))
   const disposers = []
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const videos = [...root.querySelectorAll('video')],
@@ -96,7 +153,13 @@ export function mountArticle(root) {
     startedImages = new WeakSet()
   const images = root.querySelectorAll('img[data-preview]')
   function upgrade(image) {
-    if (!active || !visibleImages.has(image) || image.dataset.upgraded) return
+    if (
+      !active ||
+      !visibleImages.has(image) ||
+      image.dataset.upgraded ||
+      image.dataset.display === image.dataset.preview
+    )
+      return
     image.dataset.upgraded = 'true'
     const full = new Image()
     full.decoding = 'async'
@@ -148,6 +211,9 @@ export function mountArticle(root) {
   }
   document.addEventListener('visibilitychange', syncVideos)
   root.querySelectorAll('[data-gallery]').forEach((gallery) => {
+    const media = storyMedia(page, gallery.dataset.gallery, options).map(
+      (item) => item.media,
+    )
     const track = gallery.querySelector('.media-track'),
       slides = [...track.children],
       counter = gallery.querySelector('[data-count]'),
@@ -195,12 +261,7 @@ export function mountArticle(root) {
     slides.forEach((slide, i) => {
       const button = slide.querySelector('.media-open')
       button.onclick = () =>
-        viewer.open(
-          posts[gallery.dataset.gallery].media,
-          i,
-          gallery.dataset.title,
-          button,
-        )
+        viewer.open(media, i, gallery.dataset.title, button)
     })
     disposers.push(() => {
       cancelAnimationFrame(raf)
@@ -250,10 +311,7 @@ export function mountArticle(root) {
     if (!tocFrame) tocFrame = requestAnimationFrame(updateToc)
   }
   const measureToc = () => {
-    root.style.setProperty(
-      '--toc-height',
-      `${toc.offsetHeight}px`,
-    )
+    root.style.setProperty('--toc-height', `${toc.offsetHeight}px`)
     scheduleToc()
   }
   const tocSize = new ResizeObserver(measureToc)
@@ -300,8 +358,8 @@ export function mountArticle(root) {
 
 // The intermediary sheet uses photographs from the same posts as the text.
 // Keep videos and their poster frames in the original article galleries.
-export function mountPhotos(host, page, nav) {
-  const photos = storyPhotos(page)
+export function mountPhotos(host, page, nav, options) {
+  const photos = storyPhotos(page, options)
   const track = document.createElement('div')
   track.className = 'reader-strip'
   track.setAttribute('role', 'group')

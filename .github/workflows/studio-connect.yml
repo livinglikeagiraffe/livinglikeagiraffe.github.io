@@ -3,27 +3,53 @@ on:
   push:
     branches: [studio/blender-preview]
     paths: [.github/workflows/studio-connect.yml]
-permissions: {}
+permissions: {contents: read}
 jobs:
   verify:
     if: >-
       github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
       github.ref == 'refs/heads/studio/blender-preview' &&
       github.event.repository.visibility == 'public' &&
-      github.event.before == 'bcb78900da2762210df093a26004cec0f675da9c'
+      github.event.before == '62c69c084f70fa23ce33253f1dc812f5cdf310f4'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment:
       name: studio-blender-preview
       deployment: false
     steps:
-      - name: Validate existing bindings for an offline trial script
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compile preview assets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build > "$RUNNER_TEMP/build.log"
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund wrangler@4.167.0
+      - name: Seal short-lived preview settings for authenticated requests
+        working-directory: cloud
+        env:
+          TEST_GATE: ${{ secrets.TEST_GATE }}
+          BLEND_RUNNER_KEY: ${{ secrets.BLEND_RUNNER_KEY }}
+          BLEND_PREVIEW_TOKEN: ${{ secrets.BLEND_PREVIEW_TOKEN }}
+        run: node seal.mjs
+      - name: Build the private preview entry
+        run: |
+          node_modules/.bin/esbuild cloud/isolated.mjs --bundle --platform=node --conditions=workerd,worker --format=esm --outfile=dist/_worker.js
+          echo '{"version":1,"include":["/*"],"exclude":[]}' > dist/_routes.json
+          mkdir "$RUNNER_TEMP/trial"
+          mv dist "$RUNNER_TEMP/trial/"
+          cp wrangler.jsonc "$RUNNER_TEMP/trial/"
+      - name: Check production and create only an isolated Pages preview
         env:
           ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         shell: python
         run: |
-          import http.client, os, re, json, uuid
+          import http.client, os, re, json
           account=os.environ.pop('ACCOUNT')
           token=os.environ.pop('TOKEN')
           assert re.fullmatch('[a-f0-9]{32}',account) and token
@@ -46,14 +72,25 @@ jobs:
           bucket=(r2.get('FILES') or {}).get('name')
           print('Trial Bindings',int(bool(db)),int(bool(bucket)))
           assert db=='f825e299-a3cc-4cc9-818b-978e566af3c0' and bucket=='giraffe-files'
-          path='/workers/scripts/'+name
-          status,items=api('Catalog','/workers/scripts')
-          assert status==200 and not any(x.get('id')==name for x in items)
-          meta={'main_module':'index.js','compatibility_date':'2026-10-01','bindings':[{'type':'d1','name':'STUDIO','id':db},{'type':'r2_bucket','name':'FILES','bucket_name':bucket}]}
-          sep=uuid.uuid4().hex
-          parts=[]
-          for key,mime,val in [('metadata','application/json',json.dumps(meta)),('index.js','application/javascript+module','export default {fetch(){return new Response(null,{status:404})}}')]:
-              parts.append('--'+sep+'\r\nContent-Disposition: form-data; name="'+key+'"; filename="'+key+'"\r\nContent-Type: '+mime+'\r\n\r\n'+val+'\r\n')
-          body=(''.join(parts)+'--'+sep+'--\r\n').encode()
-          status,_=api('Binding',path,body,{'Content-Type':'multipart/form-data; boundary='+sep})
-          assert status==200
+          import subprocess, pathlib
+          path='/pages/projects/living-like-a-giraffe'
+          before=project['canonical_deployment']['id']
+          assert project['canonical_deployment']['environment']=='production'
+          temp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          folder=temp/'trial'
+          cfg=json.loads((folder/'wrangler.jsonc').read_text())
+          assert cfg['name']=='living-like-a-giraffe' and cfg['d1_databases'][0]['database_id']==db and cfg['r2_buckets'][0]['bucket_name']==bucket
+          branch='studio-zip-0b044d042f'
+          out=subprocess.run([temp/'tools/node_modules/.bin/wrangler','pages','deploy','dist','--project-name','living-like-a-giraffe','--branch',branch,'--no-bundle','--commit-hash',os.environ['GITHUB_SHA']],cwd=folder,capture_output=True,text=True,env={**os.environ,'CLOUDFLARE_ACCOUNT_ID':account,'CLOUDFLARE_API_TOKEN':token,'WRANGLER_SEND_METRICS':'false'})
+          codes=re.findall(r'code:\s*([0-9]+)',out.stdout+out.stderr)
+          print('Trial Upload',out.returncode,codes[0] if codes else 0)
+          status,after=api('After',path)
+          assert status==200 and before==after['canonical_deployment']['id']
+          print('Trial Stable',1,1)
+          if out.returncode:
+              for key in ['permission','authentication','binding','compatibility','size','build','script','argument','syntax','worker','limit','module','configuration','validate']:
+                  if key in (out.stdout+out.stderr).lower(): print('Trial',key,1,0)
+              raise SystemExit(1)
+          status,items=api('Preview',path+'/deployments?env=preview')
+          target=next(i for i in items if i['environment']=='preview' and i['deployment_trigger']['metadata']['branch']==branch and i['deployment_trigger']['metadata']['commit_hash']==os.environ['GITHUB_SHA'])
+          print('Trial Isolated',1,int(target['latest_stage']['status']=='success'))

@@ -262,7 +262,10 @@ async function referencedLarge(db) {
     UNION SELECT value FROM (
       SELECT json_extract(data,'$.published.blend') AS value FROM world UNION
       SELECT json_extract(data,'$.previous.blend') FROM world UNION
-      SELECT json_extract(data,'$.job.blend') FROM world)`)
+      SELECT json_extract(data,'$.job.blend') FROM world)
+    UNION SELECT 'web/' || json_extract(data,'$.published.asset') FROM world
+    UNION SELECT 'web/' || json_extract(data,'$.previous.asset') FROM world
+    UNION SELECT 'web/web-' || json_extract(data,'$.webReview.id') FROM world`)
     .all()
   return new Set(results.map((r) => r.name))
 }
@@ -270,13 +273,13 @@ async function referencedLarge(db) {
 export async function sweepLargeFiles(db) {
   if (!bucket) return
   const keep = await referencedLarge(db)
-  for (const prefix of ['source/', 'blend/']) {
+  for (const prefix of ['source/', 'blend/', 'web/web-', 'bake-source/']) {
     let cursor
     do {
       const page = await bucket.list({ prefix, cursor })
       // An upload is written before the commit that references it.
       const stale = page.objects
-        .filter((o) => !keep.has(o.key) && Date.now() - o.uploaded > 3600000)
+        .filter((o) => !keep.has(o.key) && Date.now() - o.uploaded > (prefix === 'bake-source/' ? 4 : 1) * 3600000)
         .map((o) => o.key)
       if (stale.length) await bucket.delete(stale)
       cursor = page.truncated ? page.cursor : undefined

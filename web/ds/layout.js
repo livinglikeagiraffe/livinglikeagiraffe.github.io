@@ -683,3 +683,48 @@ function turnBy(node, onOrbit) {
     onOrbit(...delta)
   })
 }
+
+/** A real page at a fixed viewport size. Fit the frame, not its contents. */
+export function DevicePreview(props) {
+  const o = options('DevicePreview', props, {
+    label: is.string().required,
+    src: is.string().required,
+    device: is.oneOf(['desktop', 'mobile']).required,
+  })
+  const url = new URL(o.src, location.href)
+  invariant(
+    url.origin === location.origin && url.protocol === location.protocol,
+    'DevicePreview',
+    '같은 사이트의 미리보기 주소가 필요합니다.',
+  )
+  const [width, height] = o.device === 'mobile' ? [390, 844] : [1280, 800]
+  const frame = el('iframe', {
+    class: 'ui-device-preview__frame',
+    title: o.label,
+    src: url.href,
+    width,
+    height,
+    referrerpolicy: 'no-referrer',
+  })
+  const element = el('div', { class: 'ui-device-preview' }, frame)
+  const fit = new ResizeObserver(([entry]) => {
+    const rect = entry.contentRect
+    const scale = Math.min(1, rect.width / width, rect.height / height)
+    frame.style.setProperty('--preview-scale', scale)
+  })
+  fit.observe(element)
+  return Object.freeze({
+    element,
+    sent(event) {
+      return (
+        event.origin === location.origin &&
+        !!event.source &&
+        event.source === frame.contentWindow
+      )
+    },
+    dispose() {
+      fit.disconnect()
+      frame.remove()
+    },
+  })
+}
