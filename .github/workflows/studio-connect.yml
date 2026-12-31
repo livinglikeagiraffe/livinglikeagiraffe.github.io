@@ -1,0 +1,59 @@
+name: Studio · private integration
+on:
+  push:
+    branches: [studio/blender-preview]
+    paths: [.github/workflows/studio-connect.yml]
+permissions: {}
+jobs:
+  verify:
+    if: >-
+      github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
+      github.ref == 'refs/heads/studio/blender-preview' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.before == 'bcb78900da2762210df093a26004cec0f675da9c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: studio-blender-preview
+      deployment: false
+    steps:
+      - name: Validate existing bindings for an offline trial script
+        env:
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: python
+        run: |
+          import http.client, os, re, json, uuid
+          account=os.environ.pop('ACCOUNT')
+          token=os.environ.pop('TOKEN')
+          assert re.fullmatch('[a-f0-9]{32}',account) and token
+          name='studio-r2-0b044d042f'
+          def api(label,path,body=None,h=None):
+              c=http.client.HTTPSConnection('api.cloudflare.com',timeout=25)
+              c.request('GET' if body is None else 'PUT','/client/v4/accounts/'+account+path,body,{'Authorization':'Bearer '+token,**(h or {})})
+              r=c.getresponse()
+              data=json.loads(r.read())
+              code=next((e['code'] for e in data.get('errors',[]) if type(e.get('code')) is int),0)
+              print('Trial',label,r.status,code)
+              c.close()
+              return r.status,data.get('result')
+          status,project=api('Pages','/pages/projects/living-like-a-giraffe')
+          assert status==200 and project['production_branch']=='main'
+          prod=project['deployment_configs']['production']
+          d1=prod.get('d1_databases') or {}
+          r2=prod.get('r2_buckets') or {}
+          db=(d1.get('STUDIO') or {}).get('id')
+          bucket=(r2.get('FILES') or {}).get('name')
+          print('Trial Bindings',int(bool(db)),int(bool(bucket)))
+          assert db=='f825e299-a3cc-4cc9-818b-978e566af3c0' and bucket=='giraffe-files'
+          path='/workers/scripts/'+name
+          status,items=api('Catalog','/workers/scripts')
+          assert status==200 and not any(x.get('id')==name for x in items)
+          meta={'main_module':'index.js','compatibility_date':'2026-10-01','bindings':[{'type':'d1','name':'STUDIO','id':db},{'type':'r2_bucket','name':'FILES','bucket_name':bucket}]}
+          sep=uuid.uuid4().hex
+          parts=[]
+          for key,mime,val in [('metadata','application/json',json.dumps(meta)),('index.js','application/javascript+module','export default {fetch(){return new Response(null,{status:404})}}')]:
+              parts.append('--'+sep+'\r\nContent-Disposition: form-data; name="'+key+'"; filename="'+key+'"\r\nContent-Type: '+mime+'\r\n\r\n'+val+'\r\n')
+          body=(''.join(parts)+'--'+sep+'--\r\n').encode()
+          status,_=api('Binding',path,body,{'Content-Type':'multipart/form-data; boundary='+sep})
+          assert status==200
