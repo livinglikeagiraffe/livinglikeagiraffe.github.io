@@ -1,0 +1,50 @@
+name: Studio · staging access check
+on:
+  push:
+    branches: [studio/blender-preview]
+    paths: [.github/workflows/studio-access-check.yml]
+permissions: {}
+jobs:
+  access:
+    if: >-
+      github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
+      github.ref == 'refs/heads/studio/blender-preview' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.before == '2265b1677e3429f987384cd4493152bb5350df55'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    environment:
+      name: studio-blender-preview
+      deployment: false
+    steps:
+      - name: Verify access without checkout, third-party actions or modifications
+        env:
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: python
+        run: |
+          import http.client, json, os, re, ssl
+          account = os.environ.pop("ACCOUNT")
+          token = os.environ.pop("TOKEN")
+          if not re.fullmatch("[a-f0-9]{32}", account) or not token:
+              raise SystemExit("Missing configuration")
+          ctx = ssl.create_default_context()
+          def status(label, suffix):
+              c = http.client.HTTPSConnection("api.cloudflare.com", timeout=18, context=ctx)
+              try:
+                  c.request("GET", "/client/v4/accounts/" + account + suffix,
+                            headers={"Authorization":"Bearer "+token, "Accept":"application/json"})
+                  r = c.getresponse()
+                  # Do not log any API response, credentials, names or identifiers.
+                  data = json.loads(r.read())
+                  ok = r.status == 200 and data.get("success") is True
+                  code = next((e.get("code") for e in (data.get("errors") or []) if type(e.get("code")) is int), 0)
+                  print("Check", label, r.status, int(ok), code)
+              except Exception:
+                  print("Check", label, 0, 0, 0)
+              finally:
+                  c.close()
+          status("Pages", "/pages/projects?per_page=1")
+          status("D1", "/d1/database?per_page=1")
+          status("R2", "/r2/buckets?per_page=1")
+          status("Workers", "/workers/scripts")
