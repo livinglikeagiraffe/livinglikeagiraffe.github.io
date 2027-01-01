@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import { webRoomId } from '../shared/web-cards.mjs'
 import { storyRoomReport } from '../shared/web-scene.mjs'
 import { originalOf } from '../shared/room-stories.mjs'
 import { contentOf, withStories } from './story-layout.mjs'
@@ -9,13 +11,13 @@ function fail(status, message) {
   throw Object.assign(Error(message), { status })
 }
 
-function diff(before, after, rooms) {
+function diff(before, after, roomLabel) {
   const changes = []
   const compare = (a, b, key, label) => {
     const old = new Map(a.map((p) => [p[key], p]))
     for (const page of b) {
       const prior = old.get(page[key])
-      if (JSON.stringify(page) !== JSON.stringify(prior))
+      if (!isDeepStrictEqual(page, prior))
         changes.push(label(page, prior, false))
       old.delete(page[key])
     }
@@ -37,9 +39,7 @@ function diff(before, after, rooms) {
     after.roomTours,
     'room',
     (p, old, remove) =>
-      (remove ? '카드 초기화' : '카드 수정') +
-      ' · ' +
-      (rooms.find((r) => r.id === p.room)?.label ?? p.room),
+      (remove ? '카드 초기화' : '카드 수정') + ' · ' + roomLabel(p.room),
   )
   return changes
 }
@@ -92,13 +92,19 @@ async function handle(state, method, route, io) {
     fail(404, '요청을 찾을 수 없습니다.')
   const old = contentOf(published.layout),
     next = contentOf(draft.layout)
-  const { rooms } = await io.catalog(published.model)
+  const rooms =
+    published.webModel?.rooms ?? (await io.catalog(published.model)).rooms
+  // Labels and validation use public rooms, while diffs keep stable draft keys.
+  const visibleRoom = (id) => (published.webModel ? webRoomId(rooms, id) : id)
+  const roomLabel = (id) =>
+    rooms.find((r) => r.id === visibleRoom(id))?.label ??
+    (id === 'release' ? '출시 파티' : id)
   const status = {
     token: webStatus(state).token,
     revision: draft.id,
     review: !!state.webReview,
-    changes: diff(old, next, rooms),
-    restore: previousStories ? diff(old, previousStories, rooms) : [],
+    changes: diff(old, next, roomLabel),
+    restore: previousStories ? diff(old, previousStories, roomLabel) : [],
   }
   if (method === 'GET' && route === path) return io.json(status)
   const input = method === 'POST' ? await io.input() : io.query
@@ -109,7 +115,13 @@ async function handle(state, method, route, io) {
     fail(422, '변경 내용을 확인해 주세요.')
   const content = restoring ? previousStories : next
   if (!content) fail(409, '복원할 글이 없습니다.')
-  if (content.roomTours.some((c) => !rooms.some((r) => r.id === c.room)))
+  if (
+    content.roomTours.some((c) => {
+      if (!published.webModel && c.room === 'release') return false
+      const id = visibleRoom(c.room)
+      return !rooms.some((r) => r.id === id)
+    })
+  )
     fail(409, '공개된 모델에 없는 방의 카드입니다. 연결할 방을 확인해 주세요.')
   const snap = withStories(published, content)
   if (

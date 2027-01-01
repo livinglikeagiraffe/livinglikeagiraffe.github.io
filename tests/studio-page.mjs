@@ -7,7 +7,13 @@ export function studioPage(page) {
   const row = (name) =>
     list.locator(rows, { hasText: name }).filter({ visible: true }).first()
   /** One of the studio's areas: 장면, 콘텐츠 or 자료실. */
-  const area = (name) => page.getByRole('tab', { name, exact: true }).click()
+  const area = async (name) => {
+    const tab = page.getByRole('tab', { name, exact: true })
+    if (name !== '원본 편집' || (await tab.isVisible())) return tab.click()
+    await page.getByRole('button', { name: '고급', exact: true }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+    await tab.waitFor()
+  }
   /** One of the 자료실's shelves: 동작, 옷장 or 모델. */
   const shelf = (name) =>
     list.getByRole('tab', { name: new RegExp('^' + name) }).click()

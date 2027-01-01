@@ -2320,3 +2320,97 @@ test('스튜디오 가이드는 공개 파일이 아니며 인증과 검수본 �
   assert.equal(await response.text(), '%PDF-fixture')
   assert.equal((await request(pdf, 'DELETE')).status, 405)
 })
+
+test('웹 모델 위의 카드 공개와 복원은 원본 교체 없이 동작하며 직접 원본 발행을 막는다', async (t) => {
+  const { request, path, upload, published, draft } = webStudio(t)
+  const review = (await (await upload()).json()).review
+  const post = (url, data) => request(url, 'POST', data)
+  assert.equal(
+    (await post(path + '/' + review.id + '/publish', { confirmed: true }))
+      .status,
+    200,
+  )
+  const current = async () => (await request('world')).json()
+  const before = await current()
+  const editor = await (await request('admin/draft')).json()
+  assert.deepEqual(
+    editor.publicCards.rooms.map((r) => r.id),
+    ['shop', 'release'],
+  )
+  assert.equal(
+    (await post('admin/publish', { revision: draft.id })).status,
+    409,
+  )
+  const layout = structuredClone(published.layout)
+  layout.roomTours[0].title = '가게'
+  layout.roomTours.push({ room: 'release', title: '파티', order: 1 })
+  const save = await request('admin/draft', 'PUT', {
+    revision: draft.id,
+    layout,
+  })
+  assert.equal(save.status, 200)
+  const status = async () => (await request('admin/stories')).json()
+  const summary = await status()
+  assert.deepEqual(summary.changes, [
+    '카드 수정 · 편집샵',
+    '카드 수정 · 출시 파티',
+  ])
+  assert.equal(
+    (await post('admin/stories/publish', { ...summary, confirmed: true }))
+      .status,
+    200,
+  )
+  const after = await current()
+  assert.equal(after.id, before.id)
+  assert.deepEqual(after.layout.pages, before.layout.pages)
+  assert.deepEqual(after.layout.roomTours, [
+    { ...layout.roomTours[0], room: 'shop' },
+    layout.roomTours[1],
+  ])
+  assert.equal(
+    (
+      await post('admin/stories/restore', {
+        ...(await status()),
+        confirmed: true,
+      })
+    ).status,
+    200,
+  )
+  assert.deepEqual(await current(), before)
+})
+
+test('고급 원본 검토는 웹 모델 교체 동의가 없거나 오래되면 공개하지 않는다', async (t) => {
+  const { db, request, path, upload, draft } = webStudio(t)
+  const review = (await (await upload()).json()).review
+  const published = await (
+    await request(path + '/' + review.id + '/publish', 'POST', {
+      confirmed: true,
+    })
+  ).json()
+  const { version, state } = await world(db)
+  await commit(db, version, {
+    ...state,
+    job: {
+      id: 'original',
+      asset: 'old',
+      revision: draft.id,
+      kind: 'review',
+      status: '검토 가능',
+    },
+  })
+  const approve = (body) =>
+    request('admin/reviews/original/publish', 'POST', body)
+  assert.equal((await approve()).status, 409)
+  assert.equal((await approve({ replaceWebModel: 'outdated' })).status, 409)
+  assert.deepEqual((await world(db)).state.published, state.published)
+  assert.equal(
+    (await approve({ replaceWebModel: published.token })).status,
+    200,
+  )
+  const restored = (await world(db)).state
+  assert.deepEqual(
+    restored.published.layout.pages,
+    state.published.layout.pages,
+  )
+  assert.deepEqual(restored.previous, state.published)
+})

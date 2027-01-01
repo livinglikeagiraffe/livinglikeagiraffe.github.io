@@ -267,7 +267,7 @@ export async function checkRouteTerrain(page, origin) {
   })
   assert.equal(put.status(), 200)
   await page.goto(origin + '/studio')
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )
@@ -280,7 +280,7 @@ export async function checkRouteTerrain(page, origin) {
   assert.deepEqual(planned.y, [0, 0])
   // Opening again finds the plan up to date and records nothing.
   await page.goto(origin + '/studio')
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )

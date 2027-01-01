@@ -18,7 +18,7 @@ export function openStories({ content, flush, revision, uploading, onChange }) {
   const dialog = Dialog({
     title: '글·사진 발행',
     description:
-      '현재 공개된 모델 위에 글과 사진, 공간 카드만 바꿉니다. 가구와 캐릭터, 클릭 영역은 원본 편집에서 발행하세요.',
+      '현재 공개된 모델 위에 글과 사진, 공간 카드만 바꿉니다. 원본 장면은 바뀌지 않습니다.',
   })
   dialog.open()
   const screen = (...nodes) => {

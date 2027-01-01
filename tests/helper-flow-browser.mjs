@@ -175,7 +175,7 @@ try {
   await fresh.addInitScript(() => window.setLoopback('prompt'))
   bridge.asked = 0
   await fresh.goto(origin + '/studio')
-  await fresh.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(fresh).area('원본 편집')
   await fresh.getByRole('button', { name: '발행', exact: true }).click()
   await fresh.getByText(/브라우저가 물으면 ‘허용’을 누르세요/).waitFor()
   assert.equal(bridge.asked, 0)

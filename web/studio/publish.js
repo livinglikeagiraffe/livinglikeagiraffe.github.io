@@ -83,7 +83,7 @@ function classify(status, revision) {
 
 // The publish control lives in the top bar. Its popover walks through
 // prepare → review → publish and always says what the visitor sees now.
-export function publishControl({ flush, revision, onError, helper = false }) {
+export function publishControl({ flush, revision, onError, onWorld, helper = false }) {
   const controls =
     helper &&
     helperControls('publish', {
@@ -137,7 +137,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
     },
     async review() {
       popover.close()
-      await previewReview(status.job.id, refresh)
+      await previewReview(status.job.id, refresh, status.webModel ? status.webToken : null)
     },
   }
   async function cancel() {
@@ -180,7 +180,10 @@ export function publishControl({ flush, revision, onError, helper = false }) {
       const published = status.published
       try {
         const live = await api('world?verify=' + encodeURIComponent(published))
-        if (live.id === published) confirmed = published
+        if (live.id === published && status.published === published && confirmed !== published) {
+          confirmed = published
+          onWorld?.(live)
+        }
       } catch {
         /* Leave the publication unconfirmed until the next refresh. */
       }
@@ -455,7 +458,7 @@ export function publishControl({ flush, revision, onError, helper = false }) {
             variant: 'link',
             onClick: () => run(actions.prepare),
           }),
-        !helper && directButton,
+        !helper && !status.webModel && directButton,
         helper &&
           busy &&
           Button({

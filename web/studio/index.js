@@ -99,6 +99,8 @@ function showRetry(canReplace) {
 
 async function openStudio(record) {
   const { rooms, kinds = [] } = record
+  let publicCards = record.publicCards
+  const webContent = () => state.area === 'content' && !!publicCards
   const sourceLights = nameSourceLights(record.sourceLights ?? [])
   // The local server bakes by itself; the cloud needs a helper on a computer.
   const cloud = record.publishing === 'helper'
@@ -136,6 +138,9 @@ async function openStudio(record) {
       return commands.library
     },
     rooms,
+    get cardRooms() {
+      return publicCards?.rooms ?? rooms
+    },
     light: (id) => commands.lights.find(id),
   })
 
@@ -153,7 +158,7 @@ async function openStudio(record) {
     if (next.type === 'model' && next.id !== state.get('figure'))
       state.set({ figure: next.id, fitting: [] })
     if (state.area === 'scene') reveal(next)
-    if (frame) stage.frame(next)
+    if (frame && !webContent()) stage.frame(next)
   }
   /** The list never hides what was just chosen behind a filter or a fold. */
   function reveal({ type, id }) {
@@ -174,14 +179,11 @@ async function openStudio(record) {
     holder = entities.parent(state.selection)
     // 장면 and 콘텐츠 share the camera, so each brings its own subject back.
     // The 자료실 leaves it alone.
-    if (area === 'content' || from === 'content') stage.frame(state.selection)
+    if (!webContent() && (area === 'content' || from === 'content'))
+      stage.frame(state.selection)
   }
   /** An area opens on something to look at, never on an empty page. */
   function arrive() {
-    if (state.area === 'content' && record.publicWebModel) {
-      const page = content.tour().find((r) => r.pages.length)?.pages[0]
-      if (page) return select({ type: 'page', id: page.id })
-    }
     const first = { content: content.first, library: library.exhibit }
     first[state.area]?.()
   }
@@ -246,6 +248,7 @@ async function openStudio(record) {
       stage,
       rooms,
       kinds,
+      publicCards: () => publicCards,
       entities,
       select,
       notify,
@@ -295,6 +298,13 @@ async function openStudio(record) {
     revision: () => draft.saved.id,
     onError: fail,
     helper: cloud,
+    onWorld(data) {
+      const changed = publicCards?.id !== (data.webModel ? data.id : undefined)
+      publicCards = data.webModel ? data : null
+      if (changed && state.area === 'live') shell.refreshLive()
+      state.refresh()
+      settleSelection()
+    },
   })
   function publicationChanged() {
     shell.refreshLive()
@@ -383,10 +393,11 @@ async function openStudio(record) {
         // A page is read on paper of its own, over the canvas.
         covered:
           state.area === 'live' ||
+          webContent() ||
           (state.area === 'content' && state.selection.type === 'page'),
       })
       shell.update()
-      if (stageAvailable && state.area !== 'live') {
+      if (stageAvailable && state.area !== 'live' && !webContent()) {
         stageAvailable = false
         openScene().catch((error) => fail(error.message))
       }

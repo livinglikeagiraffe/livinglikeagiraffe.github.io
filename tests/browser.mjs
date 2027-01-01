@@ -82,7 +82,7 @@ try {
   await page.getByRole('button', { name: '사용 가이드' }).click()
   await page.getByRole('dialog', { name: '스튜디오 사용 가이드' }).waitFor()
   await page.keyboard.press('Escape')
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   const saved = () => page.locator('[data-save-state="saved"]').waitFor()
   const studio = studioPage(page)
   const tree = studio.row
@@ -625,7 +625,7 @@ try {
   await page.setViewportSize({ width: 579, height: 850 })
   const reloadDraft = page.waitForResponse(origin + '/api/admin/draft')
   await page.reload()
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   const stored = await (await reloadDraft).json()
   await studio.find('파란 벤치')
   const canvasBounds = await viewport.boundingBox()

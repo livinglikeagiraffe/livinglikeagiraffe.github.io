@@ -202,3 +202,15 @@ test('운영자가 바꾼 값만 새 모델에 적용하고 함께 쓰던 재질
     engine.dispose()
   }
 })
+
+test('웹 전용 카드가 있는 모델을 교체해도 출시 파티를 중복 추가하지 않는다', () => {
+  const current = published()
+  const release = { room: 'release', order: 2, title: '파티', page: 'previous' }
+  current.layout.roomTours.push(release)
+  const result = webScene(current, delivery(), catalog)
+  assert.deepEqual(
+    result.layout.roomTours.filter((c) => c.room === 'release'),
+    [release],
+  )
+  assert.equal(result.layout.roomTours[0].room, 'shop')
+})

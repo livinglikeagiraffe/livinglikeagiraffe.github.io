@@ -72,7 +72,7 @@ export function cardInspector(room, editor) {
               key: 'card-summary',
               rows: 2,
               value: card.summary ?? '',
-              placeholder: page?.summary || '공간 둘러보기',
+              placeholder: shown.summary || page?.summary || '공간 둘러보기',
               validate: short(200),
               onCommit: set('summary'),
             }),
@@ -538,16 +538,33 @@ export function pageInspector(entity, editor) {
     },
     body: [
       ...recordSections(page, editor, original).filter(Boolean),
-      PanelSection({
-        title: '이 페이지를 여는 곳',
-        action: spotMenu(page, editor),
-        children: linked.length
-          ? links(
-              editor,
-              linked.map((s) => ({ type: 'spot', id: s.id })),
-            )
-          : [PanelNote('방이나 가구에 클릭 영역을 붙이면 여기로 이어집니다.')],
-      }),
+      content.webModel
+        ? PanelSection({
+            title: '이 글을 여는 방 카드',
+            children: [
+              PanelNote(
+                content
+                  .tour()
+                  .filter((r) => r.pages.some((p) => p.id === page.id))
+                  .map((r) => r.label)
+                  .join(' · ') || '방 카드를 선택해 여는 행사를 지정하세요.',
+              ),
+            ],
+          })
+        : PanelSection({
+            title: '이 페이지를 여는 곳',
+            action: spotMenu(page, editor),
+            children: linked.length
+              ? links(
+                  editor,
+                  linked.map((s) => ({ type: 'spot', id: s.id })),
+                )
+              : [
+                  PanelNote(
+                    '방이나 가구에 클릭 영역을 붙이면 여기로 이어집니다.',
+                  ),
+                ],
+          }),
     ],
   }
 }

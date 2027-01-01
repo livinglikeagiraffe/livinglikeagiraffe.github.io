@@ -247,6 +247,22 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       { label: files.handoffLabel, icon: 'handoff', onSelect: files.handoff },
     ],
   })
+  const advanced = Menu({
+    trigger: Button({ label: '고급', iconEnd: 'chevron-down' }),
+    label: '고급',
+    items: [
+      {
+        label: areas.scene.label,
+        icon: areas.scene.icon,
+        onSelect: () => editor.open('scene'),
+      },
+    ],
+  })
+  const preview = Button({
+    label: '미리보기',
+    icon: 'preview',
+    onClick: files.preview,
+  })
   const areaTabs = el('nav', {
     class: 'studio-bar__areas',
     'aria-label': '영역',
@@ -256,11 +272,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     { class: 'studio-bar__end' },
     ButtonGroup({ label: '편집 기록', children: [undo, redo] }),
     more.element,
-    Button({
-      label: '미리보기',
-      icon: 'preview',
-      onClick: files.preview,
-    }),
+    preview,
     publish,
     storyRelease,
   )
@@ -290,6 +302,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
         onClick: files.webModel,
       }),
       guideButton(),
+      advanced.element,
     ),
     areaTabs,
     editActions,
@@ -436,7 +449,9 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       label: '영역',
       size: 'lg',
       value: state.area,
-      items: Object.entries(areas).map(([id, area]) => ({ id, ...area })),
+      items: Object.entries(areas)
+        .filter(([id]) => id !== 'scene' || state.area === 'scene')
+        .map(([id, area]) => ({ id, ...area })),
       onChange: editor.open,
     }),
   ])
@@ -504,13 +519,17 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     ].join()
     if (area !== state.area) {
       area = state.area
+      advanced.element.hidden = area === 'scene'
       const live = area === 'live'
       status.node.hidden = live
       liveSite.hidden = liveActions.hidden = !live
       workspace.hidden = editActions.hidden = live
       root.dataset.area = area
       areaPanel.update(area)
-      if (live) return refreshLive()
+      if (live) {
+        reader.update()
+        return refreshLive()
+      }
       liveFrame?.dispose()
       liveFrame = null
       liveSite.replaceChildren()
@@ -518,6 +537,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       listHead.replaceChildren(panels[area].head)
       listBody.scrollTop = 0
     }
+    view.host.hidden = area === 'content' && !!editor.content.webModel
     if (area === 'live') return
     panels[area].update?.()
     reader.update()
@@ -545,7 +565,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
           ),
         }),
     ])
-    publish.hidden = area !== 'scene'
+    more.element.hidden = preview.hidden = publish.hidden = area !== 'scene'
     storyRelease.hidden = area !== 'content'
     exhibit.hidden = area !== 'library'
     exhibit.dataset.ready = String(stage.exhibiting)

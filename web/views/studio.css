@@ -316,6 +316,10 @@
     object-fit: contain;
   }
 
+  .studio-card-scene {
+    position: absolute;
+    inset: 0;
+  }
   .studio-reader {
     position: absolute;
     z-index: var(--z-raised);

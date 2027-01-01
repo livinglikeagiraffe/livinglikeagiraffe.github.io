@@ -35,7 +35,7 @@ export function contentPanel(editor) {
             label: title,
             key: 'card:' + room.id,
             icon: 'room',
-            picture: stage.roomPicture(room.id),
+            picture: content.webModel ? undefined : stage.roomPicture(room.id),
             meta:
               [index === 0 && '시작 방', title !== room.label && room.label]
                 .filter(Boolean)
@@ -67,7 +67,9 @@ export function contentPanel(editor) {
     build: () => [
       section(
         '방 카드',
-        '맨 위가 방문자가 처음 보는 방입니다. 카드를 끌어 순서를 바꾸세요.',
+        (content.webModel
+          ? '공개 모델의 방 ' + content.webModel.rooms.length + '개입니다. '
+          : '') + '맨 위가 시작 방입니다. 카드를 끌어 순서를 바꾸세요.',
         null,
         cards(),
       ),

@@ -1,3 +1,4 @@
+import { studioPage } from './studio-page.mjs'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { coverOf } from '../web/room-stories.js'
@@ -113,7 +114,7 @@ async function read(page, { poster, gallery, cover }, draft = true) {
 
 export async function checkStoryEditing(page, base) {
   await page.goto(base + '/studio')
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   await ready(page)
   const before = await draft(page, base)
   await content(page)
@@ -188,7 +189,7 @@ export async function checkStoryEditing(page, base) {
   ])
   assert.equal(stored.article.record.intro, copy)
   await page.reload()
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   await ready(page)
   await content(page)
   await select(page, 'mental-sauna')

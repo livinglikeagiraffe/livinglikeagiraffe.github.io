@@ -77,7 +77,7 @@ export const entityTypes = Object.freeze({
     area: 'content',
     noun: '방 카드',
     icon: () => 'card',
-    find: (s, id) => s.rooms.find((r) => r.id === id),
+    find: (s, id) => (s.cardRooms ?? s.rooms).find((r) => r.id === id),
     name: (r) => r.label,
     parent: () => null,
   },

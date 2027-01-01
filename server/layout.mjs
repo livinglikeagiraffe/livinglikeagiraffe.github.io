@@ -407,7 +407,10 @@ export function validate(input, catalog) {
   for (const builtIn of ['mental-sauna', 'sports-day'])
     if (!pages.includes(builtIn)) pages.push(builtIn)
   for (const tour of data.roomTours ?? []) {
-    if (!rooms.includes(tour.room) || (tour.page && !pages.includes(tour.page)))
+    // The web package's extra room may outlive that publication in
+    // history. It can carry copy and a link, never a source camera.
+    const webOnly = tour.room === 'release' && tour.zoom === undefined
+    if ((!rooms.includes(tour.room) && !webOnly) || (tour.page && !pages.includes(tour.page)))
       throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
   }
   for (const light of data.lights ?? [])

@@ -1,3 +1,4 @@
+import { studioPage } from './studio-page.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -83,7 +84,7 @@ try {
     await admin.goto(origin + '/studio')
     await admin.getByLabel('관리자 키').fill(key)
     await button('스튜디오 열기').click()
-    await admin.getByRole('tab', { name: '원본 편집' }).click()
+    await studioPage(admin).area('원본 편집')
     await checkReady(admin)
     await button('웹 모델 교체').click()
     const input = admin.locator('input[accept=".zip"]')

@@ -9,6 +9,7 @@ import {
   Button,
   Dialog,
   Badge,
+  confirmDialog,
   RoomDeck,
   OverviewButton,
 } from '../ds/index.js'
@@ -34,7 +35,7 @@ export function previewCandidate(state) {
   })
 }
 
-export async function previewReview(id, afterPublication) {
+export async function previewReview(id, afterPublication, replaceWebModel) {
   const state = await api('admin/reviews/' + id)
   return showPreview(
     { ...state, layerURL: state.asset, asset: state.asset + '?base=1' },
@@ -44,7 +45,22 @@ export async function previewReview(id, afterPublication) {
         '방문자에게 공개될 파일 그대로입니다. 방과 안내 표시를 눌러 확인하세요.',
       open: openVisitorScene,
       approve: async () => {
-        await api('admin/reviews/' + id + '/publish', 'POST')
+        if (
+          replaceWebModel &&
+          !(await confirmDialog({
+            title: '공개 중인 웹 모델을 원본으로 교체할까요?',
+            message:
+              '방문자에게 지금 검토한 원본 장면이 보입니다. 원본에 없는 방은 사라집니다. 글과 사진만 바꾸려면 취소하고 콘텐츠에서 발행하세요.',
+            action: '원본으로 교체',
+            cancel: '취소',
+          }))
+        )
+          return false
+        await api(
+          'admin/reviews/' + id + '/publish',
+          'POST',
+          replaceWebModel ? { replaceWebModel } : undefined,
+        )
         await afterPublication()
       },
     },
@@ -75,8 +91,8 @@ async function showPreview(state, { title, description, open, approve }) {
       onClick: async () => {
         publish.disabled = true
         try {
-          await approve()
-          dialog.close()
+          if ((await approve()) === false) publish.disabled = false
+          else dialog.close()
         } catch (error) {
           note.textContent = error.message
           publish.disabled = false

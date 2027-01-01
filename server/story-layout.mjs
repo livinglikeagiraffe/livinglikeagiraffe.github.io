@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { webCards, webRoomId } from '../shared/web-cards.mjs'
 import { originals } from '../shared/room-stories.mjs'
 
 // Card copy and links follow the article publication. Zoom and the position
@@ -39,23 +40,8 @@ export function withStories(snap, { pages, roomTours }) {
     )
   if (!snap.webModel) return { ...snap, layout }
   const { rooms, patch: old } = snap.webModel
-  const roomIds = new Set(rooms.map((r) => r.id))
-  const alias = (id) =>
-    id === 'vintage' && roomIds.has('shop') && !roomIds.has(id) ? 'shop' : id
-  const cards = (layout.roomTours ?? []).map((r) => ({
-    ...r,
-    room: alias(r.room),
-  }))
-  // A room added only by the ZIP has no source card and stays empty.
-  const extra =
-    snap.webModel.addedRooms ??
-    (old.roomTours?.some((c) => c.room === 'release') ? ['release'] : [])
-  for (const room of extra)
-    if (roomIds.has(room) && !cards.some((r) => r.room === room))
-      cards.push({
-        room,
-        order: Math.max(100, ...cards.map((c) => c.order ?? 100)),
-      })
+  const alias = (id) => webRoomId(rooms, id)
+  const cards = webCards(snap.webModel, layout.roomTours)
   const patch = { ...old, roomTours: cards }
   delete patch.pages
   if (pages.some((p) => p.room && alias(p.room) !== p.room))
@@ -94,4 +80,14 @@ export function modelOnly(source, target) {
   return source?.layout?.pages
     ? withStories(target, contentOf(source.layout))
     : target
+}
+
+// A small initial index lets Studio open cards before the 3D scene loads.
+export function publicCards({ id, webModel }) {
+  if (!webModel) return null
+  return {
+    id,
+    rooms: webModel.rooms.map(({ id, label }) => ({ id, label })),
+    addedRooms: webModel.addedRooms,
+  }
 }

@@ -6,7 +6,7 @@ import {
 } from '../../server/web-publication.mjs'
 import { handleBlendZip } from '../../cloud/blend-zip.mjs'
 import { handleStories } from '../../cloud/story-publication.mjs'
-import { modelOnly, publicSceneRevision } from '../../server/story-layout.mjs'
+import { modelOnly, publicCards, publicSceneRevision } from '../../server/story-layout.mjs'
 import { handleWebModel, webFile } from '../../cloud/web-model.mjs'
 import { layerName, layerResponse } from '../../cloud/room-layers.mjs'
 import { castKey } from '../../shared/character-delivery.mjs'
@@ -438,7 +438,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   const editor = (snap) =>
     json({ ...editorView(snap, model), publishing: 'helper' })
   if (route === 'admin/draft' && method === 'GET')
-    return json({ ...editorView(draft, model), publishing: 'helper', publicWebModel: !!published.webModel })
+    return json({ ...editorView(draft, model), publishing: 'helper', publicWebModel: !!published.webModel, publicCards: publicCards(published) })
   if (route === 'admin/draft' && method === 'PUT') {
     const { revision, layout } = await input(req)
     if (revision !== draft.id)
@@ -593,6 +593,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     const { revision } = await input(req)
     if (revision !== draft.id) reject(409, '저장된 최신 초안을 확인하세요.')
     const kind = route.endsWith('reviews') ? 'review' : 'publish'
+    if (kind === 'publish' && published.webModel)
+      reject(409, '공개 전 미리보기에서 웹 모델 교체를 확인하세요.')
     const { cast, castKey: signature } = await castOf(db, draft)
     if (active(job) || job?.status === '검토 가능') {
       if (job.kind !== kind) reject(409, '준비 중인 결과를 먼저 확인하세요.')
@@ -650,6 +652,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     if (method === 'GET' && review[2] === 'asset')
       return layerResponse(await asset(db, 'baked/' + snapshot.asset), layerName(url))
     if (method === 'POST' && review[2] === 'publish') {
+      const confirmation = req.body && (await input(req))?.replaceWebModel
+      if (published.webModel || confirmation) requireCurrent(state, confirmation)
       await commit(db, version, publishedState(state, snapshot))
       return json({ ok: true })
     }

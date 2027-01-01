@@ -319,3 +319,72 @@ test('출처 아이콘과 참여진 주소를 실제 도메인 기준으로 표�
   )
   assert.equal(profileUrl('https://example.org/a'), 'https://example.org/a')
 })
+
+test('공개 8개 방으로 편집해도 원본 키와 글·사진을 유지하고 처음 열 때는 저장하지 않는다', () => {
+  const ids = [
+    'supporters',
+    'sauna',
+    'shop',
+    'sports',
+    'plaza',
+    'rooftop',
+    'construction',
+    'release',
+  ]
+  const source = ids
+    .slice(0, -1)
+    .map((id) => ({ id: id === 'shop' ? 'vintage' : id }))
+  const model = { rooms: ids.map((id) => ({ id })) }
+  const layout = base()
+  layout.roomTours = [
+    { room: 'vintage', summary: '가게', page: 'mental-sauna' },
+  ]
+  layout.pages = [
+    {
+      id: 'sangil-ro',
+      title: '상일로 릴리즈 파티',
+      summary: '소개',
+      body: '본문',
+      url: '',
+      article: { cover: photo },
+    },
+  ]
+  const before = structuredClone(layout)
+  const content = contentCommands({
+    rooms: source,
+    layout,
+    publicCards: () => model,
+    change: (fn) => fn(layout),
+  })
+  const tour = content.tour()
+  assert.deepEqual(
+    tour.map((r) => r.id),
+    [
+      'sauna',
+      'sports',
+      'supporters',
+      'shop',
+      'plaza',
+      'rooftop',
+      'construction',
+      'release',
+    ],
+  )
+  assert.equal(tour[3].pages[0].id, 'mental-sauna')
+  assert.equal(tour[7].pages[0].id, 'sangil-ro')
+  assert.deepEqual(layout, before)
+  content.setCard('shop', 'title', '편집샵')
+  content.moveCard(7, 0)
+  assert.equal(content.tour()[0].id, 'release')
+  assert.equal(content.card('shop').room, 'vintage')
+  assert.equal(content.card('shop').page, 'mental-sauna')
+  assert.equal(
+    layout.roomTours.some((c) => c.room === 'shop'),
+    false,
+  )
+  assert.deepEqual(layout.pages, before.pages)
+  const catalog = { rooms: source, items: [] }
+  assert.doesNotThrow(() => validate(layout, catalog))
+  content.setCard('release', 'zoom', 1)
+  assert.throws(() => validate(layout, catalog), /공간 카드/)
+})

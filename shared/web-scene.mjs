@@ -140,8 +140,11 @@ export function webScene(current, checked, catalog, previousRooms) {
   }
   for (const spot of layout.spots)
     if (!itemRooms.has(spot.anchor)) spot.anchor = roomOf(spot.anchor)
+  // A web-only card survives later ZIPs without becoming a scene room.
+  for (const card of layout.roomTours ?? [])
+    if (!incoming.has(card.room) || aliases.has(card.room))
+      card.room = roomOf(card.room)
   for (const row of [
-    ...(layout.roomTours ?? []),
     ...(layout.characters ?? []),
     ...(layout.lights ?? []),
   ])
@@ -180,7 +183,9 @@ export function webScene(current, checked, catalog, previousRooms) {
   if (added.length) {
     const tours = (layout.roomTours ??= [])
     const order = Math.max(100, ...tours.map((r) => r.order ?? 100))
-    for (const room of added) tours.push({ room: room.id, order })
+    for (const room of added)
+      if (!tours.some((c) => c.room === room.id))
+        tours.push({ room: room.id, order })
   }
   const view = overview(checked.cameras['00_World'])
   if (checked.baked) {

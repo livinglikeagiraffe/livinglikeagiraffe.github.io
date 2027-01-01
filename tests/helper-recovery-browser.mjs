@@ -1,3 +1,4 @@
+import { studioPage } from './studio-page.mjs'
 // What the studio does when something changed behind its back: another browser,
 // an older tab, an ended session, a helper that stopped.
 import { randomUUID } from 'node:crypto'
@@ -30,7 +31,7 @@ try {
   await download
   await sees('도우미를 설치하세요')
   await page.reload()
-  await page.getByRole('tab', { name: '원본 편집' }).click()
+  await studioPage(page).area('원본 편집')
   await openPanel()
   await sees('도우미를 설치하세요')
 

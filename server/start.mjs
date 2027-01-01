@@ -1,5 +1,5 @@
 import { guideHeaders, guideKey, guideLimit, isGuide } from './studio-guide.mjs'
-import { modelOnly, publicSceneRevision } from './story-layout.mjs'
+import { modelOnly, publicCards, publicSceneRevision } from './story-layout.mjs'
 import { photoLimit } from './story-photos.mjs'
 import { roomLayer } from '../shared/room-layers.mjs'
 import { mountBlendZip } from './local-blend.mjs'
@@ -170,7 +170,7 @@ app.get('/api/world/:id', (req, res) => {
   sendWorld(req,res,file)
 })
 app.get('/api/admin/draft', (req, res) =>
-  res.json({ ...editorView(store.state.draft), publicWebModel: !!store.state.published.webModel }),
+  res.json({ ...editorView(store.state.draft), publicWebModel: !!store.state.published.webModel, publicCards: publicCards(store.state.published) }),
 )
 app.get('/api/admin/versions', (_req, res) => res.json(store.versions()))
 app.post('/api/admin/versions', (req, res) =>
@@ -343,16 +343,12 @@ app.get('/api/admin/status', (req, res) => {
     job: s.job,
   })
 })
-app.post('/api/admin/publish', async (req, res) =>
-  res
-    .status(202)
-    .json({
-      job: jobs.publish(
-        req.body.revision,
-        await characters.sheet(store.state.draft.layout),
-      ),
-    }),
-)
+app.post('/api/admin/publish', async (req, res) => {
+  const sheet = await characters.sheet(store.state.draft.layout)
+  if (store.state.published.webModel)
+    throw conflict('공개 전 미리보기에서 웹 모델 교체를 확인하세요.')
+  res.status(202).json({ job: jobs.publish(req.body.revision, sheet) })
+})
 // This endpoint can build a private asset, but cannot create or approve a publication.
 app.post('/api/admin/lighting', async (req, res) => {
   const controller = new AbortController()
@@ -402,6 +398,8 @@ app.get('/api/admin/reviews/:id/asset', (req, res) => {
   sendWorld(req,res,path.join(buildDir(snapshot.asset), 'world.glb'))
 })
 app.post('/api/admin/reviews/:id/publish', (req, res) => {
+  if (store.state.published.webModel || req.body?.replaceWebModel)
+    requireCurrent(store.state, req.body?.replaceWebModel)
   store.approveReview(req.params.id)
   res.json({ ok: true })
 })

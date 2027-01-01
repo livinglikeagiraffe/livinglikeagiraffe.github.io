@@ -2,8 +2,9 @@ import {
   cardOrder,
   originalOf,
   stories,
-  tourRooms,
+  visitorRooms,
 } from '../../room-stories.js'
+import { webCards, webRoomId } from '../../../shared/web-cards.mjs'
 import { recordForForm } from '../../../shared/story-record.mjs'
 import * as ops from '../edit-ops.js'
 
@@ -188,9 +189,19 @@ export function contentCommands(ctx, upload = uploadPhoto) {
     change((d) => ops.deleteSpot(d, id))
     notify('클릭 영역을 삭제했습니다.', true)
   }
+  const web = () => ctx.publicCards?.()
+  const storedRoom = (room) =>
+    room === 'shop' &&
+    web() &&
+    !ctx.rooms.some((r) => r.id === room) &&
+    ctx.rooms.some((r) => r.id === 'vintage') &&
+    webRoomId(web().rooms, 'vintage') === room
+      ? 'vintage'
+      : room
   const card = (room) =>
-    ctx.layout.roomTours?.find((t) => t.room === room) ?? {}
+    ctx.layout.roomTours?.find((t) => t.room === storedRoom(room)) ?? {}
   const setIn = (d, room, key, value) => {
+    room = storedRoom(room)
     d.roomTours ??= []
     let tour = d.roomTours.find((t) => t.room === room)
     if (!tour) d.roomTours.push((tour = { room }))
@@ -198,11 +209,24 @@ export function contentCommands(ctx, upload = uploadPhoto) {
     else tour[key] = value
   }
   /** Rooms in the order visitors tour them, with the page each card opens. */
-  const tour = () =>
-    tourRooms({ rooms: ctx.rooms, layout: ctx.layout }, stories(ctx.layout))
+  function tour() {
+    const model = web()
+    const pages = stories(ctx.layout)
+    if (!model)
+      return visitorRooms({ rooms: ctx.rooms, layout: ctx.layout }, pages)
+    const { rooms } = model
+    const layout = { roomTours: webCards(model, ctx.layout.roomTours) }
+    return visitorRooms(
+      { rooms, layout, webModel: true },
+      pages.map((p) => ({ ...p, room: webRoomId(rooms, p.room) })),
+    )
+  }
 
   return Object.freeze({
     page,
+    get webModel() {
+      return web()
+    },
     /** Opens the card visitors meet first. */
     first() {
       const [room] = tour()
