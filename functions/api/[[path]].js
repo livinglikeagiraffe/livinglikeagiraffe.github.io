@@ -351,7 +351,9 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     { state, version } = current
   const { draft, published, job } = state
   if (route === 'admin/blend-zip' || route.startsWith('admin/blend-zip/') || route.startsWith('helper/blend-zip/'))
-    return handleBlendZip(env, current, req, route, { json, equal, body, catalog, waitUntil })
+    return handleBlendZip(env, current, req, route, { json, equal, body, input, catalog, waitUntil })
+  if (state.unified && /^admin\/(publish|reviews|import|versions|handoff|download|upload)(\/|$)/.test(route))
+    reject(409,'이전 장면은 복원 전용입니다. 고급 → 원본 편집을 이용하세요.')
   if (route.startsWith('helper/')) return helper(db, req, route, current)
   const visitor = async (snap, path, privateView = false) => {
     const cast = snap.cast
@@ -438,7 +440,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   const editor = (snap) =>
     json({ ...editorView(snap, model), publishing: 'helper' })
   if (route === 'admin/draft' && method === 'GET')
-    return json({ ...editorView(draft, model), publishing: 'helper', publicWebModel: !!published.webModel, publicCards: publicCards(published) })
+    return json({ ...editorView(draft, model), publishing: 'helper', unified:!!state.unified, publicWebModel: !!published.webModel, publicCards: publicCards(published) })
   if (route === 'admin/draft' && method === 'PUT') {
     const { revision, layout } = await input(req)
     if (revision !== draft.id)

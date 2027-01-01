@@ -169,8 +169,13 @@ app.get('/api/world/:id', (req, res) => {
       .sendFile(file, { dotfiles: 'allow' })
   sendWorld(req,res,file)
 })
+app.use('/api/admin',(req,res,next)=>{
+  if(store.state.unified && /^\/(publish|reviews|import|versions|handoff|download|upload)(\/|$)/.test(req.path))
+    return res.status(409).json({error:'이전 장면은 복원 전용입니다. 고급 → 원본 편집을 이용하세요.'})
+  next()
+})
 app.get('/api/admin/draft', (req, res) =>
-  res.json({ ...editorView(store.state.draft), publicWebModel: !!store.state.published.webModel, publicCards: publicCards(store.state.published) }),
+  res.json({ ...editorView(store.state.draft), unified:!!store.state.unified, publicWebModel: !!store.state.published.webModel, publicCards: publicCards(store.state.published) }),
 )
 app.get('/api/admin/versions', (_req, res) => res.json(store.versions()))
 app.post('/api/admin/versions', (req, res) =>
@@ -207,6 +212,7 @@ const characters = characterLibrary(undefined, {
       state.draft.layout,
       state.published.layout,
       ...(state.previous ? [state.previous.layout] : []),
+      ...(state.recovery ? [state.recovery.layout] : []),
       ...saved,
     ]
   },

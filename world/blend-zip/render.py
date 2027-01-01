@@ -9,7 +9,7 @@ import sys
 import time
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import numpy as np
 import zstandard
 
@@ -187,8 +187,83 @@ def write_json(name, data):
     Path(name).write_text(json.dumps(data, allow_nan=False, ensure_ascii=False), encoding='utf-8')
 
 
+def source_controls(scene, rooms):
+    objects = {}
+    rows = []
+    for obj in sorted(scene.objects, key=lambda o: o.name):
+        light = obj.type == 'LIGHT'
+        if not light and 'itemId' not in obj:
+            continue
+        if light:
+            import hashlib
+            key = 'light:' + hashlib.sha256(obj.name.encode()).hexdigest()[:24]
+        else:
+            key = identifier(obj, 'itemId')
+        room = parent_room(obj)
+        if not room and light:
+            room = infer_room(np.array([list(obj.matrix_world.translation)]), rooms)
+        label = obj.get('이동 대상') or obj.get('label') or obj.name
+        objects[key] = obj
+        rows.append(dict(key=key, label=str(label)[:100], room=room,
+                         kind='light' if light else 'item'))
+    require(len(rows) <= 1536, '편집할 가구와 조명이 너무 많습니다.')
+    return objects, rows
+
+
+def apply_changes(objects, changes):
+    require(isinstance(changes, list) and len(changes) <= 1024, '수정 목록을 확인하세요.')
+    seen = set()
+    # Parents move before their child lights. Translation uses Blender world
+    # axes in centimetres, rotation is about the control's own origin.
+    def depth(edit):
+        node = objects.get(edit.get('key'))
+        require(node, '원본에서 수정할 항목을 찾을 수 없습니다.')
+        n = 0
+        while node.parent:
+            n += 1
+            node = node.parent
+        return n
+    for edit in sorted(changes, key=depth):
+        key = edit['key']
+        obj = objects[key]
+        require(key not in seen, '수정 대상이 중복되었습니다.')
+        seen.add(key)
+        limits = dict(x=(-1200,1200), y=(-1200,1200), z=(-600,600), angle=(-360,360))
+        if obj.type == 'LIGHT':
+            limits['power'] = (0,500)
+        for k, value in edit.items():
+            if k != 'key':
+                require(k in limits and type(value) is int and limits[k][0] <= value <= limits[k][1],
+                        '수정 범위를 확인하세요.')
+        if any(edit.get(k) for k in ('x','y','z','angle')):
+            import math
+            matrix = obj.matrix_world.copy()
+            offset = Vector([edit.get(k, 0)/100 for k in ('x','y','z')])
+            at = matrix.translation.copy()
+            matrix = Matrix.Rotation(math.radians(edit.get('angle', 0)), 4, 'Z') @ matrix
+            matrix.translation = at + offset
+            obj.matrix_world = matrix
+            bpy.context.view_layer.update()
+            require((obj.matrix_world.translation - matrix.translation).length < 0.001,
+                    '위치가 고정된 항목입니다.')
+        if 'power' in edit:
+            if obj.data.users > 1:
+                obj.data = obj.data.copy()
+            obj.data.energy *= edit['power']/100
+    bpy.context.view_layer.update()
+
+
 def run():
     scene = load_scene()
+    rooms, items = anchors(scene)
+    settings = Path('settings.json')
+    options = json.loads(settings.read_bytes()) if settings.exists() else {}
+    objects, controls = source_controls(scene, rooms)
+    write_json('controls.json', dict(controls=controls, frame=projection(scene), items=items,
+               rooms=[dict(id=k, position=y_up(o.matrix_world.translation)) for k,o in rooms.items()]))
+    if options.get('indexOnly'):
+        return
+    apply_changes(objects, options.get('edits', []))
     rooms, items = anchors(scene)
     frame = projection(scene)
     write_json('frame.json', frame)

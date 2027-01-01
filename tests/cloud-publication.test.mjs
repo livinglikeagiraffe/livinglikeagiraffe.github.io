@@ -1,6 +1,7 @@
 import { prepare } from '../world/blend-zip/runner.mjs'
 import { roomLayer } from '../shared/room-layers.mjs'
 import { archive } from './zip-fixture.mjs'
+import {frame as bakeFrame,items as bakeItems,rooms as bakeRooms} from './baked-fixture.mjs'
 import { job as bakedJob } from './baked-fixture.mjs'
 import { webPackageFixture } from './web-package-fixture.mjs'
 import { webModelBody } from '../web/studio/web-model-upload.js'
@@ -1872,6 +1873,8 @@ test('사진은 현재 공개한 글만 접근할 수 있고, 검토 중인 숍�
 
 // The mock exercises Pages and the Actions host controller, including the
 // actual callback protocol. Only GitHub's HTTP API and Docker are substituted.
+const controlSheet = {frame:bakeFrame,items:bakeItems,rooms:bakeRooms,controls:[{key:'counter',label:'작업대',kind:'item',room:'shop'}]}
+const controlsBody = () => new Blob([JSON.stringify(controlSheet)])
 function blenderStudio(t, waitUntil) {
   const site = webStudio(t, waitUntil)
   const { request, env } = site
@@ -2123,7 +2126,7 @@ test('손상된 포장 결과를 거절하고 현재 공개 모델을 유지한�
     bake: { id },
   } = await (await send()).json()
   await callback(id, 'claim')
-  await callback(id, 'packing')
+  await callback(id, 'packing',controlsBody())
   assert.equal((await callback(id, 'result', new Blob(['broken']))).status, 422)
   assert.equal((await (await request()).json()).bake.stage, 'failed')
   assert.equal(bucket.objects.size, 0)
@@ -2160,6 +2163,8 @@ test('실행기는 파일과 비밀을 분리하고 완료된 모델은 두 화�
       assert.equal(args[args.indexOf('--network') + 1], 'none')
       const dir = args[args.indexOf('-v') + 1].split(':/job:')[0]
       if (count === 1) {
+        fs.writeFileSync(dir+'/controls.json',JSON.stringify(controlSheet))
+        assert.deepEqual(JSON.parse(fs.readFileSync(dir+'/settings.json')),{indexOnly:false,edits:[]})
         assert.deepEqual(
           fs.readFileSync(dir + '/input.zip'),
           Buffer.from(await source.arrayBuffer()),
@@ -2244,6 +2249,7 @@ test('실행기는 스트리밍 크기와 실제 수신량이 다르면 컨테�
     builds = 0
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (url.endsWith('/claim')) return reply
+    if (url.endsWith('/settings')) return Response.json({indexOnly:false,edits:[]})
     assert.ok(url.endsWith('/fail'))
     failures++
     return new Response()
@@ -2413,4 +2419,73 @@ test('고급 원본 검토는 웹 모델 교체 동의가 없거나 오래되면
     state.published.layout.pages,
   )
   assert.deepEqual(restored.previous, state.published)
+})
+
+test('기존 공개본 연결은 카메라와 배치가 일치해야 하며 재베이킹과 복원은 원본과 글을 보존한다',async t=>{
+ const {send,source,request,callback,db,bucket,path,remote}=blenderStudio(t)
+ const {pack,read}=await bakedJob(t)
+ await pack()
+ const file=await read()
+ const editor='admin/blend-zip/editor'
+ const status=async()=> (await request()).json()
+ const finish=async id=>{
+  assert.equal((await callback(id,'packing',controlsBody())).status,200)
+  assert.equal((await callback(id,'result',new Blob([file]))).status,200)
+  const s=await status()
+  const result=await request(path+'/'+s.review.id+'/publish','POST',{confirmed:true,token:s.token})
+  assert.equal(result.status,200)
+  return result.json()
+ }
+ const {bake}=await (await send()).json()
+ await callback(bake.id,'claim')
+ const live=await finish(bake.id)
+ const before=await (await request('world')).json()
+ assert.equal(JSON.stringify(before).includes('author'),false)
+ const current=await world(db)
+ delete current.state.published.webModel.author
+ await commit(db,current.version,current.state)
+ const link=async token=>{
+  const s=await (await send(token+'&link=1')).json()
+  const id=s.bake.id
+  assert.equal((await callback(id,'claim')).status,200)
+  assert.equal((await (await callback(id,'settings')).json()).indexOnly,true)
+  return id
+ }
+ const wrong=await link(live.token)
+ const mismatch={...controlSheet,items:[{...bakeItems[0],position:[1,2,3]}]}
+ assert.equal((await callback(wrong,'packing',new Blob([JSON.stringify(mismatch)]))).status,422)
+ const clear=await (await request('admin/blend-zip/'+wrong,'DELETE')).json()
+ const id=await link(clear.token)
+ assert.equal((await callback(id,'packing',controlsBody())).status,200)
+ assert.deepEqual(await (await request('world')).json(),before)
+ bucket.objects.get('bake-source/'+id+'.zip').uploaded=new Date(0)
+ assert.equal((await request(editor,'GET',null,{Cookie:''})).status,401)
+ const data=await (await request(editor)).json()
+ assert.equal(data.linked,true)
+ assert.equal(data.protectedLegacy,true)
+ assert.equal((await request('admin/publish','POST',{})).status,409)
+ const edits=[{key:'counter',x:40}]
+ for(const change of [{key:'other'},{key:'counter',power:3},{key:'counter',x:1299},{key:'counter',x:0.1},{key:'counter',script:'x'}]){
+  assert.equal((await request(editor,'POST',{token:data.token,edits:[change]})).status,422)
+ }
+ const edit=token=>request(editor,'POST',{token,edits})
+ const first=await (await edit(data.token)).json()
+ assert.equal((await edit(data.token)).status,409)
+ const retry=await (await request('admin/blend-zip/'+first.bake.id,'DELETE')).json()
+ assert.deepEqual((await (await request(editor)).json()).edits,edits)
+ const second=await (await edit(retry.token)).json()
+ const job=second.bake.id
+ assert.deepEqual(await (await callback(job,'claim')).arrayBuffer(),await source.arrayBuffer())
+ assert.deepEqual((await (await callback(job,'settings')).json()).edits,edits)
+ const done=await finish(job)
+ assert.equal(done.recovery,true)
+ assert.equal(remote.dispatches.length,5)
+ assert.deepEqual((await (await request(editor)).json()).saved,edits)
+ assert.deepEqual((await (await request('world')).json()).layout.pages,before.layout.pages)
+ const restored=await (await request(path+'/restore','POST',{token:done.token})).json()
+ assert.deepEqual((await (await request(editor)).json()).edits,[])
+ assert.deepEqual(await (await request('world')).json(),before)
+ assert.equal((await request(path+'/recovery','POST',{token:restored.token})).status,200)
+ assert.equal((await (await request('world')).json()).id,'before')
+ assert.ok(bucket.objects.has('bake-source/'+id+'.zip'))
 })

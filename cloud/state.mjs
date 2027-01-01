@@ -213,6 +213,7 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
     AND name NOT IN (
       SELECT 'baked/' || coalesce(json_extract(data,'$.published.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.previous.asset'),'') FROM world
+      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.recovery.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.baked.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.asset'),'') FROM world
       UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.reuseAsset'),'') FROM world
@@ -229,6 +230,7 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
         SELECT coalesce(json_extract(data,'$.draft.model'),'') FROM world UNION
         SELECT coalesce(json_extract(data,'$.published.model'),'') FROM world UNION
         SELECT coalesce(json_extract(data,'$.previous.model'),'') FROM world UNION
+        SELECT coalesce(json_extract(data,'$.recovery.model'),'') FROM world UNION
         SELECT coalesce(json_extract(data,'$.incoming.id'),'') FROM world UNION
         SELECT model FROM draft_versions)`,
         )
@@ -242,6 +244,7 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
     db.prepare(`DELETE FROM files WHERE name GLOB 'blend/*' AND name NOT IN (
     SELECT coalesce(json_extract(data,'$.published.blend'),'') FROM world UNION
     SELECT coalesce(json_extract(data,'$.previous.blend'),'') FROM world UNION
+    SELECT coalesce(json_extract(data,'$.recovery.blend'),'') FROM world UNION
     SELECT coalesce(json_extract(data,'$.job.blend'),'') FROM world)`),
   )
   const results = await db.batch(statements)
@@ -257,14 +260,22 @@ async function referencedLarge(db) {
       SELECT json_extract(data,'$.draft.model') AS value FROM world UNION
       SELECT json_extract(data,'$.published.model') FROM world UNION
       SELECT json_extract(data,'$.previous.model') FROM world UNION
+      SELECT json_extract(data,'$.recovery.model') FROM world UNION
       SELECT json_extract(data,'$.incoming.id') FROM world UNION
       SELECT model FROM draft_versions)
     UNION SELECT value FROM (
       SELECT json_extract(data,'$.published.blend') AS value FROM world UNION
       SELECT json_extract(data,'$.previous.blend') FROM world UNION
+      SELECT json_extract(data,'$.recovery.blend') FROM world UNION
       SELECT json_extract(data,'$.job.blend') FROM world)
     UNION SELECT 'web/' || json_extract(data,'$.published.asset') FROM world
     UNION SELECT 'web/' || json_extract(data,'$.previous.asset') FROM world
+    UNION SELECT 'web/' || json_extract(data,'$.recovery.asset') FROM world
+    UNION SELECT 'bake-source/' || json_extract(data,'$.published.webModel.author.source') || '.zip' FROM world
+    UNION SELECT 'bake-source/' || json_extract(data,'$.previous.webModel.author.source') || '.zip' FROM world
+    UNION SELECT 'bake-source/' || json_extract(data,'$.webReview.webModel.author.source') || '.zip' FROM world
+    UNION SELECT 'bake-source/' || json_extract(data,'$.bake.source') || '.zip' FROM world
+    UNION SELECT 'bake-source/' || json_extract(data,'$.bake.id') || '.zip' FROM world
     UNION SELECT 'web/web-' || json_extract(data,'$.webReview.id') FROM world`)
     .all()
   return new Set(results.map((r) => r.name))

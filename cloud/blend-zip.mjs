@@ -1,6 +1,11 @@
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { bakedLimit } from '../shared/baked-package.mjs'
+import {
+  acceptControls,
+  editJob,
+  sourceEditor,
+} from '../server/blend-author.mjs'
 import { webStatus } from '../server/web-publication.mjs'
 import {
   sourceLimit,
@@ -123,7 +128,8 @@ async function submit(env, { state, version }, req, { json, waitUntil }) {
   const { FILES: bucket, STUDIO: db, BLEND_RUNNER_KEY: key } = env
   if (!bucket || !(key?.length >= 32)) reject(503, unavailable)
   const target = connection(env)
-  const next = startBake(state, new URL(req.url).searchParams.get('token'))
+  const query = new URL(req.url).searchParams
+  const next = startBake(state, query.get('token'), query.get('link') === '1')
   const id = next.bake.id
   if (
     req.headers.get('Content-Type') !== 'application/octet-stream' ||
@@ -161,6 +167,11 @@ async function submit(env, { state, version }, req, { json, waitUntil }) {
     if (error.status) throw error
     reject(503, '원본을 보관하지 못했습니다. 잠시 뒤 다시 시도하세요.')
   }
+  return enqueue(db, bucket, version, next, target, json, waitUntil)
+}
+
+async function enqueue(db, bucket, version, next, target, json, waitUntil) {
+  const { id } = next.bake
   // Keep the D1 transition and the single dispatch alive together even if
   // the tab closes during the commit. Never dispatch a rejected revision.
   async function accept() {
@@ -204,7 +215,7 @@ async function worker(
     return json({ id })
   }
   const match =
-    /^helper\/blend-zip\/([a-f0-9-]{36})\/(claim|packing|result|fail|status)$/.exec(
+    /^helper\/blend-zip\/([a-f0-9-]{36})\/(claim|settings|packing|result|fail|status)$/.exec(
       route,
     )
   if (!match || req.method !== 'POST') reject(404, '작업을 찾을 수 없습니다.')
@@ -214,7 +225,7 @@ async function worker(
     const next = progressBake(state, id, 'rendering')
     next.bake.claim = digest(claim)
     await commit(db, version, next)
-    const input = await bucket.get(source(id))
+    const input = await bucket.get(source(job.source ?? id))
     if (!input) reject(404, '원본을 찾지 못했습니다.')
     return new Response(input.body, {
       headers: {
@@ -229,9 +240,24 @@ async function worker(
   if (!equal(job.claim, digest(claim)))
     reject(403, '실행 권한이 만료되었습니다.')
   if (action === 'status') return json({ stage: job.stage })
+  if (action === 'settings')
+    return json({ indexOnly: !!job.indexOnly, edits: job.edits ?? [] })
   if (action === 'packing') {
-    await commit(db, version, progressBake(state, id, 'packing'))
-    await discard(bucket, id)
+    const next = progressBake(state, id, 'packing')
+    const info = JSON.parse((await body(req, 512 * 1024)).toString('utf8'))
+    const current = job.indexOnly
+      ? await bucket.get('web/' + state.published.asset)
+      : null
+    const bytes = current && Buffer.from(await current.arrayBuffer())
+    try {
+      await commit(db, version, acceptControls(next, info, bytes))
+    } catch (error) {
+      if (error.status === 422) {
+        await commit(db, version, failBake(state, id, error.message))
+        await discard(bucket, id)
+      }
+      throw error
+    }
     return json({ ok: true })
   }
   if (action === 'fail') {
@@ -254,6 +280,7 @@ async function worker(
   } catch (error) {
     if (error.status === 409 || error.status === 422) {
       await commit(db, version, failBake(state, id, error.message))
+      await discard(bucket, id)
     }
     throw error
   }
@@ -267,6 +294,33 @@ export async function handleBlendZip(env, current, req, route, io) {
   try {
     if (route.startsWith('helper/'))
       return await worker(env, current, req, route, io)
+    if (route === 'admin/blend-zip/editor') {
+      if (req.method === 'GET') return io.json(sourceEditor(current.state))
+      if (req.method === 'POST') {
+        const input = await io.input(req)
+        const next = editJob(
+          startBake(current.state, input?.token),
+          input.edits,
+        )
+        const target = connection(env)
+        if (!(env.BLEND_RUNNER_KEY?.length >= 32) || !(await github(target)))
+          reject(503, unavailable)
+        if (!(await env.FILES?.head(source(next.bake.source))))
+          reject(
+            409,
+            '보관된 원본을 찾을 수 없습니다. 사이트 담당자에게 알려 주세요.',
+          )
+        return await enqueue(
+          env.STUDIO,
+          env.FILES,
+          current.version,
+          next,
+          target,
+          io.json,
+          io.waitUntil,
+        )
+      }
+    }
     if (req.method === 'POST' && route === 'admin/blend-zip')
       return await submit(env, current, req, io)
     const id = /^admin\/blend-zip\/([a-f0-9-]{36})$/.exec(route)?.[1]

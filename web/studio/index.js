@@ -100,6 +100,7 @@ function showRetry(canReplace) {
 async function openStudio(record) {
   const { rooms, kinds = [] } = record
   let publicCards = record.publicCards
+  let sourceOnly = !!record.unified
   const webContent = () => state.area === 'content' && !!publicCards
   const sourceLights = nameSourceLights(record.sourceLights ?? [])
   // The local server bakes by itself; the cloud needs a helper on a computer.
@@ -169,6 +170,8 @@ async function openStudio(record) {
   }
   /** Opens an area of the studio; what the canvas was doing ends with it. */
   function open(area) {
+    if (area === 'scene' && (publicCards || sourceOnly))
+      return openWebModel(publicationChanged, true)
     const from = state.area
     if (area === from) return
     modes.leave()
@@ -306,7 +309,8 @@ async function openStudio(record) {
       settleSelection()
     },
   })
-  function publicationChanged() {
+  function publicationChanged(result) {
+    if (result?.unified) sourceOnly = true
     shell.refreshLive()
     publish.refresh().catch(() => {})
   }

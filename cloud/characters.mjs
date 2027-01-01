@@ -149,7 +149,7 @@ export async function editCharacters(
       const { results } = await db
         .prepare('SELECT DISTINCT layout FROM draft_versions')
         .all()
-      return [state.draft, state.published, state.previous]
+      return [state.draft, state.published, state.previous, state.recovery]
         .filter(Boolean)
         .map((s) => s.layout)
         .concat(results.map((r) => JSON.parse(r.layout)))

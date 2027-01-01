@@ -11,6 +11,7 @@ import {
   confirmDialog,
   el,
 } from '../ds/index.js'
+import { sourceEditor } from './source-editor.js'
 import { guideButton } from './guide.js'
 import { producerGuideButton } from './web-model-producer.js'
 import { followBlendZip } from './blend-zip.js'
@@ -65,7 +66,7 @@ function instructions(input) {
 
 // This workflow owns a private candidate, separate from the editable draft.
 // Closing a review keeps it. Only explicit cancellation deletes it by id.
-export function openWebModel(onChange) {
+export function openWebModel(onChange, editing = false) {
   let disposePreview, stopWatching, upload
   function dispose() {
     stopWatching?.()
@@ -76,10 +77,11 @@ export function openWebModel(onChange) {
   const controller = new AbortController()
   const { signal } = controller
   const dialog = Dialog({
-    title: '웹 모델 교체',
+    title: editing ? '원본 편집' : '웹 모델 교체',
     headerActions: [guideButton(), producerGuideButton()],
-    description:
-      '공개 중인 글과 사진을 새 공간에 연결합니다. 편집 중인 초안은 그대로 남습니다.',
+    description: editing
+      ? '공개 모델의 가구와 조명을 조절합니다. 원본 파일은 그대로 보관합니다.'
+      : '공개 중인 글과 사진을 새 공간에 연결합니다. 편집 중인 초안은 그대로 남습니다.',
     onClose() {
       controller.abort()
       dispose()
@@ -112,7 +114,7 @@ export function openWebModel(onChange) {
     }
   }
 
-  async function submit(state, file) {
+  async function submit(state, file, link = editing) {
     const meter = el('div', { class: 'web-model__meter' })
     screen(
       el('strong', {}, file.name),
@@ -139,9 +141,16 @@ export function openWebModel(onChange) {
         onProgress: (percent) => progress('파일을 검사하는 중', percent),
       })
       if (!dialog.isOpen) return
+      if (link && !data.source)
+        throw Error('공개할 때 쓴 Blender 원본 ZIP을 선택하세요.')
       const body = data.source ?? webModelBody(state.token, data)
       const route = data.source
-        ? bakePath + '?' + new URLSearchParams({ token: state.token })
+        ? bakePath +
+          '?' +
+          new URLSearchParams({
+            token: state.token,
+            ...(link && { link: '1' }),
+          })
         : path
       const sending = data.source
         ? '원본 ZIP을 올리는 중'
@@ -172,6 +181,7 @@ export function openWebModel(onChange) {
     } catch (error) {
       if (!dialog.isOpen) return
       if (error.status === 409) return retry(error)
+      if (link) return retry(error)
       start(state, notice(problem(error), 'danger'), file)
     }
   }
@@ -193,7 +203,7 @@ export function openWebModel(onChange) {
         return submit(state, file)
       }
       show(state, notice(success))
-      onChange?.()
+      onChange?.(state)
     } catch (error) {
       retry(error)
     } finally {
@@ -212,10 +222,30 @@ export function openWebModel(onChange) {
       message,
       instructions(input),
       PanelNote(
-        '글과 사진은 ‘콘텐츠’에서 따로 발행하세요. ‘원본 편집’의 발행은 웹 모델을 편집 중인 원본으로 바꿉니다.',
+        '글과 사진은 ‘콘텐츠’에서 따로 발행하세요. 가구와 조명을 수정하려면 Blender 원본 ZIP을 사용하세요. 웹용 ZIP은 원본을 편집할 수 없습니다.',
       ),
     )
     dialog.setFooter(
+      state.recovery &&
+        Button({
+          label: '이전 원본 복원',
+          onClick: async () => {
+            if (
+              await confirmDialog({
+                title: '보관한 이전 원본으로 복원할까요?',
+                message:
+                  '방문자가 보는 공간이 이전 버전으로 바뀝니다. 현재 글과 사진은 유지되며 이전 원본은 편집할 수 없습니다.',
+                action: '이전 원본 복원',
+              })
+            )
+              change(
+                '복원하는 중…',
+                path + '/recovery',
+                { token: state.token },
+                '이전 원본을 복원했습니다.',
+              )
+          },
+        }),
       state.previous &&
         Button({
           label: '직전 공개본 복원',
@@ -242,6 +272,46 @@ export function openWebModel(onChange) {
         : liveSite(),
     )
   }
+  async function edit(state, message) {
+    screen(
+      StatusText({ label: '공개 모델의 원본을 확인하는 중…', pulse: true }),
+    )
+    try {
+      const data = await api(bakePath + '/editor', 'GET', undefined, signal)
+      if (!dialog.isOpen) return
+      if (data.busy || state.token !== data.token) return load()
+      if (data.linked) {
+        disposePreview = sourceEditor(dialog, data, message, (edits) =>
+          change(
+            '비공개 베이킹을 요청하는 중…',
+            bakePath + '/editor',
+            { token: data.token, edits },
+            '수정값을 저장했습니다.',
+          ),
+        )
+      } else if (data.canLink) {
+        screen(
+          PanelNote(
+            '처음 한 번만 현재 공개본을 만든 Blender 원본 ZIP을 연결하세요. 방, 가구 위치와 카메라를 대조한 뒤 비공개로 보관합니다. 공개 화면은 바뀌지 않습니다.',
+          ),
+          FileDrop({
+            label: '현재 Blender 원본 연결',
+            description: '제작 원본 ZIP 96MB 이내',
+            accept: '.zip',
+            onFile: (file) => submit(state, file, true),
+            onError: (error) => retry(Error(error)),
+          }),
+        )
+      } else
+        screen(
+          PanelNote(
+            '이 모델은 복원하거나 열람할 수 있습니다. 편집하려면 웹 모델 교체에서 Blender 원본으로 만든 공개본을 선택하세요.',
+          ),
+        )
+    } catch (error) {
+      if (dialog.isOpen) retry(error)
+    }
+  }
   function baking(bake) {
     const route = bakePath + '/' + encodeURIComponent(bake.id)
     if (bake.stage === 'failed') {
@@ -257,11 +327,16 @@ export function openWebModel(onChange) {
           '다시 올릴 준비를 하는 중…',
           route,
           undefined,
-          '원본 ZIP을 다시 선택하세요.',
+          bake.editing
+            ? '수정값을 확인하고 다시 저장하세요.'
+            : '원본 ZIP을 다시 선택하세요.',
           file,
         )
       dialog.setFooter(
-        Button({ label: '파일 다시 선택', onClick: () => clear() }),
+        Button({
+          label: bake.editing ? '수정값 다시 확인' : '파일 다시 선택',
+          onClick: () => clear(),
+        }),
         upload?.id === bake.id &&
           Button({
             label: '다시 시도',
@@ -274,7 +349,9 @@ export function openWebModel(onChange) {
     const meter = el('div', { class: 'web-model__meter', role: 'status' })
     const stages = {
       queued: '작업 순서를 기다리는 중',
-      rendering: '원본의 조명과 그림자를 만드는 중',
+      rendering: bake.linking
+        ? '방과 가구, 카메라를 대조하는 중'
+        : '원본의 조명과 그림자를 만드는 중',
       packing: '미리보기와 행사 연결을 준비하는 중',
     }
     let last
@@ -289,13 +366,19 @@ export function openWebModel(onChange) {
     const update = ({ stage }) => display(stages[stage] || '원본을 준비하는 중')
     update(bake)
     screen(
-      el('strong', {}, '원본 ZIP을 받았습니다.'),
+      el(
+        'strong',
+        {},
+        bake.editing ? '수정값을 저장했습니다.' : '원본 ZIP을 받았습니다.',
+      ),
       meter,
       PanelNote(
         '시간이 걸릴 수 있습니다. 창을 닫아도 작업은 계속됩니다. 나중에 ‘웹 모델 교체’를 열면 이어서 확인할 수 있습니다.',
       ),
       PanelNote(
-        '준비가 끝나면 비공개 미리보기가 열립니다. 공개 전까지 방문자는 기존 화면을 봅니다.',
+        bake.linking
+          ? '확인이 끝나면 고급 → 원본 편집에서 수정할 수 있습니다.'
+          : '준비가 끝나면 비공개 미리보기가 열립니다. 공개 전까지 방문자는 기존 화면을 봅니다.',
       ),
     )
     dialog.setFooter(
@@ -306,8 +389,9 @@ export function openWebModel(onChange) {
           stopWatching?.()
           const agreed = await confirmDialog({
             title: '원본 작업을 취소할까요?',
-            message:
-              '다시 만들려면 ZIP을 다시 올려야 합니다. 현재 공개한 화면은 그대로입니다.',
+            message: bake.editing
+              ? '고급 → 원본 편집에서 다시 저장할 수 있습니다. 공개 화면은 그대로입니다.'
+              : '다시 만들려면 ZIP을 다시 올려야 합니다. 현재 공개한 화면은 그대로입니다.',
             action: '작업 취소',
             cancel: '계속 만들기',
           })
@@ -328,7 +412,10 @@ export function openWebModel(onChange) {
       id: bake.id,
       read: (signal) => api(path, 'GET', undefined, signal),
       update,
-      finish: show,
+      finish: (state) => {
+        if (bake.linking && !state.bake) onChange?.(state)
+        show(state)
+      },
       error: retry,
       reconnect: () =>
         display(
@@ -341,6 +428,7 @@ export function openWebModel(onChange) {
     const { review, bake } = state
     if (upload?.id !== bake?.id) upload = null
     if (bake) return baking(bake)
+    if (!review && editing) return edit(state, message)
     if (!review)
       return start(
         state,
@@ -353,7 +441,7 @@ export function openWebModel(onChange) {
         const agreed = await confirmDialog({
           title: '교체를 취소할까요?',
           message:
-            '비공개 미리보기를 지웁니다. 다시 보려면 ZIP을 다시 올려야 합니다. 공개 중인 화면은 그대로입니다.',
+            '비공개 미리보기를 지웁니다. 다시 보려면 수정값을 다시 저장하거나 ZIP을 다시 올리세요. 공개 중인 화면은 그대로입니다.',
           action: '교체 취소',
           cancel: '계속 확인하기',
         })

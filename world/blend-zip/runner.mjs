@@ -152,7 +152,13 @@ export async function prepare(
     )
   try {
     await mkdir(dir, { mode: 0o700 })
-    await receiveSource(await post('claim'), join(dir, 'input.zip'))
+    const claim = await post('claim')
+    await receiveSource(claim, join(dir, 'input.zip'))
+    const settings = await (await post('settings')).json()
+    await writeFile(join(dir, 'settings.json'), JSON.stringify(settings), {
+      flag: 'wx',
+      mode: 0o600,
+    })
     void check()
     for (const file of sourceFiles) {
       const dest = join(context, file)
@@ -175,25 +181,29 @@ export async function prepare(
       ['python3', '-I', '-B', 'world/blend-zip/convert.py'],
       148 * 60000,
     )
-    await post('packing')
-    await run(['node', 'world/blend-zip/pack.mjs'], 10 * 60000)
-    const file = await open(
-      join(dir, 'world.glb'),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    )
-    try {
-      const info = await file.stat()
-      if (
-        !info.isFile() ||
-        info.nlink !== 1 ||
-        info.size <= 0 ||
-        info.size > 16 * 1024 ** 2
+    async function deliver(fileName, action, limit) {
+      const file = await open(
+        join(dir, fileName),
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       )
-        throw Error('result')
-      await post('result', await file.readFile())
-    } finally {
-      await file.close()
+      try {
+        const info = await file.stat()
+        if (
+          !info.isFile() ||
+          info.nlink !== 1 ||
+          info.size <= 0 ||
+          info.size > limit
+        )
+          throw Error('result')
+        await post(action, await file.readFile())
+      } finally {
+        await file.close()
+      }
     }
+    await deliver('controls.json', 'packing', 512 * 1024)
+    if (settings.indexOnly) return
+    await run(['node', 'world/blend-zip/pack.mjs'], 10 * 60000)
+    await deliver('world.glb', 'result', 16 * 1024 ** 2)
   } catch (error) {
     await post('fail').catch(() => {})
     throw error

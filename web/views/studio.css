@@ -481,7 +481,15 @@
     gap: var(--space-5);
     height: clamp(22rem, 64svh, 46rem);
   }
+  .web-model__viewport > .stage {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    min-height: 0;
+  }
   .web-model__screens {
+    min-height: 0;
+    min-width: 0;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     gap: var(--space-3);
@@ -501,6 +509,8 @@
     width: 12rem;
   }
   .web-model__viewport {
+    position: relative;
+    overflow: hidden;
     display: grid;
     min-height: 0;
   }

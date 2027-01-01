@@ -62,6 +62,7 @@ export function restoredState({ job, ...state }) {
     webReview: null,
     webToken: randomUUID(),
     ...(state.bake && { bake: null }),
+    ...(state.unified && {sourceDraft:null}),
     published: modelOnly(state.published, state.previous),
     previous: state.published,
     job: preview ? job : null,

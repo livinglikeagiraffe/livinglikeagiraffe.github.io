@@ -1,3 +1,4 @@
+import { protectSource } from './blend-author.mjs'
 import { randomUUID } from 'node:crypto'
 import {
   validateWebPackage,
@@ -30,12 +31,19 @@ export function webStatus(state) {
           : {
               id: state.bake.id,
               stage: state.bake.stage,
+              ...(state.bake.source && { editing: true }),
+              ...(state.bake.indexOnly && { linking: true }),
               error: state.bake.error,
             },
     }),
     token: state.webToken ?? state.published.id,
     published: !!state.published.webModel,
     previous: !!state.previous,
+    ...(state.unified && { unified: true }),
+    ...(state.recovery &&
+      ![state.previous?.id, state.published.id].includes(state.recovery.id) && {
+        recovery: true,
+      }),
     review: review ? { id: review.id, ...review.report } : null,
   }
 }
@@ -183,6 +191,16 @@ async function handle(state, method, route, io) {
       return io.json(webStatus(next))
     }
   }
+  if (route === webPath + '/recovery' && method === 'POST') {
+    requireCurrent(state, (await io.input())?.token)
+    allowSwitch(state)
+    if (!webStatus(state).recovery || state.webReview)
+      fail(409, '복원 대상을 다시 확인하세요.')
+    requireAvailable(await io.available(state.recovery))
+    const next = restoredState({ ...state, previous: state.recovery })
+    await io.save(next)
+    return io.json(webStatus(next))
+  }
   if (route === webPath + '/restore' && method === 'POST') {
     requireCurrent(state, (await io.input())?.token)
     allowSwitch(state)
@@ -213,6 +231,7 @@ async function handle(state, method, route, io) {
     requireAvailable(await io.available(snap))
     next = {
       ...state,
+      ...(snap.webModel.author && protectSource(state)),
       previous: state.published,
       published: snap,
       webReview: null,

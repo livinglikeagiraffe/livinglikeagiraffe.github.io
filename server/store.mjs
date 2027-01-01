@@ -74,6 +74,11 @@ export class WorldStore {
         s.previous?.asset,
         s.webReview && webKey(s.webReview.id),
       ]
+      const sources=s=>[s.published.webModel?.author?.source,s.previous?.webModel?.author?.source,s.webReview?.webModel.author?.source,s.bake?.source,s.bake?.id]
+      for(const id of sources(old)){
+        if(!/^[a-f0-9-]{36}$/.test(id)||sources(next).includes(id)) continue
+        try{ fs.unlinkSync(path.join(root,'blender-originals',id+'.zip')) }catch{}
+      }
       const keep = keys(next)
       for (const key of keys(old)) {
         if (!/^web-[a-f0-9-]{36}$/.test(key) || keep.includes(key)) continue

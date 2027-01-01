@@ -104,7 +104,12 @@ export function checkArchive(tail, size, head = tail) {
   fields(head, 30 + u(28), extra)
 }
 
-export function startBake(state, token) {
+export function startBake(state, token, indexOnly = false) {
+  if (
+    indexOnly &&
+    (!state.published.webModel?.baked || state.published.webModel.author)
+  )
+    fail(409, '이미 연결했거나 연결할 수 없는 모델입니다.')
   requireCurrent(state, token)
   allowSwitch(state)
   if (state.webReview)
@@ -115,6 +120,7 @@ export function startBake(state, token) {
     bake: {
       id: randomUUID(),
       base: state.published.id,
+      ...(indexOnly && { indexOnly: true }),
       deadline: Date.now() + 20 * 60000,
       stage: 'queued',
     },
@@ -167,7 +173,7 @@ export function finishBake(state, id, bytes, model) {
   const { rooms, items, frame, ranges } = inspectBakedPackage(bytes, {
     includeRanges: true,
   })
-  return stageChecked({ ...state, bake: null }, bytes, model, {
+  const result = stageChecked({ ...state, bake: null }, bytes, model, {
     baked: true,
     tiles: ranges,
     rooms: rooms.map(({ id, position, label }) => ({
@@ -186,4 +192,14 @@ export function finishBake(state, id, bytes, model) {
       },
     },
   })
+  const { source, controls, edits } = state.bake
+  if (controls)
+    result.next.webReview.webModel.author = {
+      source: source ?? id,
+      controls,
+      edits: edits ?? [],
+    }
+  else if (source || state.unified)
+    fail(422, '원본 편집 정보를 받지 못했습니다.')
+  return result
 }

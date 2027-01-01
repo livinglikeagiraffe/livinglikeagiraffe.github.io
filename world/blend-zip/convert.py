@@ -14,7 +14,7 @@ import zlib
 HERE = Path(__file__).resolve().parent
 ARCHIVE_LIMIT = 96 * 1024**2
 MEMBER_LIMIT = 512 * 1024**2
-OUTPUTS = ('frame.json', 'items.json', 'pick.json', 'pick.bin', 'world.png')
+OUTPUTS = ('controls.json', 'frame.json', 'items.json', 'pick.json', 'pick.bin', 'world.png')
 
 
 def plain_fields(extra):
@@ -127,16 +127,25 @@ def convert(job):
     with tempfile.TemporaryDirectory(dir=job, prefix='.convert-') as scratch:
         work = Path(scratch)
         extract(job / 'input.zip', work / 'model.blend')
+        settings = job / 'settings.json'
+        options = {}
+        if settings.exists():
+            if settings.is_symlink() or not settings.is_file() or settings.stat().st_size > 196608:
+                raise ValueError('편집 설정을 확인하세요.')
+            options = json.loads(settings.read_bytes())
+            write = work / 'settings.json'
+            write.write_text(json.dumps(options))
+        outputs = ('controls.json',) if options.get('indexOnly') else OUTPUTS
         env = {name: str(work) for name in ('HOME', 'TMPDIR', 'TMP', 'TEMP', 'XDG_CACHE_HOME')}
         env.update(PATH='/usr/bin:/bin', OPENBLAS_NUM_THREADS='1', LC_ALL='C.UTF-8')
         minutes = 145 if sys.platform == 'linux' else 30
         subprocess.run(command(python, work), cwd=work, env=env, check=True, timeout=minutes * 60)
-        for name in OUTPUTS:
+        for name in outputs:
             entry = (work / name).lstat()
             if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or not entry.st_size:
                 raise ValueError('변환 결과를 확인할 수 없습니다.')
         # The PNG is the last file published to the private job folder.
-        for name in OUTPUTS:
+        for name in outputs:
             (work / name).replace(job / name)
 
 
