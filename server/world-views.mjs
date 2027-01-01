@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { modelOnly } from './story-layout.mjs'
 import { migrate } from './layout.mjs'
 
 export function editorView(snap, model) {
@@ -21,9 +23,13 @@ export function editorView(snap, model) {
 export function visitorView(snap, model, asset) {
   return {
     id: snap.id,
-    layout: snap.layout,
-    rooms: model.rooms,
-    view: model.view,
+    layout: snap.webModel
+      ? { ...snap.layout, ...snap.webModel.patch }
+      : snap.layout,
+    rooms: snap.webModel?.rooms ?? model.rooms,
+    view: snap.webModel?.view ?? model.view,
+    ...(snap.webModel && { webModel: true }),
+    ...(snap.webModel?.baked && { baked: true }),
     render: 'visitor',
     asset,
   }
@@ -37,7 +43,10 @@ export function publishedState(state, snapshot) {
       JSON.stringify(snapshot.cast ?? null)
   return {
     ...state,
-    published: snapshot,
+    webReview: null,
+    webToken: randomUUID(),
+    ...(state.bake && { bake: null }),
+    published: modelOnly(state.published, snapshot),
     previous: same ? state.previous : state.published,
     job: { ...state.job, status: '공개 완료' },
   }
@@ -50,7 +59,10 @@ export function restoredState({ job, ...state }) {
   const preview = job?.kind === 'review' && job.status !== '공개 완료'
   return {
     ...state,
-    published: state.previous,
+    webReview: null,
+    webToken: randomUUID(),
+    ...(state.bake && { bake: null }),
+    published: modelOnly(state.published, state.previous),
     previous: state.published,
     job: preview ? job : null,
   }

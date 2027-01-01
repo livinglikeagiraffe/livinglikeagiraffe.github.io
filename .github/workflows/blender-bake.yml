@@ -1,0 +1,59 @@
+name: Studio · private Blender bake
+on: deployment
+permissions:
+  contents: read
+concurrency:
+  group: studio-bake
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.deployment.ref == 'main' &&
+      github.event.deployment.sha == github.sha &&
+      github.event.deployment.environment == 'studio-bake' &&
+      github.event.deployment.production_environment == false &&
+      github.event.deployment.transient_environment == true &&
+      (github.event.deployment.task == 'studio-check' || github.event.deployment.task == 'studio-bake')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment:
+      name: studio-bake
+      deployment: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+            /world/blend-zip/
+            /world/layers.mjs
+            /shared/baked-package.mjs
+            /shared/room-layers.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check conversion tools without uploading a model
+        if: github.event.deployment.task == 'studio-check'
+        run: |
+          node --check world/blend-zip/runner.mjs
+          docker build -q -t studio-check -f world/blend-zip/Dockerfile .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,size=1g --user 65534:65534 \
+            -v "$PWD/world/blend-zip:/app/world/blend-zip:ro" \
+            -e HOME=/tmp -e RIRAGI_ISOLATED_CONTAINER=1 -e BLEND_ZIP_PYTHON=/usr/local/bin/python3 \
+            studio-check python3 -B world/blend-zip/test_convert.py
+      - name: Return a private model to Studio
+        if: github.event.deployment.task == 'studio-bake'
+        env:
+          BLEND_ID: ${{ github.event.deployment.description }}
+          BLEND_STUDIO_ORIGIN: ${{ vars.BLEND_STUDIO_ORIGIN }}
+          BLEND_RUNNER_KEY: ${{ secrets.BLEND_RUNNER_KEY }}
+        run: |
+          test "$BLEND_STUDIO_ORIGIN" = https://living-like-a-giraffe.pages.dev
+          node world/blend-zip/runner.mjs

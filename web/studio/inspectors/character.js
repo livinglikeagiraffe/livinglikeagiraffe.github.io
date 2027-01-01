@@ -53,7 +53,7 @@ export function characterInspector(c, editor) {
             value: c.page ?? '',
             options: [
               { value: '', label: '아무것도 열지 않음' },
-              ...editor.layout.pages.map((p) => ({
+              ...editor.content.stories().map((p) => ({
                 value: p.id,
                 label: p.title,
               })),

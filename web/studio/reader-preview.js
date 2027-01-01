@@ -1,4 +1,4 @@
-import { RoomDeck, StoryText, el } from '../ds/index.js'
+import { RoomDeck, StoryArticle, StoryText, el } from '../ds/index.js'
 
 // 콘텐츠: what is being written, where and as visitors will read it. A room's
 // card lies over that room, as in the world; an event page covers it with the
@@ -25,11 +25,10 @@ export function readerPreview(editor) {
   let version = null
   let shown = null
 
+  let article = null
+  let lastPage = null
   function open({ id }) {
-    // The first events were written before the studio and are not in the
-    // draft; they can be read here but not edited.
-    if (content.page(id)) editor.select({ type: 'page', id })
-    else content.openPage(id)
+    editor.select({ type: 'page', id })
   }
   function rebuild() {
     deck?.destroy()
@@ -52,11 +51,30 @@ export function readerPreview(editor) {
       card.hidden = reading !== 'card'
       page.hidden = reading !== 'page'
       const fresh = version !== draft.version
+      if (
+        reading === 'page' &&
+        lastPage?.id === id &&
+        lastPage.version === draft.version
+      )
+        return
+      if (lastPage) {
+        article?.()
+        article = null
+        if (reading !== 'page') {
+          paper.replaceChildren()
+          lastPage = null
+        }
+      }
       if (reading === 'page') {
-        const top = paper.scrollTop
-        paper.replaceChildren(...StoryText(content.page(id)))
-        paper.scrollTop = shown === id ? top : 0
-        shown = id
+        const top = lastPage?.id === id ? paper.scrollTop : 0
+        const item = content.page(id)
+        if (item.date) {
+          paper.replaceChildren()
+          article = StoryArticle(paper, item, { draft: true })
+          article.startMedia()
+        } else paper.replaceChildren(...StoryText(item, { draft: true }))
+        paper.scrollTop = top
+        lastPage = { id, version: draft.version }
       }
       if (reading !== 'card') return
       if (fresh || !deck) {

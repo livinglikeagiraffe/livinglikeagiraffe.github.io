@@ -43,13 +43,51 @@ const hotspot = z.strictObject({
   size: scale,
   action,
 })
-const page = z.strictObject({
-  id,
-  title,
-  summary: z.string().max(500),
-  body: z.string().max(16000),
-  url: z.union([link, z.literal('')]),
+const photo = z.strictObject({
+  id: z.uuidv4(),
+  width: z.number().int().min(1).max(4096),
+  height: z.number().int().min(1).max(4096),
 })
+const album = z.array(z.union([photo, z.number().int().min(0).max(49)])).max(50)
+const article = z.strictObject({
+  date: z
+    .string()
+    .regex(/^\d{4}\.\d{2}\.\d{2}$/)
+    .refine(
+      (value) => z.iso.date().safeParse(value.replaceAll('.', '-')).success,
+    )
+    .optional(),
+  venue: z.string().max(150).optional(),
+  credits: z.string().max(6000).optional(),
+  extraUrl: z.union([link, z.literal('')]).optional(),
+  cover: photo.optional(),
+  poster: photo.optional(),
+  intro: album.optional(),
+  gallery: album.optional(),
+})
+const page = z
+  .strictObject({
+    id,
+    title,
+    summary: z.string().max(500),
+    body: z.string().max(16000),
+    url: z.union([link, z.literal('')]),
+    article: article.optional(),
+  })
+  .refine((p) => {
+    // Numeric entries can only point at the supplied post's own media.
+    const limits =
+      p.id === 'mental-sauna'
+        ? [9, 16]
+        : p.id === 'sports-day'
+          ? [19, 15]
+          : [0, 0]
+    return ['intro', 'gallery'].every((key, i) =>
+      (p.article?.[key] ?? []).every(
+        (m) => typeof m !== 'number' || m < limits[i],
+      ),
+    )
+  }, '기존 사진의 순서와 번호를 확인하세요.')
 const lightShape = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('point') }),
   z.strictObject({
@@ -334,8 +372,10 @@ export function validate(input, catalog) {
   ]) {
     if (new Set(keys).size !== keys.length) throw Error('중복된 ID가 있습니다.')
   }
+  for (const builtIn of ['mental-sauna', 'sports-day'])
+    if (!pages.includes(builtIn)) pages.push(builtIn)
   for(const tour of data.roomTours??[]){
-    if(!rooms.includes(tour.room)||tour.page&&!pages.includes(tour.page)&&!['mental-sauna','sports-day'].includes(tour.page))throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
+    if(!rooms.includes(tour.room)||tour.page&&!pages.includes(tour.page))throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
   }
   for (const light of data.lights ?? [])
     if (

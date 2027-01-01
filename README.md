@@ -28,6 +28,8 @@
 
 ## 주요 사용 흐름
 
+[스튜디오 운영 안내](docs/studio/web-model-guide.md)에서 행사 글·사진과 공간을 따로 공개하고 복원하는 방법을 확인할 수 있다. 글·사진은 콘텐츠에서 발행한다. [제작자용 규칙](docs/world/web-model-producer.md)에 맞춘 Blender 원본 ZIP 하나를 웹 모델 교체에 올리면 조명과 그림자를 반영한 웹 모델을 준비한다. 두 화면에서 확인한 뒤 공개한다. [자동 변환 연결과 로컬 시험](docs/world/blender-actions.md)에서 서버 준비 방법을 확인한다.
+
 ### 관람객: 전체 공간에서 방을 찾아 행사 기록 읽기
 
 ![전체 공간, 멘탈 사우나 방, 행사 표식, 행사 본문 순서로 이동하는 실제 관람 시연](docs/portfolio-readme/assets/visitor-event-journey.gif)

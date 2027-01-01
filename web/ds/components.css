@@ -2379,6 +2379,22 @@
 }
 
 @layer components {
+  .ui-device-preview {
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+  }
+  .ui-device-preview__frame {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    border: 0;
+    transform: translate(-50%, -50%) scale(var(--preview-scale, 0));
+    box-shadow: var(--shadow-md), var(--ring-border);
+  }
+
   .ui-object-preview {
     width: 100%;
     height: auto;

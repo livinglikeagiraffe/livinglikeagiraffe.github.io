@@ -109,12 +109,12 @@ export function showConnected(onOpen) {
  * waits for the answer and then goes on. Returns the function that asks;
  * it resolves to whether the operator signed in.
  */
-export function keepSession(draft, { onChange, onSignedIn }) {
+export function keepSession(draft, { onChange, onSignedIn } = {}) {
   let asking = null
   function signIn() {
     asking ??= new Promise((resolve) => {
       let done = false
-      const saving = draft.saveState === 'unauthorized'
+      const saving = draft?.saveState === 'unauthorized'
       const form = keyForm(saving ? '로그인하고 저장' : '로그인', () => {
         done = true
         dialog.close()
@@ -129,7 +129,7 @@ export function keepSession(draft, { onChange, onSignedIn }) {
         onClose() {
           asking = null
           resolve(done)
-          if (done) onSignedIn()
+          if (done) onSignedIn?.()
         },
       })
       dialog.open()
@@ -138,6 +138,7 @@ export function keepSession(draft, { onChange, onSignedIn }) {
     return asking
   }
   session.host(signIn)
+  if (!draft) return signIn
   session.subscribe(() => {
     onChange()
     if (!session.ended && draft.saveState === 'unauthorized')

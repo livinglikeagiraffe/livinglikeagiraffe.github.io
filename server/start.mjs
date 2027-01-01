@@ -1,15 +1,24 @@
+import { modelOnly, publicSceneRevision } from './story-layout.mjs'
+import { photoLimit } from './story-photos.mjs'
 import { roomLayer } from '../shared/room-layers.mjs'
+import { mountBlendZip } from './local-blend.mjs'
 import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
 import { timingSafeEqual, createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import {
+  requireCurrent,
+  webPath,
+  webStatus,
+  webUploadLimit,
+} from './web-publication.mjs'
 import { WorldStore, conflict } from './store.mjs'
 import {
   handoffCandidate,
 } from './compare-handoff.mjs'
 import { prepareHandoff, requireHandoffInspection } from './prepare-handoff.mjs'
-import { buildDir, root, modelDir, catalog, json, versionFile } from './world-files.mjs'
+import { buildDir, root, modelDir, catalog, json, versionFile, writeAtomic } from './world-files.mjs'
 import * as views from './world-views.mjs'
 import { cachedLighting } from './baked-lighting.mjs'
 import { Jobs } from './jobs.mjs'
@@ -84,7 +93,7 @@ app.get('/api/world', async (req, res) => {
   const snap = store.state.published
   const cast = Object.hasOwn(snap, 'cast')
     ? snap.cast
-    : await characters.published(snap.id, snap.layout)
+    : await characters.published(snap.webModel?.sourceId ?? snap.id, snap.layout)
   res.json({
     ...visitorView(snap, '/api/world/' + snap.asset),
     ...(cast && {
@@ -111,7 +120,7 @@ app.get('/api/world/characters/:file', (req, res) => {
         snap &&
         (Object.hasOwn(snap, 'cast')
           ? snap.cast?.files.includes(name)
-          : characters.servesPublished([snap.id], name)),
+          : characters.servesPublished([snap.webModel?.sourceId ?? snap.id], name)),
     )
   )
     return res.sendStatus(404)
@@ -130,7 +139,7 @@ function sendWorld(req, res, file) {
 }
 app.get('/api/world/:id', (req, res) => {
   // Only assets which have completed publication receive a public route.
-  if (!/^(initial|[a-f0-9]{64})$/.test(req.params.id))
+  if (!/^(initial|[a-f0-9]{64}|web-[a-f0-9-]{36})$/.test(req.params.id))
     return res.sendStatus(404)
   const { published, previous } = store.state
   if (![published.asset, previous?.asset].includes(req.params.id))
@@ -138,6 +147,12 @@ app.get('/api/world/:id', (req, res) => {
   const file = path.join(buildDir(req.params.id), 'world.glb')
   if (!fs.existsSync(file)) return res.sendStatus(404)
   res.set('Cache-Control', 'public, max-age=31536000, immutable')
+  const selected = [published, previous].find((s) => s?.asset === req.params.id)
+  if (req.params.id.startsWith('web-') && !selected.webModel?.baked)
+    return res
+      .type('model/gltf-binary')
+      .set('X-Content-Type-Options', 'nosniff')
+      .sendFile(file, { dotfiles: 'allow' })
   sendWorld(req,res,file)
 })
 app.get('/api/admin/draft', (req, res) =>
@@ -174,7 +189,12 @@ const characters = characterLibrary(undefined, {
     const saved = Array.from(revisions, (revision) =>
       json(versionFile(revision)).layout,
     )
-    return [state.draft.layout, state.published.layout, ...saved]
+    return [
+      state.draft.layout,
+      state.published.layout,
+      ...(state.previous ? [state.previous.layout] : []),
+      ...saved,
+    ]
   },
 })
 const delivery = localCharacterDelivery(
@@ -240,10 +260,70 @@ app.put('/api/admin/draft', (req, res) =>
     ),
   ),
 )
+mountBlendZip(app, store)
+const webIO = (req, res) => ({
+  json: (value) => res.json(value),
+  input: () => req.body,
+  upload: () => {
+    if (!Buffer.isBuffer(req.body))
+      throw Object.assign(Error('웹 모델 파일을 선택하세요.'), { status: 415 })
+    return req.body
+  },
+  preview: async (snap, url) => {
+    const cast = Object.hasOwn(snap, 'cast')
+      ? snap.cast
+      : await characters.published(snap.webModel?.sourceId ?? snap.id, snap.layout)
+    res.json(await withCast(visitorView(snap, url), snap.layout, cast))
+  },
+  file: (key, model) =>
+    model.baked ? sendWorld(req, res, path.join(buildDir(key), 'world.glb')) : res
+      .type('model/gltf-binary')
+      .set('X-Content-Type-Options', 'nosniff')
+      .sendFile(path.join(buildDir(key), 'world.glb'), { dotfiles: 'allow' }),
+})
+app.use(
+  '/api/' + webPath,
+  express.raw({
+    type: 'application/octet-stream',
+    limit: webUploadLimit,
+    inflate: false,
+  }),
+  (req, res) =>
+    store.webRequest(
+      req.method,
+      webPath + (req.path === '/' ? '' : req.path),
+      webIO(req, res),
+    ),
+)
+const photoPath = (id) => path.join(root, 'story-photos', id + '.jpg')
+app.use(
+  ['/api/admin/stories', '/api/admin/story-photos', '/api/world/story-photos'],
+  express.raw({ type: 'image/jpeg', limit: photoLimit, inflate: false }),
+  (req, res) => {
+    const io = webIO(req, res)
+    const route = req.baseUrl.slice('/api/'.length) + (req.path === '/' ? '' : req.path)
+    return store.storyRequest(req.method, route, {
+      ...io,
+      query: req.query,
+      jpeg: !!req.is('image/jpeg'),
+      preview: (snap) => io.preview(snap, '/api/world/' + snap.asset),
+      put: (id, bytes) => writeAtomic(photoPath(id), bytes),
+      exists: (id) => fs.statSync(photoPath(id), { throwIfNoEntry: false })?.size > 0,
+      file: (id) => {
+        if (!fs.existsSync(photoPath(id))) return res.sendStatus(404)
+        res.set('X-Content-Type-Options', 'nosniff')
+          .sendFile(photoPath(id), { dotfiles: 'allow' })
+      },
+    })
+  },
+)
 app.get('/api/admin/status', (req, res) => {
   const s = store.state
   res.json({
     published: s.published.id,
+    sceneRevision: publicSceneRevision(s),
+    webModel: !!s.published.webModel,
+    webToken: webStatus(s).token,
     previous: !!s.previous,
     baked: !!cachedLighting(s.draft),
     job: s.job,
@@ -294,7 +374,7 @@ app.post('/api/admin/reviews', async (req, res) =>
     }),
 )
 app.get('/api/admin/reviews/:id', async (req, res) => {
-  const snapshot = store.reviewedSnapshot(req.params.id)
+  const snapshot = modelOnly(store.state.published, store.reviewedSnapshot(req.params.id))
   res.json(
     await withCast(
       visitorView(snapshot, '/api/admin/reviews/' + req.params.id + '/asset'),
@@ -312,6 +392,10 @@ app.post('/api/admin/reviews/:id/publish', (req, res) => {
   res.json({ ok: true })
 })
 app.post('/api/admin/restore', (req, res) => {
+  const s = store.state
+  if (s.published.webModel || s.previous?.webModel)
+    return store.webRequest('POST', webPath + '/restore', webIO(req, res))
+  if (req.body?.token) requireCurrent(s, req.body.token)
   store.restore()
   res.json({ ok: true })
 })
@@ -319,6 +403,12 @@ app.get('/api/admin/download/:which', async (req, res) => {
   if (!['draft', 'published'].includes(req.params.which))
     return res.sendStatus(404)
   const snap = store.state[req.params.which]
+  if (snap.webModel) {
+    if (req.query.source !== '1')
+      throw conflict('웹 모델을 교체하기 전의 원본 받기를 선택하세요.')
+    snap.id = snap.webModel.sourceId
+    delete snap.webModel
+  }
   res.download(
     await jobs.download(snap),
     'riragi-' + snap.id.slice(0, 8) + '.blend',
@@ -372,9 +462,10 @@ app.use((err, req, res, next) =>
   res.status(err.status || 400).json({ error: err.message }),
 )
 if (process.argv.includes('--production')) {
-  app.use(express.static('dist'))
+  const dist = path.resolve(process.env.RIRAGI_DIST || 'dist')
+  app.use(express.static(dist))
   app.get('/{*path}', (req, res) =>
-    res.sendFile(path.resolve('dist/index.html')),
+    res.sendFile(path.join(dist, 'index.html'), { dotfiles: 'allow' }),
   )
 } else {
   const { createServer: createVite } = await import('vite')

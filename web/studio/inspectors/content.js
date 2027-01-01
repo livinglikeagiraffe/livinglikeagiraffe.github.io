@@ -1,5 +1,11 @@
 import {
   Button,
+  FileButton,
+  el,
+  storyCover,
+  storyFields,
+  storyMedia,
+  storyPoster,
   IconButton,
   Menu,
   PanelNote,
@@ -9,6 +15,7 @@ import {
   TextArea,
   TextInput,
 } from '../../ds/index.js'
+import { originalOf } from '../../room-stories.js'
 import * as ops from '../edit-ops.js'
 import {
   links,
@@ -89,9 +96,176 @@ export function cardInspector(room, editor) {
   }
 }
 
-export function pageInspector(page, editor) {
+function dateError(value) {
+  const iso = value.replaceAll('.', '-')
+  const date = new Date(iso)
+  return /^\d{4}\.\d{2}\.\d{2}$/.test(value) &&
+    Number.isFinite(date.valueOf()) &&
+    date.toISOString().slice(0, 10) === iso
+    ? null
+    : '2026.05.11처럼 실제 행사 날짜를 입력하세요.'
+}
+
+function eventDetails(page, content) {
+  const commit = (key) => (value) => content.setArticle(page, key, value)
+  const line = (label, key, validate, type = 'text') =>
+    stacked(
+      label,
+      TextInput({
+        label,
+        key,
+        size: 'sm',
+        value: page[key],
+        type,
+        validate,
+        onCommit: commit(key),
+      }),
+    )
+  return PanelSection({
+    title: '행사 정보',
+    children: [
+      line('행사 날짜', 'date', dateError),
+      line('장소', 'venue', short(150)),
+      stacked(
+        '만든 사람들',
+        TextArea({
+          label: '만든 사람들',
+          key: 'credits',
+          rows: 6,
+          value: page.credits,
+          validate: short(6000),
+          onCommit: commit('credits'),
+        }),
+      ),
+      PanelNote(
+        '한 줄에 ‘기획 | 김리라’처럼 역할과 이름을 적으세요. @계정은 인스타그램으로 연결됩니다.',
+      ),
+      line(
+        '추가 원문 주소',
+        'extraUrl',
+        (v) => ops.urlError(v, { optional: true }),
+        'url',
+      ),
+      PanelNote('현장 사진 아래에 표시합니다. 비워 두면 링크를 숨깁니다.'),
+    ],
+  })
+}
+
+const picture = (src, alt, ...actions) =>
+  el(
+    'div',
+    { class: 'studio-story-photo' },
+    src && el('img', { src, alt, loading: 'lazy' }),
+    ...actions,
+  )
+
+function photoSections(page, content) {
+  const draft = { draft: true }
+  const disabled = content.uploading
+  const choose = (label, section, entries, index) =>
+    FileButton({
+      label,
+      disabled,
+      key: 'photo:' + section + ':' + (index ?? 'add'),
+      accept: 'image/jpeg,image/png,image/webp',
+      onFile: (file) => content.addPhoto(page, section, file, entries, index),
+    })
+  const restore = (label, key) =>
+    Button({
+      label,
+      icon: 'reset',
+      size: 'sm',
+      variant: 'ghost',
+      disabled,
+      key: 'restore:' + key,
+      onClick: () => content.resetPhotos(page, key),
+    })
+  const poster = storyPoster(page, draft)
+  function album(key, label) {
+    const entries = storyMedia(page, key, draft)
+    const rows = []
+    entries.forEach(({ media }, index) => {
+      if (media.type !== 'image') return
+      const name = label + ' ' + (rows.length + 1)
+      rows.push(
+        picture(
+          media.preview,
+          name,
+          choose(name + ' 교체', key, entries, index),
+          IconButton({
+            label: name + ' 삭제',
+            icon: 'delete',
+            size: 'sm',
+            disabled,
+            key: 'remove:' + key + ':' + index,
+            onClick: () => content.removePhoto(page, key, entries, index),
+          }),
+        ),
+      )
+    })
+    const videos = entries.length - rows.length
+    return PanelSection({
+      title: label,
+      meta: rows.length + '장' + (videos ? ' · 영상 ' + videos + '개' : ''),
+      children: [
+        entries.length < 50
+          ? choose(label + ' 추가', key, entries)
+          : PanelNote(
+              '사진과 영상을 합해 50개입니다. 사진을 빼면 더 넣을 수 있습니다.',
+            ),
+        disabled && PanelNote('사진을 올리고 있습니다.'),
+        videos > 0 && PanelNote('영상은 원래 순서대로 유지됩니다.'),
+        ...rows,
+        page.date && page.article?.[key] && restore(label + ' 원본 복원', key),
+      ],
+    })
+  }
+  return [
+    PanelSection({
+      title: '대표 이미지',
+      meta: page.article?.cover ? '직접 지정' : '기본 이미지',
+      children: [
+        PanelNote(
+          '행사 목록과 글 첫 화면에 쓰는 사진입니다. 포스터와 본문 사진은 그대로 유지됩니다.',
+        ),
+        picture(
+          storyCover(page, draft),
+          '대표 이미지',
+          choose(
+            page.article?.cover ? '대표 이미지 교체' : '대표 이미지 지정',
+            'cover',
+          ),
+        ),
+        disabled && PanelNote('사진을 올리고 있습니다.'),
+        page.article?.cover && restore('대표 이미지 해제', 'cover'),
+        PanelNote(
+          'JPG, PNG, WebP 사진을 한 장씩 선택하세요. 32MB까지 자동으로 크기를 맞춥니다.',
+        ),
+      ],
+    }),
+    PanelSection({
+      title: '포스터',
+      children: [
+        picture(
+          poster,
+          '포스터',
+          choose(poster ? '포스터 교체' : '포스터 추가', 'poster'),
+        ),
+        disabled && PanelNote('사진을 올리고 있습니다.'),
+        page.article?.poster &&
+          restore(page.date ? '포스터 원본 복원' : '포스터 삭제', 'poster'),
+      ],
+    }),
+    page.date && album('intro', '소개 사진'),
+    album('gallery', '현장 사진'),
+  ]
+}
+
+export function pageInspector(entity, editor) {
   const { content } = editor
-  const set = (key) => (v) => content.patchPage(page.id, { [key]: v })
+  const page = storyFields(content.page(entity.id))
+  const original = originalOf(entity.id)
+  const set = (key) => (v) => content.patchPage(page, { [key]: v })
   const linked = content.linkedSpots(page.id)
   return {
     header: {
@@ -104,12 +278,24 @@ export function pageInspector(page, editor) {
           key: 'open-page',
           onClick: () => content.openPage(page.id),
         }),
-        ...objectActions(editor, { remove: '페이지 삭제' }),
+        ...(original ? [] : objectActions(editor, { remove: '페이지 삭제' })),
       ],
     },
     body: [
       PanelSection({
         title: '내용',
+        action:
+          original && editor.layout.pages.some((p) => p.id === page.id)
+            ? Button({
+                label: '원본 글 복원',
+                icon: 'reset',
+                size: 'sm',
+                variant: 'ghost',
+                key: 'restore-text',
+                disabled: content.uploading,
+                onClick: () => content.restoreText(storyFields(original)),
+              })
+            : undefined,
         children: [
           stacked(
             '개요',
@@ -122,6 +308,10 @@ export function pageInspector(page, editor) {
               onCommit: set('summary'),
             }),
           ),
+          original &&
+            PanelNote(
+              '개요는 카드에 쓰입니다. 본문 첫 줄은 소제목, 빈 줄은 문단 구분입니다.',
+            ),
           stacked(
             '본문',
             TextArea({
@@ -148,6 +338,8 @@ export function pageInspector(page, editor) {
           ),
         ],
       }),
+      original && eventDetails(page, content),
+      ...photoSections(page, content),
       PanelSection({
         title: '이 페이지를 여는 곳',
         action: spotMenu(page, editor),
@@ -210,7 +402,7 @@ export function spotInspector(spot, editor) {
             size: 'sm',
             value: linking ? '__url' : spot.action.page,
             options: [
-              ...layout.pages.map((p) => ({
+              ...content.stories().map((p) => ({
                 value: p.id,
                 label: '페이지 · ' + p.title,
               })),

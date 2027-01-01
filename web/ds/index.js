@@ -52,6 +52,7 @@ export {
   NavLinks,
 } from './navigation.js'
 export {
+  DevicePreview,
   ObjectPreview,
   Turntable,
   PanelHeader,
@@ -66,4 +67,12 @@ export {
   OrderedList,
 } from './layout.js'
 export { RoomDeck, StoryPanel, StoryText, OverviewButton } from './explorer.js'
+export { StoryArticle } from './story/article.js'
+export {
+  storyCover,
+  storyFields,
+  storyMedia,
+  storyPhotos,
+  storyPoster,
+} from './story/photos.js'
 export { navigationCursor } from './exploration-cursor.js'

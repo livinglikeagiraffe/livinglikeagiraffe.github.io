@@ -144,6 +144,9 @@ async function openScene(
   const rooms = new Map(
     nodes.filter((n) => extras(n).roomId).map((n) => [extras(n).roomId, n]),
   )
+  const originals = new Map(
+    nodes.filter((n) => extras(n).itemId).map((n) => [extras(n).itemId, n]),
+  )
   // Floor footprints are measured once, before any furniture is added.
   const roomBounds = new Map(
     [...rooms].map(([id, n]) => {
@@ -190,6 +193,13 @@ async function openScene(
   let roomAppearance = 0
   let backdrop
   try {
+    if (state.webModel) {
+      if (rooms.size !== state.rooms.length || state.rooms.some((r) => !rooms.has(r.id)))
+        throw Error('새 모델에서 방을 찾지 못했습니다.')
+      scene.skipPointerMovePicking = true
+      const { placeWebItems } = await import('./web-placements.js')
+      placeWebItems(rooms, originals, state.view.placements)
+    }
     backdrop = await openBackdrop({
       scene,
       canvas: view.canvas,
@@ -208,9 +218,6 @@ async function openScene(
     engine.dispose()
     throw error
   }
-  const originals = new Map(
-    nodes.filter((n) => extras(n).itemId).map((n) => [extras(n).itemId, n]),
-  )
   let illumination
   if (draft) {
     try {
@@ -318,10 +325,11 @@ async function openScene(
     roomFocus?.invalidate()
     updateIllumination(next)
   }
+  const liveItem = (s) => (editing || state.webModel) && instances.get(s.anchor)
   // Anchors are independent of baked triangles and survive material batching.
   function spotWorld(s) {
-    // While editing, follow the live node so a dragged item carries its pins.
-    const live = editing && instances.get(s.anchor)
+    // A web model also retains its furniture nodes and their authored pivots.
+    const live = liveItem(s)
     if (live)
       return Vector3.TransformCoordinates(
         v(s.position),
@@ -451,7 +459,7 @@ async function openScene(
     insetFlight = 0
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   let control
-  const rig = [...rooms.values()]
+  const rig = state.webModel ? state.view.exploration : [...rooms.values()]
     .map((n) => extras(n).exploration)
     .find(
       (r) =>
@@ -856,7 +864,8 @@ async function openScene(
           const item = layout.items.find((i) => i.id === s.anchor)
           if ((item?.room || s.anchor) !== focus) continue
           const room = rooms.get(focus).getWorldMatrix()
-          const matrix = item
+          const live = liveItem(s)
+          const matrix = live ? live.computeWorldMatrix(true) : item
             ? Matrix.Compose(
                 v(item.scale),
                 Quaternion.FromArray(item.rotation),

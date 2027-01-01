@@ -1,3 +1,12 @@
+import {
+  requireCurrent,
+  webPath,
+  webStatus,
+} from '../../server/web-publication.mjs'
+import { handleBlendZip } from '../../cloud/blend-zip.mjs'
+import { handleStories } from '../../cloud/story-publication.mjs'
+import { modelOnly, publicSceneRevision } from '../../server/story-layout.mjs'
+import { handleWebModel, webFile } from '../../cloud/web-model.mjs'
 import { layerName, layerResponse } from '../../cloud/room-layers.mjs'
 import { castKey } from '../../shared/character-delivery.mjs'
 import {
@@ -326,6 +335,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   const current = await world(db),
     { state, version } = current
   const { draft, published, job } = state
+  if (route === 'admin/blend-zip' || route.startsWith('admin/blend-zip/') || route.startsWith('helper/blend-zip/'))
+    return handleBlendZip(env, current, req, route, { json, equal, body, catalog, waitUntil })
   if (route.startsWith('helper/')) return helper(db, req, route, current)
   const visitor = async (snap, path, privateView = false) => {
     const cast = snap.cast
@@ -341,6 +352,11 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       }),
     })
   }
+  if (/^(?:admin\/stories|(?:admin|world)\/story-photos)(?:\/|$)/.test(route))
+    return handleStories(env, current, req, route, {
+      json, catalog, input, body,
+      preview: (snap) => visitor(snap, '/api/world/' + displayKey(snap.asset), true),
+    })
   if (method === 'GET' && route.startsWith('world/characters/')) {
     const file = /^world\/characters\/([\w-]+)\.glb$/.exec(route)?.[1]
     if (
@@ -376,6 +392,10 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     }
     if (!allowed.includes(key))
       reject(404, '공개되지 않은 파일입니다.')
+    if (key.startsWith('web-')) {
+      const snap = [published, state.previous].find(s => s?.asset === key)
+      return webFile(env.FILES, key, true, snap.webModel, room)
+    }
     const cache = caches.default
     const cacheKey = new Request(url.origin + '/api/world/' + key +
       (room === undefined ? '' : room === null ? '?base=1' : '?room=' + room))
@@ -385,6 +405,19 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     if (!response.ok) return response
     waitUntil(cache.put(cacheKey, response.clone()))
     return response
+  }
+  const restoreWeb =
+    route === 'admin/restore' &&
+    method === 'POST' &&
+    (published.webModel || state.previous?.webModel)
+  if (route === webPath || route.startsWith(webPath + '/') || restoreWeb) {
+    return handleWebModel(
+      env,
+      current,
+      req,
+      restoreWeb ? webPath + '/restore' : route,
+      { visitor, catalog, body, input, json, bundled: (key) => bundledBakes.has(key) },
+    )
   }
   const model = await catalog(db, draft.model)
   const editor = (snap) =>
@@ -528,6 +561,9 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       })
     return json({
       published: published.id,
+      sceneRevision: publicSceneRevision(state),
+      webToken: webStatus(state).token,
+      webModel: !!published.webModel,
       previous: !!state.previous,
       baked: !!finishedBake(state, bakeKey(draft)),
       characterBuild: characterBuildStatus(state.characterBuild),
@@ -594,7 +630,7 @@ async function handle({ request: req, env, params, waitUntil, next }) {
       reject(409, error)
     }
     if (method === 'GET' && !review[2])
-      return visitor(snapshot, '/api/admin/reviews/' + job.id + '/asset', true)
+      return visitor(modelOnly(published, snapshot), '/api/admin/reviews/' + job.id + '/asset', true)
     if (method === 'GET' && review[2] === 'asset')
       return layerResponse(await asset(db, 'baked/' + snapshot.asset), layerName(url))
     if (method === 'POST' && review[2] === 'publish') {
@@ -603,6 +639,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     }
   }
   if (route === 'admin/restore' && method === 'POST') {
+    const expected = req.body && (await input(req))?.token
+    if (expected) requireCurrent(state, expected)
     if (!state.previous) reject(409, '직전 공개본이 없습니다.')
     await commit(db, version, restoredState(state))
     return json({ ok: true })
@@ -620,7 +658,9 @@ export async function onRequest(ctx) {
     try {
       return await handle({ request: ctx.request, env, params, waitUntil, next })
     } catch (e) {
-      if (e.retry && round < 5) continue
+      if (e.retry && round < 5 && ![].concat(params.path).includes('web-model') &&
+        !([].concat(params.path).join('/') === 'admin/blend-zip' && ctx.request.method === 'POST'))
+        continue
       return failure(e)
     }
 }

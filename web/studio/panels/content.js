@@ -1,10 +1,4 @@
-import {
-  EmptyState,
-  IconButton,
-  OrderedList,
-  TreeItem,
-  el,
-} from '../../ds/index.js'
+import { IconButton, OrderedList, TreeItem, el } from '../../ds/index.js'
 
 // 콘텐츠: what visitors read — the card of each room, in the order they tour
 // the rooms, and the event pages.
@@ -53,15 +47,7 @@ export function contentPanel(editor) {
     })
   }
   function pages() {
-    const { pages } = editor.layout
-    if (!pages.length)
-      return [
-        EmptyState({
-          title: '아직 쓴 페이지가 없습니다',
-          description: '오른쪽 위 +를 눌러 첫 페이지를 쓰세요.',
-        }),
-      ]
-    return pages.map((p) => {
+    return content.stories().map((p) => {
       const sel = { type: 'page', id: p.id }
       return TreeItem({
         label: p.title,
@@ -78,7 +64,7 @@ export function contentPanel(editor) {
     build: () => [
       section(
         '방 카드',
-        '끌어서 옮기면 방문자가 둘러보는 순서가 바뀝니다.',
+        '맨 위가 방문자가 처음 보는 방입니다. 카드를 끌어 순서를 바꾸세요.',
         null,
         cards(),
       ),

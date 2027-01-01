@@ -1,3 +1,5 @@
+import { originalOf } from '../room-stories.js'
+
 // Every kind of thing the studio edits is declared once in this registry: how
 // to find it, what to call it, which icon it has, which scope it belongs to and
 // which area of the studio edits it. The lists, breadcrumbs, selection checks
@@ -83,7 +85,7 @@ export const entityTypes = Object.freeze({
     area: 'content',
     noun: '행사 페이지',
     icon: () => 'page',
-    find: (s, id) => s.layout.pages.find((p) => p.id === id),
+    find: (s, id) => s.layout.pages.find((p) => p.id === id) ?? originalOf(id),
     name: (p) => p.title,
     // Pages live outside the 3D scene; they have no wider scope.
     parent: () => null,

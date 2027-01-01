@@ -660,6 +660,11 @@ try {
   await page.getByRole('button', { name: '새 페이지', exact: true }).click()
   await page.getByLabel('제목', { exact: true }).fill('벤치 이야기')
   await page.getByLabel('제목', { exact: true }).press('Tab')
+  // Publish the article before the scene can link to it.
+  await page.getByRole('button', { name: '글·사진 발행', exact: true }).click()
+  await page.getByRole('button', { name: '글·사진 공개하기', exact: true }).click()
+  await page.getByText('글과 사진을 공개했습니다.', {exact:false}).waitFor()
+  await page.keyboard.press('Escape')
   await studio.area('장면')
   await tree('파란 벤치').click()
   await page

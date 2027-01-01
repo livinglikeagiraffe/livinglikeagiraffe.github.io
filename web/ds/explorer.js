@@ -1,3 +1,5 @@
+import { StoryArticle, mountPhotos } from './story/article.js'
+import { storyPhotos, storyPoster } from './story/photos.js'
 import { el } from './dom.js'
 import { Icon } from './icon.js'
 import { Button, IconButton } from './button.js'
@@ -25,6 +27,8 @@ export function OverviewButton(onClick, preview = false) {
   }
 }
 
+const hasPhotos = (page) => Boolean(page?.date && storyPhotos(page).length)
+
 function eventMeta(page) {
   if (!page?.date) return null
   return el(
@@ -37,7 +41,14 @@ function eventMeta(page) {
 
 // Keep native scrolling in charge of momentum. The dot follows the track
 // continuously, while room selection changes only at a card midpoint.
-export function RoomDeck({ rooms, select, open, reset, reader }) {
+export function RoomDeck({
+  rooms,
+  select,
+  open,
+  reset,
+  reader,
+  draft = false,
+}) {
   let index = 0,
     dotIndex = -1,
     followingRail = false,
@@ -70,7 +81,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   function advance(i = index) {
     const page = rooms[i]?.pages[0]
     if (!page) return false
-    open(page, reader && page.date ? 1 : 2)
+    open(page, reader && hasPhotos(page) ? 1 : 2)
     return true
   }
   function paintDots(progress) {
@@ -166,7 +177,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
   rooms.forEach((room, i) => {
     const page = room.pages[0]
     const title = room.title || page?.title || room.label
-    const preview = Boolean(reader && page?.date)
+    const preview = Boolean(reader && hasPhotos(page))
     const card = el('article', { class: 'tour-card', 'data-room': room.id })
     const action = preview ? '사진 보기' : page ? '글 읽기' : '공간으로 이동'
     const copy = el(
@@ -193,20 +204,17 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       copy.title = '사진 보기 (E)'
       const thumb = el('span', { class: 'tour-thumb', 'aria-hidden': 'true' })
       copy.prepend(thumb)
-      import('./story/photos.js').then(({ storyPhotos }) => {
-        const photos = storyPhotos(page)
-        if (!photos.length) return thumb.remove()
-        thumb.append(
-          el('img', {
-            src: photos[0].preview,
-            loading: 'lazy',
-            alt: '',
-            draggable: 'false',
-            decoding: 'async',
-          }),
-          el('span', {}, '사진 ' + photos.length),
-        )
-      })
+      const photos = storyPhotos(page, { draft })
+      thumb.append(
+        el('img', {
+          src: photos[0].preview,
+          loading: 'lazy',
+          alt: '',
+          draggable: 'false',
+          decoding: 'async',
+        }),
+        el('span', {}, '사진 ' + photos.length),
+      )
       card.append(
         el(
           'div',
@@ -255,7 +263,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
     if (!lifting) {
       if (dy < 8 || dy < Math.abs(e.clientX - start.x)) return
       const page = rooms[index]?.pages[0]
-      if (!page?.date) return
+      if (!hasPhotos(page)) return
       rail.setPointerCapture(e.pointerId)
       suppress = lifting = true
       open(page, 1, true, true)
@@ -284,7 +292,7 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
       return
     }
     const page = rooms[index]?.pages[0]
-    if (page && dy < -22) open(page, dy < -145 || !page.date ? 2 : 1)
+    if (page && dy < -22) open(page, dy < -145 || !hasPhotos(page) ? 2 : 1)
     else if (dy > 40) reset()
   })
   rail.addEventListener(
@@ -316,11 +324,18 @@ export function RoomDeck({ rooms, select, open, reset, reader }) {
 }
 
 /** A page written in the studio, as the nodes visitors read. */
-export const StoryText = (page) =>
-  [
+export function StoryText(page, options) {
+  const poster = storyPoster(page, options)
+  const photo = (src, alt) =>
+    el('img', { class: 'story-photo', src, alt, loading: 'lazy' })
+  return [
     el('h2', {}, page.title),
     el('p', {}, page.summary),
+    poster && photo(poster, page.title + ' 포스터'),
     el('p', { class: 'story-copy' }, page.body),
+    ...storyPhotos(page, options).map((m, index) =>
+      photo(m.display, page.title + ' 사진 ' + (index + 1)),
+    ),
     page.url &&
       el(
         'a',
@@ -328,8 +343,9 @@ export const StoryText = (page) =>
         '원문 보기 ↗',
       ),
   ].filter(Boolean)
+}
 
-export function StoryPanel({ dismiss, insets }) {
+export function StoryPanel({ dismiss, insets, draft = false }) {
   const content = el('article', { id: 'detail-content', tabindex: 0 })
   const handle = el(
     'button',
@@ -339,7 +355,7 @@ export function StoryPanel({ dismiss, insets }) {
       'aria-label': '패널 높이 변경',
       onclick: (e) => {
         if (e.detail && performance.now() < suppressHandleUntil) return
-        if (currentPage?.date) snap(level === 1 ? 2 : 1)
+        if (hasPhotos(currentPage)) snap(level === 1 ? 2 : 1)
         else dismiss()
       },
     },
@@ -384,8 +400,7 @@ export function StoryPanel({ dismiss, insets }) {
     animation,
     level = 0,
     dispose,
-    gesture,
-    revision = 0
+    gesture
   // Keep the selected card itself. A slot of identical size holds the
   // scroll-snap position while that node belongs to the modal top layer.
   let card, slot, opening, closing, gallery, restoreFocus, currentPage
@@ -518,7 +533,9 @@ export function StoryPanel({ dismiss, insets }) {
       dismiss()
     else
       snap(
-        !currentPage?.date || amount > (position(1) + position(2)) / 2 ? 2 : 1,
+        !hasPhotos(currentPage) || amount > (position(1) + position(2)) / 2
+          ? 2
+          : 1,
       )
   }
   function syncBody() {
@@ -623,7 +640,9 @@ export function StoryPanel({ dismiss, insets }) {
       return snap(level)
     if (
       dy < 0 &&
-      (!currentPage?.date || level === 1 || amount < (base() + position(1)) / 2)
+      (!hasPhotos(currentPage) ||
+        level === 1 ||
+        amount < (base() + position(1)) / 2)
     )
       dismiss()
     else snap(dy > 0 ? 2 : 1)
@@ -715,7 +734,6 @@ export function StoryPanel({ dismiss, insets }) {
     gallery?.()
     gallery = null
     photos.replaceChildren()
-    const ticket = ++revision
     dispose?.()
     dispose = null
     content.replaceChildren(el('h1', { class: 'sr-only' }, page.title))
@@ -723,11 +741,11 @@ export function StoryPanel({ dismiss, insets }) {
     const first = !panel.open
     panel.classList.remove('direct')
     panel.dataset.level = n
-    panel.classList.toggle('has-photos', Boolean(page.date))
+    panel.classList.toggle('has-photos', hasPhotos(page))
     currentPage = page
-    if (page.date) lift(page)
+    if (hasPhotos(page)) lift(page)
     else dock()
-    if (!page.date) n = 2
+    if (!hasPhotos(page)) n = 2
     content.prepend(intro)
     cancelAnimationFrame(settling)
     measure()
@@ -750,23 +768,13 @@ export function StoryPanel({ dismiss, insets }) {
       opening = requestAnimationFrame(() => snap(n))
     } else snap(n)
     if (page.date) {
-      const { renderArticle, mountArticle, mountPhotos } =
-        await import('./story/article.js')
-      if (ticket !== revision) return
-      content.insertAdjacentHTML(
-        'beforeend',
-        renderArticle({
-          ...page,
-          id: page.sourceRoom || page.room,
-          image: '/assets/projects/' + (page.sourceRoom || page.room) + '.jpg',
-        }),
-      )
-      gallery = mountPhotos(photos, page, photoNav)
-      dispose = mountArticle(content)
+      if (hasPhotos(page))
+        gallery = mountPhotos(photos, page, photoNav, { draft })
+      dispose = StoryArticle(content, page, { draft })
       syncBody()
       if (level === 2) dispose.startMedia()
     } else {
-      content.append(...StoryText(page))
+      content.append(...StoryText(page, { draft }))
     }
   }
   function finishClose() {
@@ -787,7 +795,6 @@ export function StoryPanel({ dismiss, insets }) {
   }
   function hide() {
     if (!panel.open || closing) return
-    revision++
     cancelAnimationFrame(opening)
     gesture = null
     panel.classList.remove('dragging')

@@ -1,0 +1,92 @@
+name: Studio · manage Blender connection
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Check connection, or sync both Pages secrets before redeploying
+        type: choice
+        options: [check, sync]
+        required: true
+        default: check
+permissions: {}
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
+jobs:
+  connection:
+    if: >-
+      github.repository == 'livinglikeagiraffe/livinglikeagiraffe.github.io' &&
+      github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: studio-bake
+      deployment: false
+    steps:
+      # Deliberately no checkout, artifacts, third-party actions, or response logs.
+      - name: Install Studio secrets on production Pages only
+        if: inputs.operation == 'sync'
+        env:
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BLEND_DISPATCH_TOKEN: ${{ secrets.BLEND_DISPATCH_TOKEN }}
+          BLEND_RUNNER_KEY: ${{ secrets.BLEND_RUNNER_KEY }}
+        shell: python
+        run: |
+          import http.client, json, os, re
+          account = os.environ.pop('ACCOUNT')
+          token = os.environ.pop('TOKEN')
+          dispatch = os.environ.pop('BLEND_DISPATCH_TOKEN')
+          key = os.environ.pop('BLEND_RUNNER_KEY')
+          assert re.fullmatch('[a-f0-9]{32}', account) and token
+          assert re.fullmatch('github_pat_[A-Za-z0-9_]{60,}', dispatch)
+          assert re.fullmatch('[a-f0-9]{64}', key)
+          def api(host, path, credential, patch=None):
+              conn = http.client.HTTPSConnection(host, timeout=25)
+              conn.request('GET' if patch is None else 'PATCH', path,
+                           json.dumps(patch) if patch else None,
+                           {'Authorization': 'Bearer ' + credential, 'User-Agent': 'studio-config',
+                            'Content-Type': 'application/json'})
+              r = conn.getresponse()
+              if r.status != 200:
+                  raise SystemExit(host + ' HTTP ' + str(r.status))
+              return json.load(r)
+          repo = api('api.github.com', '/repos/livinglikeagiraffe/livinglikeagiraffe.github.io', dispatch)
+          assert repo['visibility'] == 'public' and repo['default_branch'] == 'main'
+          def production(patch=None):
+              path = '/client/v4/accounts/' + account + '/pages/projects/living-like-a-giraffe'
+              project = api('api.cloudflare.com', path, token, patch)['result']
+              assert project['production_branch'] == 'main'
+              config = project['deployment_configs']['production']
+              assert config['d1_databases']['STUDIO']['id'] == 'f825e299-a3cc-4cc9-818b-978e566af3c0'
+              assert config['r2_buckets']['FILES']['name'] == 'giraffe-files'
+              return config
+          before = production()
+          previous = set(before.get('env_vars') or {})
+          assert not previous.intersection({'BLEND_PREVIEW_TOKEN', 'BLEND_PREVIEW_SHA', 'TEST_GATE'})
+          values = {'BLEND_RUNNER_KEY': key, 'BLEND_DISPATCH_TOKEN': dispatch}
+          changes = {'env_vars': {k: {'type': 'secret_text', 'value': v} for k, v in values.items()}}
+          if before.get('wrangler_config_hash'):
+              changes['wrangler_config_hash'] = before['wrangler_config_hash']
+          production({'deployment_configs': {'production': changes}})
+          after = production()['env_vars']
+          assert previous <= set(after) and all(after[k]['type'] == 'secret_text' for k in values)
+          print('Production bindings confirmed. Redeploy Pages to apply secrets.')
+      - name: Ask production Pages to start a synthetic render
+        if: inputs.operation == 'check'
+        env:
+          KEY: ${{ secrets.BLEND_RUNNER_KEY }}
+          ORIGIN: ${{ vars.BLEND_STUDIO_ORIGIN }}
+        shell: python
+        run: |
+          import http.client, json, os, re, secrets, uuid
+          key = os.environ.pop('KEY')
+          host = 'living-like-a-giraffe.pages.dev'
+          assert os.environ['ORIGIN'] == 'https://' + host and re.fullmatch('[a-f0-9]{64}', key)
+          conn = http.client.HTTPSConnection(host, timeout=40)
+          conn.request('POST', '/api/helper/blend-zip/check', b'',
+                       {'Authorization': 'Bearer ' + key, 'X-Bake-Claim': secrets.token_hex(32)})
+          r = conn.getresponse()
+          if r.status != 200:
+              raise SystemExit('Pages HTTP ' + str(r.status))
+          print('Synthetic check accepted:', uuid.UUID(json.load(r)['id']))

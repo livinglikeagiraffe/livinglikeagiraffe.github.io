@@ -1,3 +1,9 @@
+import { prepare } from '../world/blend-zip/runner.mjs'
+import { roomLayer } from '../shared/room-layers.mjs'
+import { archive } from './zip-fixture.mjs'
+import { job as bakedJob } from './baked-fixture.mjs'
+import { webPackageFixture } from './web-package-fixture.mjs'
+import { webModelBody } from '../web/studio/web-model-upload.js'
 import { riggedGiraffe, giraffeMotion } from './giraffe-fixture.mjs'
 import { characterListing } from '../cloud/characters.mjs'
 import { castAvailable } from '../cloud/character-delivery.mjs'
@@ -1370,12 +1376,30 @@ function memoryBucket() {
   const objects = new Map()
   return {
     objects,
-    async put(key, bytes) {
-      objects.set(key, { bytes: Buffer.from(bytes), uploaded: new Date() })
+    async head(key) {
+      const object = objects.get(key)
+      return object && { size: object.bytes.length }
     },
-    async get(key) {
+    async put(key, bytes) {
+      if (bytes instanceof ReadableStream)
+        bytes = await new Response(bytes).arrayBuffer()
+      objects.set(key, { bytes: Buffer.from(bytes), uploaded: new Date() })
+      return { size: objects.get(key).bytes.length }
+    },
+    async get(key, { range } = {}) {
       const o = objects.get(key)
-      return o && { body: new Blob([o.bytes]).stream(), size: o.bytes.length }
+      if (!o) return null
+      const view = range?.suffix
+        ? o.bytes.subarray(-range.suffix)
+        : range
+          ? o.bytes.subarray(range.offset, range.offset + range.length)
+          : o.bytes
+      const blob = new Blob([view])
+      return {
+        body: blob.stream(),
+        size: o.bytes.length,
+        arrayBuffer: () => blob.arrayBuffer(),
+      }
     },
     async list({ prefix }) {
       return {
@@ -1499,4 +1523,768 @@ test('공개본과 일치하는 재베이크만 연결하고 이후의 스튜디
   assert.equal((await (await read('next', null, original)).json()).asset, '/api/world/next')
   assert.equal((await read('next', updated, original)).status, 200)
   assert.equal((await read('next', updated, 'other')).status, 404)
+})
+
+function webStudio(t, waitUntil) {
+  const layout = {
+    items: [],
+    pages: [
+      {
+        id: 'story',
+        title: '기존 글',
+        body: '본문',
+        summary: '행사',
+        url: 'https://example.org',
+      },
+    ],
+    spots: [],
+    roomTours: [{ room: 'vintage', page: 'story', order: 2 }],
+  }
+  const draft = {
+    id: 'draft',
+    model: 'initial',
+    layout: { ...layout, pages: [] },
+  }
+  const published = {
+    id: 'before',
+    model: 'initial',
+    asset: 'old',
+    layout,
+    blend: 'blend/original',
+    bakeKey: 'baked',
+  }
+  const db = store({ draft, published, job: null })
+  const bucket = memoryBucket()
+  const model = { rooms: [{ id: 'vintage', label: '빈티지 숍' }], items: [] }
+  db.prepare('INSERT INTO settings VALUES(?,?)')
+    .bind('catalog/initial', JSON.stringify(model))
+    .run()
+  db.prepare('INSERT INTO files VALUES(?,?,?)')
+    .bind('baked/old', 0, 'YQ==')
+    .run()
+  const login = 'b'.repeat(64)
+  db.prepare('INSERT INTO sessions VALUES(?,?)')
+    .bind(createHash('sha256').update(login).digest('hex'), Date.now() + 60000)
+    .run()
+  const path = 'admin/web-model'
+  const env = { STUDIO: db, FILES: bucket }
+  const request = (route = path, method = 'GET', data, headers = {}) =>
+    onRequest({
+      env,
+      waitUntil,
+      params: { path: route.split('?')[0].split('/') },
+      request: new Request('https://studio.test/api/' + route, {
+        method,
+        headers: {
+          Cookie: 'riragi=' + login,
+          Origin: 'https://studio.test',
+          ...headers,
+        },
+        body: data instanceof Blob ? data : data && JSON.stringify(data),
+      }),
+    })
+  const pack = (
+    { bytes, metadata } = webPackageFixture(['shop', 'release']),
+    token = 'before',
+  ) => webModelBody(token, { metadata, model: new Blob([bytes]) })
+  const upload = (body = pack()) => request(path, 'POST', body)
+  t.after(() => useLargeFiles(null))
+  return { env, db, bucket, request, upload, pack, path, draft, published }
+}
+
+test('웹 교체는 로그인·출처·저장소와 모델을 검사하고 실패한 요청은 공개본을 바꾸지 않는다', async (t) => {
+  const { env, db, bucket, request, path, upload, pack, published } =
+    webStudio(t)
+  assert.equal((await request(path, 'GET', null, { Cookie: '' })).status, 401)
+  assert.equal(
+    (await request(path, 'POST', pack(), { Origin: 'https://other.test' }))
+      .status,
+    403,
+  )
+  env.FILES = null
+  assert.equal((await upload()).status, 503)
+  env.FILES = bucket
+  assert.equal(
+    (
+      await upload(
+        new Blob([new Uint8Array(8)], { type: 'application/octet-stream' }),
+      )
+    ).status,
+    422,
+  )
+  const bad = webPackageFixture(['shop'], (doc) => {
+    doc.buffers[0].uri = 'https://example.org/model.bin'
+  })
+  assert.equal((await upload(pack(bad))).status, 400)
+  assert.equal((await upload(pack(webPackageFixture(['sauna'])))).status, 409)
+  bucket.put = async () => {
+    throw Error('storage')
+  }
+  assert.equal((await upload()).status, 503)
+  assert.deepEqual((await world(db)).state.published, published)
+  assert.equal(bucket.objects.size, 0)
+})
+
+test('검토·공개·복원은 같은 웹 모델과 행사만 가리키며 원본과 이전 공개본을 보존한다', async (t) => {
+  const { db, bucket, request, path, upload, pack, published, draft } =
+    webStudio(t)
+  const initial = await (await upload()).json()
+  assert.equal(initial.review.rooms[0].renamed, true)
+  assert.deepEqual(initial.review.rooms[0].stories, ['기존 글'])
+  const id = initial.review.id
+  const review = path + '/' + id
+  const key = 'web/web-' + id
+  const source = bucket.objects.get(key)
+  source.uploaded = new Date(Date.now() - 7200000)
+  await sweepLargeFiles(db)
+  assert.ok(bucket.objects.has(key))
+  assert.equal(
+    (await request(review + '/asset', 'GET', null, { Cookie: '' })).status,
+    401,
+  )
+  assert.equal((await request('world/web-' + id)).status, 404)
+  const preview = await (await request(review)).json()
+  assert.equal(preview.layout.roomTours[0].room, 'shop')
+  assert.equal(
+    (await request(review + '/asset')).headers.get('Cache-Control'),
+    'private, no-store',
+  )
+  const publish = () =>
+    request(review + '/publish', 'POST', { confirmed: true })
+  assert.equal((await request(review + '/publish', 'POST', {})).status, 422)
+  assert.equal((await upload()).status, 409)
+  bucket.objects.delete(key)
+  assert.equal((await publish()).status, 409)
+  assert.deepEqual((await world(db)).state.published, published)
+  bucket.objects.set(key, source)
+  const approved = await (await publish()).json()
+  assert.equal(approved.published, true)
+  assert.equal((await publish()).status, 409)
+  assert.equal((await request(review)).status, 409)
+  const now = (await world(db)).state
+  assert.deepEqual(now.draft, draft)
+  assert.deepEqual(now.previous, published)
+  assert.equal(now.published.bakeKey, undefined)
+  assert.equal(now.published.blend, published.blend)
+  const current = await (await request('world')).json()
+  assert.deepEqual(current.layout, preview.layout)
+  const file = await request('world/web-' + id, 'GET', null, { Cookie: '' })
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), source.bytes)
+  assert.equal(
+    (await upload(pack(webPackageFixture(['shop']), approved.token))).status,
+    409,
+  )
+  const undo = (token) => request(path + '/restore', 'POST', { token })
+  assert.equal((await undo(initial.token)).status, 409)
+  const restored = await (await undo(approved.token)).json()
+  assert.equal(restored.published, false)
+  assert.deepEqual((await world(db)).state.published, published)
+  assert.ok(bucket.objects.has(key))
+  assert.equal((await undo(approved.token)).status, 409)
+  assert.equal((await undo(restored.token)).status, 200)
+  assert.equal((await (await request('world')).json()).id, id)
+})
+
+test('저장소에서 파일 확인에 실패하면 검토본을 남기고 관리자에게 복구 방법만 알린다', async (t) => {
+  const { db, bucket, request, path, upload, published } = webStudio(t)
+  const { review } = await (await upload()).json()
+  bucket.head = async () => {
+    throw Error('internal storage error')
+  }
+  const response = await request(path + '/' + review.id + '/publish', 'POST', {
+    confirmed: true,
+  })
+  assert.equal(response.status, 503)
+  const { error } = await response.json()
+  assert.match(error, /다시 시도/)
+  assert.doesNotMatch(error, /internal storage error/)
+  const { state } = await world(db)
+  assert.equal(state.webReview.id, review.id)
+  assert.deepEqual(state.published, published)
+})
+
+test('검토 취소와 다른 창의 변경 뒤에는 지난 화면에서 웹 모델을 발행할 수 없다', async (t) => {
+  const { db, bucket, request, upload, path, pack, published } = webStudio(t)
+  const first = await (await upload()).json()
+  const review = path + '/' + first.review.id
+  const removed = await (await request(review, 'DELETE')).json()
+  assert.equal(removed.review, null)
+  assert.equal(
+    (await request(review + '/publish', 'POST', { confirmed: true })).status,
+    409,
+  )
+  assert.equal((await upload(pack(undefined, first.token))).status, 409)
+  const put = bucket.put
+  bucket.put = async (key, bytes) => {
+    await put(key, bytes)
+    const { version, state } = await world(db)
+    await commit(db, version, {
+      ...state,
+      job: { id: 'other', kind: 'publish', status: '대기' },
+    })
+  }
+  assert.equal((await upload(pack(undefined, removed.token))).status, 409)
+  const { state } = await world(db)
+  assert.deepEqual(state.published, published)
+  assert.equal(state.job.id, 'other')
+  assert.equal(state.webReview, null)
+  for (const file of bucket.objects.values())
+    file.uploaded = new Date(Date.now() - 7200000)
+  await sweepLargeFiles(db)
+  assert.equal(bucket.objects.size, 0)
+})
+
+test('사진은 현재 공개한 글만 접근할 수 있고, 검토 중인 숍의 새 글은 재확인한 뒤 모델에 이어진다', async (t) => {
+  const { request, upload, path, bucket, published, db } = webStudio(t)
+  const sharp = (await import('sharp')).default
+  const bytes = await sharp({
+    create: { width: 32, height: 23, channels: 3, background: '#123abc' },
+  })
+    .jpeg()
+    .toBuffer()
+  const file = new Blob([bytes], { type: 'image/jpeg' })
+  const post = (data, headers) =>
+    request('admin/story-photos', 'POST', data, headers)
+  assert.equal((await post(file, { Cookie: '' })).status, 401)
+  assert.equal(
+    (await post(file, { Origin: 'https://example.org' })).status,
+    403,
+  )
+  assert.equal(
+    (await post(new Blob([bytes], { type: 'text/plain' }))).status,
+    415,
+  )
+  assert.equal(
+    (await post(new Blob([bytes.subarray(0, -3)], { type: 'image/jpeg' })))
+      .status,
+    422,
+  )
+  assert.equal(
+    (await post(new Blob([Buffer.alloc(5242881)], { type: 'image/jpeg' })))
+      .status,
+    413,
+  )
+  const photo = await (await post(file)).json()
+  assert.equal(photo.width, 32)
+  assert.equal(photo.height, 23)
+  const cover = await (await post(file)).json()
+  const coverAddress = 'world/story-photos/' + cover.id
+  assert.equal((await request(coverAddress)).status, 404)
+  const visible = 'world/story-photos/' + photo.id,
+    privateUrl = 'admin/story-photos/' + photo.id
+  assert.equal(
+    (await request(privateUrl, 'GET', null, { Cookie: '' })).status,
+    401,
+  )
+  assert.equal((await request(visible)).status, 404)
+  assert.deepEqual(
+    Buffer.from(await (await request(privateUrl)).arrayBuffer()),
+    bytes,
+  )
+  const stage = await (await upload()).json()
+  const layout = structuredClone(published.layout)
+  Object.assign(layout.pages[0], {
+    title: '새 글',
+    article: { cover, poster: photo, gallery: [photo] },
+  })
+  layout.roomTours[0].zoom = 2
+  const saved = await (
+    await request('admin/draft', 'PUT', { revision: 'draft', layout })
+  ).json()
+  assert.ok(saved.id, saved.error)
+  const status = async () => (await request('admin/stories')).json()
+  const info = await status()
+  const body = { token: info.token, revision: info.revision, confirmed: true }
+  assert.equal(body.revision, saved.id)
+  const publish = (payload = body) =>
+    request('admin/stories/publish', 'POST', payload)
+  assert.equal((await publish({ ...body, confirmed: false })).status, 422)
+  assert.equal((await publish({ ...body, revision: 'draft' })).status, 409)
+  const key = 'story-photos/' + photo.id + '.jpg'
+  bucket.objects.delete(key)
+  assert.equal((await publish()).status, 409)
+  assert.deepEqual((await world(db)).state.published, published)
+  await bucket.put(key, bytes)
+  assert.equal((await publish()).status, 200)
+  assert.equal((await publish()).status, 409)
+  const img = await request(visible, 'GET', null, { Cookie: '' })
+  assert.equal(img.headers.get('Content-Type'), 'image/jpeg')
+  assert.match(img.headers.get('Cache-Control'), /no-store/)
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), bytes)
+  const current = async () => (await request('world')).json()
+  assert.equal((await current()).id, 'before')
+  assert.equal((await current()).layout.roomTours[0].zoom, undefined)
+  const review = await (await request()).json()
+  assert.equal(review.review.id, stage.review.id)
+  assert.deepEqual(review.review.rooms.find((r) => r.id === 'shop').stories, [
+    '새 글',
+  ])
+  const apply = (token) =>
+    request(path + '/' + review.review.id + '/publish', 'POST', {
+      token,
+      confirmed: true,
+    })
+  assert.equal((await apply(stage.token)).status, 409)
+  assert.equal((await apply(review.token)).status, 200)
+  const web = await current()
+  assert.equal(web.layout.pages[0].article.poster.id, photo.id)
+  assert.equal(web.layout.pages[0].article.cover.id, cover.id)
+  assert.equal((await request(coverAddress)).status, 200)
+  assert.equal(web.layout.roomTours[0].room, 'shop')
+  assert.equal(
+    (
+      await request(path + '/restore', 'POST', {
+        token: (await status()).token,
+      })
+    ).status,
+    200,
+  )
+  assert.equal((await current()).id, 'before')
+  assert.equal((await current()).layout.pages[0].title, '새 글')
+  assert.equal(
+    (
+      await request('admin/stories/restore', 'POST', {
+        ...body,
+        token: (await status()).token,
+      })
+    ).status,
+    200,
+  )
+  assert.equal((await request(visible)).status, 404)
+  assert.equal((await request(privateUrl)).status, 200)
+  assert.equal((await request(coverAddress)).status, 404)
+  assert.deepEqual((await current()).layout, published.layout)
+  assert.equal((await world(db)).state.draft.layout.pages[0].title, '새 글')
+  assert.equal(
+    (
+      await request(path + '/restore', 'POST', {
+        token: (await status()).token,
+      })
+    ).status,
+    200,
+  )
+  const restored = await current()
+  assert.equal(restored.id, web.id)
+  assert.equal(restored.layout.pages[0].title, '기존 글')
+  assert.equal(restored.layout.roomTours[0].room, 'shop')
+  assert.ok(restored.layout.roomTours.some((r) => r.room === 'release'))
+})
+
+// The mock exercises Pages and the Actions host controller, including the
+// actual callback protocol. Only GitHub's HTTP API and Docker are substituted.
+function blenderStudio(t, waitUntil) {
+  const site = webStudio(t, waitUntil)
+  const { request, env } = site
+  env.BLEND_RUNNER_KEY = 'z'.repeat(40)
+  env.BLEND_DISPATCH_TOKEN = 'dispatch'
+  const source = archive([
+    { path: 'source.blend', data: Buffer.from('test scene') },
+  ])
+  const send = (token = 'before', body = source, headers = {}) =>
+    request('admin/blend-zip?token=' + token, 'POST', body, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(body.size),
+      ...headers,
+    })
+  const remote = { visibility: 'public', status: 201, sha: 'c'.repeat(40), dispatches: [] }
+  const github =
+    'https://api.github.com/repos/livinglikeagiraffe/livinglikeagiraffe.github.io'
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.startsWith(github)) assert.equal(options.redirect, 'manual')
+    if (url === github)
+      return Response.json({
+        full_name: 'livinglikeagiraffe/livinglikeagiraffe.github.io',
+        visibility: remote.visibility,
+        default_branch: 'main',
+      })
+    if (url === github + '/deployments') {
+      const data = JSON.parse(options.body)
+      remote.dispatches.push({ headers: options.headers, data, url })
+      await remote.beforeReply?.()
+      return Response.json(
+        { ...data, sha: remote.sha, ...remote.event },
+        { status: remote.status },
+      )
+    }
+    assert.ok(url.startsWith('https://studio.test/api/helper/blend-zip/'))
+    const { body, headers } = options
+    const response = await request(
+      url.split('/api/')[1],
+      'POST',
+      body && new Blob([body]),
+      { Cookie: '', ...headers },
+    )
+    // A streaming response at the edge need not include Content-Length.
+    if (url.endsWith('/claim')) response.headers.delete('Content-Length')
+    return response
+  })
+  const callback = (id, action, data, claim = 'a') =>
+    request('helper/blend-zip/' + id + '/' + action, 'POST', data, {
+      Cookie: '',
+      Authorization: 'Bearer ' + env.BLEND_RUNNER_KEY,
+      'X-Bake-Claim': claim.repeat(64),
+      'Content-Type': 'application/octet-stream',
+    })
+  return { ...site, remote, send, callback, source }
+}
+
+test('운영 실행기 점검은 인증 후 고정된 시험만 요청하고 월드를 바꾸지 않는다', async (t) => {
+  const { request, db, remote, bucket, env } = blenderStudio(t)
+  const before = await world(db)
+  const check = key => request('helper/blend-zip/check', 'POST', null, {
+    Cookie: '', Authorization: 'Bearer ' + key, 'X-Bake-Claim': 'e'.repeat(64),
+  })
+  assert.equal((await check('wrong')).status, 403)
+  assert.equal(remote.dispatches.length, 0)
+  const { id } = await (await check(env.BLEND_RUNNER_KEY)).json()
+  assert.match(id, /^[a-f0-9-]{36}$/)
+  assert.deepEqual(remote.dispatches[0].data, {
+    ref: 'main', description: id, environment: 'studio-bake', task: 'studio-check',
+    auto_merge: false, production_environment: false, transient_environment: true,
+  })
+  remote.event = { ref: 'other' }
+  assert.equal((await check(env.BLEND_RUNNER_KEY)).status, 503)
+  assert.deepEqual(await world(db), before)
+  assert.equal(bucket.objects.size, 0)
+})
+
+test('시험 설정은 운영 실행과 섞이지 않고 고정된 비운영 환경에 작업 번호만 보낸다', async (t) => {
+  const { send, env, remote, bucket } = blenderStudio(t)
+  remote.sha = env.BLEND_PREVIEW_SHA = 'b'.repeat(40)
+  env.BLEND_PREVIEW_TOKEN = 'trial-only'
+  assert.equal((await send()).status, 503)
+  delete env.BLEND_DISPATCH_TOKEN
+  env.BLEND_PREVIEW_SHA = 'main'
+  assert.equal((await send()).status, 503)
+  assert.equal(bucket.objects.size, 0)
+  assert.equal(remote.dispatches.length, 0)
+  env.BLEND_PREVIEW_SHA = remote.sha
+  remote.status = 201
+  const { bake } = await (await send()).json()
+  assert.equal(bake.stage, 'queued')
+  assert.equal(remote.dispatches.length, 1)
+  const call = remote.dispatches[0]
+  assert.ok(call.url.endsWith('/deployments'))
+  assert.equal(call.headers.Authorization, 'Bearer trial-only')
+  assert.deepEqual(call.data, {
+    ref: 'studio/blender-preview',
+    task: 'studio-bake',
+    description: bake.id,
+    environment: 'studio-blender-preview',
+    auto_merge: false,
+    production_environment: false,
+    transient_environment: true,
+  })
+})
+
+test('시험 환경의 대상 코드가 달라지면 원본을 회수하고 기존 공개본을 유지한다', async (t) => {
+  const { send, env, remote, bucket, db, published } = blenderStudio(t)
+  delete env.BLEND_DISPATCH_TOKEN
+  env.BLEND_PREVIEW_TOKEN = 'trial-only'
+  env.BLEND_PREVIEW_SHA = 'c'.repeat(40)
+  remote.sha = 'b'.repeat(40)
+  remote.status = 201
+  const { bake } = await (await send()).json()
+  assert.equal(bake.stage, 'failed')
+  assert.equal(bucket.objects.size, 0)
+  assert.deepEqual((await world(db)).state.published, published)
+})
+
+test('수락한 작업은 D1 저장 후 한 번만 호출하고 응답과 연결 종료 보호가 같은 결과를 기다린다', async (t) => {
+  const held = []
+  const { send, remote, db, bucket } = blenderStudio(t, (p) => held.push(p))
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  remote.status = 403
+  remote.beforeReply = () => {
+    started.resolve()
+    return release.promise
+  }
+  let done = false
+  const pending = send().finally(() => {
+    done = true
+  })
+  await Promise.race([started.promise, pending])
+  try {
+    assert.equal(held.length, 1)
+    assert.equal(done, false)
+    const { state } = await world(db)
+    assert.equal(state.bake.stage, 'queued')
+    assert.equal(remote.dispatches.length, 1)
+    assert.equal(remote.dispatches[0].data.description, state.bake.id)
+  } finally {
+    release.resolve()
+  }
+  const response = await (await pending).json()
+  const saved = await held[0]
+  assert.equal(saved.bake.stage, 'failed')
+  assert.equal(response.bake.id, saved.bake.id)
+  assert.equal(response.bake.stage, saved.bake.stage)
+  assert.equal(bucket.objects.size, 0)
+  assert.equal(remote.dispatches.length, 1)
+})
+
+test('수락 직전 D1 변경 충돌은 원본을 회수하고 실행기를 호출하지 않는다', async (t) => {
+  const { send, db, bucket, remote } = blenderStudio(t)
+  const put = bucket.put.bind(bucket)
+  bucket.put = async (...args) => {
+    const saved = await put(...args)
+    db.prepare('UPDATE world SET version=version+1 WHERE id=1').run()
+    return saved
+  }
+  assert.equal((await send()).status, 409)
+  assert.equal(remote.dispatches.length, 0)
+  assert.equal(bucket.objects.size, 0)
+  assert.equal((await world(db)).state.bake, undefined)
+})
+
+test('원본은 로그인과 공개 저장소 설정을 확인하고 안전한 파일만 한 번 요청한다', async (t) => {
+  const { env, send, bucket, db, remote, source, published, request } =
+    blenderStudio(t)
+  assert.equal((await send('before', source, { Cookie: '' })).status, 401)
+  assert.equal(
+    (await send('before', source, { Origin: 'https://other.test' })).status,
+    403,
+  )
+  assert.equal(
+    (await send('before', source, { 'Content-Length': '102000000' })).status,
+    413,
+  )
+  assert.equal(
+    (await send('before', source, { 'Content-Length': '' })).status,
+    411,
+  )
+  const file = { path: 'a.blend', data: Buffer.alloc(30) }
+  for (const bad of [
+    [file, file],
+    [{ ...file, path: '../a.blend' }],
+    [{ ...file, flags: 1 }],
+    [{ ...file, flags: 64 }],
+    [{ ...file, mode: 0xa0000000 }],
+    [{ ...file, size: 512 * 1024 * 1024 + 1 }],
+    [{ ...file, path: 'nested.zip' }],
+  ])
+    assert.equal((await send('before', archive(bad))).status, 422)
+  const forged = Buffer.from(await source.arrayBuffer())
+  forged[30] ^= 1
+  assert.equal((await send('before', new Blob([forged]))).status, 422)
+  assert.equal((await send('before', new Blob(['broken']))).status, 422)
+  remote.visibility = 'private'
+  assert.equal((await send()).status, 503)
+  assert.equal(remote.dispatches.length, 0)
+  remote.visibility = 'public'
+  remote.status = 403
+  const failed = await (await send()).json()
+  assert.equal(failed.bake.stage, 'failed')
+  assert.equal(bucket.objects.size, 0)
+  assert.equal((await send()).status, 409)
+  const clear = await (
+    await request('admin/blend-zip/' + failed.bake.id, 'DELETE')
+  ).json()
+  assert.equal((await send()).status, 409)
+  delete env.BLEND_RUNNER_KEY
+  assert.equal((await send(clear.token)).status, 503)
+  assert.deepEqual((await world(db)).state.published, published)
+})
+
+test('작업을 취소하거나 기한이 지나면 실행기의 늦은 결과와 원본 재전송을 거절한다', async (t) => {
+  const { send, request, callback, db, bucket, published, upload, source } =
+    blenderStudio(t)
+  const current = await (await send()).json()
+  const { id } = current.bake
+  assert.equal((await upload()).status, 409)
+  assert.equal((await callback(id, 'packing')).status, 403)
+  const claim = await callback(id, 'claim')
+  assert.equal(claim.status, 200)
+  assert.equal(claim.headers.get('X-Bake-Size'), String(source.size))
+  assert.equal((await callback(id, 'claim')).status, 409)
+  assert.equal((await callback(id, 'status', null, 'b')).status, 403)
+  assert.equal((await callback(id, 'result', new Blob(['a']))).status, 409)
+  assert.equal((await callback(id, 'status')).status, 200)
+  const status = await (await request()).json()
+  assert.deepEqual(status.bake, { id, stage: 'rendering' })
+  const next = await (await request('admin/blend-zip/' + id, 'DELETE')).json()
+  assert.equal(bucket.objects.size, 0)
+  assert.equal((await callback(id, 'packing')).status, 409)
+  const job = await (await send(next.token)).json()
+  assert.equal((await callback(id, 'result', new Blob(['a']))).status, 409)
+  const { state, version } = await world(db)
+  state.bake.deadline = Date.now() - 1
+  await commit(db, version, state)
+  assert.equal((await callback(job.bake.id, 'claim')).status, 409)
+  assert.equal((await (await request()).json()).bake.stage, 'failed')
+  assert.deepEqual((await world(db)).state.published, published)
+})
+
+test('손상된 포장 결과를 거절하고 현재 공개 모델을 유지한다', async (t) => {
+  const { send, request, callback, db, published, bucket } = blenderStudio(t)
+  const {
+    bake: { id },
+  } = await (await send()).json()
+  await callback(id, 'claim')
+  await callback(id, 'packing')
+  assert.equal((await callback(id, 'result', new Blob(['broken']))).status, 422)
+  assert.equal((await (await request()).json()).bake.stage, 'failed')
+  assert.equal(bucket.objects.size, 0)
+  assert.deepEqual((await world(db)).state.published, published)
+})
+
+test('실행기는 파일과 비밀을 분리하고 완료된 모델은 두 화면 검토와 공개, 복원을 거친다', async (t) => {
+  const { send, source, request, remote, db, published, env, path } =
+    blenderStudio(t)
+  const {
+    bake: { id },
+  } = await (await send()).json()
+  assert.equal(remote.dispatches.length, 1)
+  assert.equal(remote.dispatches[0].headers.Authorization, 'Bearer dispatch')
+  assert.deepEqual(remote.dispatches[0].data, {
+    ref: 'main', description: id, environment: 'studio-bake', task: 'studio-bake',
+    auto_merge: false, production_environment: false, transient_environment: true,
+  })
+  const { pack, read } = await bakedJob(t)
+  await pack()
+  const bytes = await read()
+  let count = 0
+  await prepare(
+    {
+      BLEND_ID: id,
+      BLEND_STUDIO_ORIGIN: 'https://studio.test',
+      BLEND_RUNNER_KEY: env.BLEND_RUNNER_KEY,
+    },
+    async (args) => {
+      assert.ok(!args.join(' ').includes(env.BLEND_RUNNER_KEY))
+      if (args[0] !== 'run') return
+      count++
+      assert.equal(args[args.indexOf('--network') + 1], 'none')
+      const dir = args[args.indexOf('-v') + 1].split(':/job:')[0]
+      if (count === 1) {
+        assert.deepEqual(
+          fs.readFileSync(dir + '/input.zip'),
+          Buffer.from(await source.arrayBuffer()),
+        )
+        const { state, version } = await world(db)
+        state.published.layout.pages[0].title = '변환 중 공개한 글'
+        await commit(db, version, state)
+      } else fs.writeFileSync(dir + '/world.glb', bytes)
+    },
+  )
+  assert.equal(count, 2)
+  const status = await (await request()).json()
+  assert.equal(status.review.baked, true)
+  assert.equal(status.review.rooms.find(r=>r.id==='release').name,'출시 파티')
+  assert.deepEqual(status.review.rooms.find((r) => r.id === 'shop').stories, [
+    '변환 중 공개한 글',
+  ])
+  const route = path + '/' + status.review.id
+  assert.equal(
+    (await request(route + '/asset?base=1', 'GET', null, { Cookie: '' }))
+      .status,
+    401,
+  )
+  assert.equal((await request('world/web-' + status.review.id)).status, 404)
+  const preview = await (await request(route)).json()
+  assert.equal(preview.baked, true)
+  assert.equal((await request(route + '/publish', 'POST', {})).status, 422)
+  const live = await (
+    await request(route + '/publish', 'POST', {
+      confirmed: true,
+      token: status.token,
+    })
+  ).json()
+  const visitor = await (await request('world')).json()
+  assert.deepEqual(visitor.layout, preview.layout)
+  assert.deepEqual(
+    Buffer.from(
+      await (
+        await request(visitor.asset.slice(5) + '?room=tile-0')
+      ).arrayBuffer(),
+    ),
+    roomLayer(bytes, 'tile-0'),
+  )
+  assert.equal(
+    (await request(path + '/restore', 'POST', { token: live.token })).status,
+    200,
+  )
+  const restored = await (await request('world')).json()
+  assert.equal(restored.id, published.id)
+  assert.equal(restored.layout.pages[0].title, '변환 중 공개한 글')
+})
+
+test('실행 도중 실패해도 비공개 파일을 회수하고 재시도할 수 있다', async (t) => {
+  const { send, env, request, bucket } = blenderStudio(t)
+  const {
+    bake: { id },
+  } = await (await send()).json()
+  await assert.rejects(
+    prepare(
+      {
+        BLEND_ID: id,
+        BLEND_STUDIO_ORIGIN: 'https://studio.test',
+        BLEND_RUNNER_KEY: env.BLEND_RUNNER_KEY,
+      },
+      async () => {
+        throw Error('offline')
+      },
+    ),
+  )
+  assert.equal((await (await request()).json()).bake.stage, 'failed')
+  assert.equal(bucket.objects.size, 0)
+})
+
+test('실행기는 스트리밍 크기와 실제 수신량이 다르면 컨테이너 시작 전에 중단한다', async (t) => {
+  const env = {
+    BLEND_ID: '12345678-abcd-4000-8000-123456789abc',
+    BLEND_STUDIO_ORIGIN: 'https://studio.test',
+    BLEND_RUNNER_KEY: 'z'.repeat(40),
+  }
+  let reply,
+    failures = 0,
+    builds = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/claim')) return reply
+    assert.ok(url.endsWith('/fail'))
+    failures++
+    return new Response()
+  })
+  const run = () =>
+    prepare(env, async (args) => {
+      if (args[0] === 'rm') return
+      builds++
+      throw Error('build')
+    })
+  for (const headers of [
+    {},
+    { 'X-Bake-Size': '0' },
+    { 'X-Bake-Size': '3e0', 'Content-Length': '3' },
+    { 'X-Bake-Size': '100663297' },
+    { 'X-Bake-Size': '3', 'Content-Length': '4' },
+    { 'X-Bake-Size': '3', 'Content-Length': 'invalid' },
+    { 'Content-Length': '-3' },
+  ]) {
+    reply = new Response('zip', { headers })
+    await assert.rejects(run(), /size/)
+  }
+  reply = new Response('zip', { headers: { 'X-Bake-Size': '4' } })
+  await assert.rejects(run(), /source/)
+  let canceled = false
+  reply = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(1, 2))
+        controller.enqueue(Uint8Array.of(3, 4))
+      },
+      cancel() {
+        canceled = true
+      },
+    }),
+    { headers: { 'X-Bake-Size': '3' } },
+  )
+  await assert.rejects(run(), /source/)
+  assert.equal(canceled, true)
+  assert.equal(builds, 0)
+  assert.equal(failures, 9)
+  // An older Studio sends only the ordinary HTTP length.
+  reply = new Response('zip', { headers: { 'Content-Length': '3' } })
+  await assert.rejects(run(), /build/)
+  assert.equal(builds, 1)
 })

@@ -7,11 +7,14 @@ import {
   versionName,
   versionRecord,
 } from './draft-versions.mjs'
+import { storyRequest } from './story-publication.mjs'
+import { webKey, webRequest } from './web-publication.mjs'
 import { publishedState, restoredState } from './world-views.mjs'
 import { validate, seed } from './layout.mjs'
 
 import {
   root,
+  writeAtomic,
   json,
   put,
   catalog,
@@ -61,7 +64,27 @@ export class WorldStore {
   }
   #save(next) {
     put(this.#file, next)
+    const old = this.#state
     this.#state = structuredClone(next)
+    // The lock permits just one writer. Only retire this feature's own files
+    // after the swap, never any of the editor's reusable bakes.
+    if (old && old.webToken !== next.webToken) {
+      const keys = (s) => [
+        s.published.asset,
+        s.previous?.asset,
+        s.webReview && webKey(s.webReview.id),
+      ]
+      const keep = keys(next)
+      for (const key of keys(old)) {
+        if (!/^web-[a-f0-9-]{36}$/.test(key) || keep.includes(key)) continue
+        try {
+          fs.unlinkSync(path.join(buildDir(key), 'world.glb'))
+          fs.rmdirSync(buildDir(key))
+        } catch {
+          /* A failed cleanup cannot roll back a successful swap. */
+        }
+      }
+    }
     this.#stopUnwanted()
   }
   #active(id) {
@@ -78,6 +101,52 @@ export class WorldStore {
   }
   get state() {
     return structuredClone(this.#state)
+  }
+  storyRequest(method, route, io) {
+    const state = this.#state
+    return storyRequest(state, method, route, {
+      ...io,
+      catalog,
+      save: (next) => {
+        if (this.#state !== state)
+          throw conflict('다른 변경이 먼저 저장되었습니다. 다시 확인하세요.')
+        this.#save(next)
+      },
+    })
+  }
+  updateBake(change) {
+    const state = this.#state
+    const { next, upload } = change(this.state)
+    this.#saveWeb(state, next, upload)
+  }
+  #saveWeb(state, next, upload) {
+    if (this.#state !== state)
+      throw conflict('다른 변경이 먼저 저장되었습니다. 다시 확인하세요.')
+    const file = upload && path.join(buildDir(upload.key), 'world.glb')
+    if (file) writeAtomic(file, upload.data)
+    try {
+      this.#save(next)
+    } catch (error) {
+      if (file && this.#state === state) fs.rmSync(file, { force: true })
+      throw error
+    }
+  }
+  webRequest(method, route, io) {
+    const state = this.#state
+    return webRequest(state, method, route, {
+      ...io,
+      catalog,
+      available: (snap) => {
+        const file = path.join(buildDir(snap.asset), 'world.glb')
+        const size = fs.statSync(file, { throwIfNoEntry: false })?.size
+        return (
+          size &&
+          (!snap.webModel || size === snap.webModel.size) &&
+          this.#castAvailable(snap.cast)
+        )
+      },
+      save: (next, upload) => this.#saveWeb(state, next, upload),
+    })
   }
   versions() {
     return structuredClone(this.#state.versions ?? [])

@@ -1,6 +1,6 @@
 import '../views/studio.css'
-import { api, stage as createViewport } from '../ui.js'
-import { Icon, toast } from '../ds/index.js'
+import { api, app, stage as createViewport } from '../ui.js'
+import { Button, EmptyState, el, toast } from '../ds/index.js'
 import { worldProgress } from './bake-progress.js'
 import { createCommands } from './commands/index.js'
 import { nameSourceLights } from './commands/lights.js'
@@ -12,6 +12,7 @@ import { showLightPosition } from './inspectors/light.js'
 import { createModes } from './modes.js'
 import { pointerInput } from './pointer.js'
 import { previewLayout } from './preview.js'
+import { openStories } from './story-publication.js'
 import { publishControl } from './publish.js'
 import { keepSession, showConnected, showLogin } from './session.js'
 import {
@@ -23,6 +24,7 @@ import {
 import { runShortcut } from './shortcuts.js'
 import { createStage } from './stage.js'
 import { openVersions } from './versions.js'
+import { openWebModel } from './web-model.js'
 import { createViewState } from './view-state.js'
 
 // The studio is put together here and nowhere else: state (draft, view-state,
@@ -40,12 +42,57 @@ export async function studio() {
   let record
   try {
     record = await api('admin/draft')
-  } catch (e) {
-    if (e.status === 401) return showLogin(studio)
-    throw e
+    answerNewTabs()
+    await openStudio(record)
+  } catch (error) {
+    if (error.status === 401) return showLogin(studio)
+    // The editable model and library are independent of ZIP publication.
+    // If the draft itself failed, check access before offering admin tools.
+    if (!record) {
+      try {
+        await api('admin/web-model')
+      } catch (access) {
+        if (access.status === 401) return showLogin(studio)
+        return showRetry(false)
+      }
+    }
+    showRetry(true)
   }
-  answerNewTabs()
-  await openStudio(record)
+}
+
+const retryEditor = () =>
+  Button({
+    label: '편집기 다시 열기',
+    onClick: () => location.reload(),
+  })
+
+function showRetry(canReplace) {
+  const actions = [retryEditor()]
+  if (canReplace) {
+    keepSession()
+    actions.push(
+      Button({
+        label: '웹 모델 교체',
+        icon: 'upload',
+        variant: 'primary',
+        onClick: () => openWebModel(),
+      }),
+    )
+  }
+  app.replaceChildren(
+    el(
+      'section',
+      { class: 'sign-in' },
+      EmptyState({
+        size: 'lg',
+        title: '편집기를 열지 못했습니다',
+        description: canReplace
+          ? '웹 모델 교체와 직전 공개본 복원은 계속할 수 있습니다.'
+          : '인터넷 연결을 확인한 뒤 다시 시도하세요.',
+        actions,
+      }),
+    ),
+  )
 }
 
 async function openStudio(record) {
@@ -252,6 +299,13 @@ async function openStudio(record) {
       },
     },
     files: {
+      stories: () => openStories({
+        flush,
+        revision: () => draft.saved.id,
+        uploading: () => content.uploading,
+        onChange: () => publish.refresh().catch(() => {}),
+      }),
+      webModel: () => openWebModel(() => publish.refresh().catch(() => {})),
       preview: () =>
         previewLayout(draft.saved, draft.recorded).catch((e) =>
           fail(e.message),
@@ -263,15 +317,23 @@ async function openStudio(record) {
           library: () => library.value,
         }),
       handoffLabel: cloud ? 'Blender 파일' : 'Blender 인계',
-      handoff: () =>
+      handoff: async () => {
+        let status
+        try {
+          status = await api('admin/status')
+        } catch (error) {
+          return fail(error.message)
+        }
         openHandoff({
+          webModel: !!status.webModel,
           cloud,
           revision: () => draft.saved.id,
           flush,
           draft: () => draft.recorded,
           rooms,
           onError: fail,
-        }),
+        })
+      },
     },
   })
 
@@ -309,7 +371,8 @@ async function openStudio(record) {
   }
 
   document.addEventListener('keydown', (e) => {
-    if (!document.querySelector('dialog[open]')) runShortcut(editor, e)
+    if (view.host.isConnected && !document.querySelector('dialog[open]'))
+      runShortcut(editor, e)
   })
   addEventListener('beforeunload', (e) => {
     if (reopening || !draft.unsaved) return
@@ -337,12 +400,13 @@ async function openStudio(record) {
 
   // ---- Scene ----
   // Only a studio on this computer makes the editing file while it opens.
+  let opening = true
   const preparation = setInterval(async () => {
     if (cloud) return
     const progress = await api(
       'admin/model/' + record.model + '/progress',
     ).catch(() => null)
-    if (progress && !view.loading.hidden)
+    if (opening && progress && !view.loading.hidden)
       view.loading.replaceChildren(worldProgress(progress))
   }, PREPARATION_EVERY)
   try {
@@ -355,14 +419,18 @@ async function openStudio(record) {
           showLightPosition(shell.inspector, position),
       }),
     )
-  } catch (e) {
+  } catch {
     view.loading.replaceChildren(
-      Icon('alert', 'sm'),
-      '3D 장면을 열 수 없습니다 · ' + e.message,
+      EmptyState({
+        title: '편집용 장면을 열지 못했습니다',
+        description: '상단의 웹 모델 교체는 계속 사용할 수 있습니다.',
+        actions: [retryEditor()],
+      }),
     )
     view.loading.hidden = false
-    throw e
+    return
   } finally {
+    opening = false
     clearInterval(preparation)
   }
   if (new URLSearchParams(location.search).has('perf'))
