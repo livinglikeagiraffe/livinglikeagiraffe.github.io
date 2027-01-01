@@ -27,7 +27,7 @@
 
 **운영 배포를 승인한 뒤에만** 운영 주소를 연결한다. 이 저장소의 기존 `deploy.yml`은 `main` 푸시 시 운영 배포를 시작하므로 시험을 위해 `main`에 푸시하지 않는다. [변환 워크플로](../../.github/workflows/blender-bake.yml)는 지정된 `deployment` 이벤트만 받으며 사이트를 배포하지 않는다.
 
-1. 승인된 릴리스에 워크플로와 변환 코드가 함께 들어가야 한다. [GitHub 작업 기록](https://docs.github.com/en/rest/deployments/deployments#create-a-deployment)은 `production_environment: false`, `transient_environment: true`로 만든다. 허용 대상은 공개 저장소 `livinglikeagiraffe/livinglikeagiraffe.github.io`의 `main`으로 고정한다. 다른 저장소를 사용할 때는 `cloud/blend-zip.mjs`와 워크플로의 저장소 검사, 테스트를 함께 조정한다.
+1. 승인된 릴리스에 워크플로와 변환 코드가 함께 들어가야 한다. [GitHub 작업 기록](https://docs.github.com/en/rest/deployments/deployments#create-a-deployment)은 `production_environment: false`, `transient_environment: true`로 만든다. 운영 요청은 `deploy`, `build`, `report-build-status`의 성공을 요구한다. GitHub Pages 배포 때 건너뛰는 변환 작업이 자기 실행을 막지 않도록 한다. 배포 작업의 이름이나 구성이 바뀌면 `required_contexts`와 검사를 함께 갱신한다. 허용 대상은 공개 저장소 `livinglikeagiraffe/livinglikeagiraffe.github.io`의 `main`으로 고정한다. 다른 저장소를 사용할 때는 `cloud/blend-zip.mjs`와 워크플로의 저장소 검사, 테스트를 함께 조정한다.
 2. Pages의 `STUDIO` D1과 외부 공개가 꺼진 `FILES` R2를 사용한다. 기존 월드와 관리자 로그인이 필요하다. 작업 상태는 D1 월드의 선택 필드로 저장하고 테이블과 초기 데이터는 그대로 둔다. 웹과 Functions는 같은 릴리스로 적용한다. 도메인의 업로드 한도는 입력보다 커야 한다.
 3. 다음 값은 실제로 작업하는 한 환경에만 연결한다. 운영용 비밀을 미리보기 브랜치에 상속하지 않는다. Pages와 Actions에 같은 실행 키를 넣고 로그, URL, Git 파일에는 남기지 않는다.
 

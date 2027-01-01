@@ -62,6 +62,11 @@ async function github({ token, preview }, id, task = 'studio-bake') {
       auto_merge: false,
       production_environment: false,
       transient_environment: true,
+      // GitHub Pages also emits a deployment on main. Our 'prepare' job
+      // skips that event and cannot be a prerequisite for its own dispatch.
+      ...(!preview && {
+        required_contexts: ['deploy', 'build', 'report-build-status'],
+      }),
     }
     const response = await fetch(url + (id ? '/deployments' : ''), {
       headers,

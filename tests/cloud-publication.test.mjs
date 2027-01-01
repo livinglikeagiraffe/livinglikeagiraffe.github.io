@@ -1941,6 +1941,7 @@ test('운영 실행기 점검은 인증 후 고정된 시험만 요청하고 월
   assert.deepEqual(remote.dispatches[0].data, {
     ref: 'main', description: id, environment: 'studio-bake', task: 'studio-check',
     auto_merge: false, production_environment: false, transient_environment: true,
+    required_contexts: ['deploy', 'build', 'report-build-status'],
   })
   remote.event = { ref: 'other' }
   assert.equal((await check(env.BLEND_RUNNER_KEY)).status, 503)
@@ -2140,6 +2141,7 @@ test('실행기는 파일과 비밀을 분리하고 완료된 모델은 두 화�
   assert.deepEqual(remote.dispatches[0].data, {
     ref: 'main', description: id, environment: 'studio-bake', task: 'studio-bake',
     auto_merge: false, production_environment: false, transient_environment: true,
+    required_contexts: ['deploy', 'build', 'report-build-status'],
   })
   const { pack, read } = await bakedJob(t)
   await pack()
