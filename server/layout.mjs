@@ -49,7 +49,31 @@ const photo = z.strictObject({
   height: z.number().int().min(1).max(4096),
 })
 const album = z.array(z.union([photo, z.number().int().min(0).max(49)])).max(50)
+const address = z.union([link, z.literal('')])
+const credit = z.strictObject({
+  role: z.string().max(80),
+  name: z.string().max(160),
+  url: address,
+})
+const citation = z.strictObject({ label: z.string().max(120), url: address })
+const fields = {
+  date: z.string().max(50),
+  venue: z.string().max(150),
+  intro: z.string().max(16000),
+  people: z.array(credit).max(80),
+  sources: z.array(citation).max(32),
+}
+const partner = z.strictObject({
+  ...fields,
+  title: z.string().max(100),
+  photos: z.array(photo).max(50),
+})
+const record = z.strictObject({
+  ...fields,
+  events: z.array(partner).max(40).optional(),
+})
 const article = z.strictObject({
+  record: record.optional(),
   date: z
     .string()
     .regex(/^\d{4}\.\d{2}\.\d{2}$/)
@@ -306,11 +330,19 @@ const layout = z.strictObject({
   lights: studioLights.optional(),
   items: z.array(item).max(500),
   spots: z.array(hotspot).max(1000),
-  roomTours:z.array(z.strictObject({
-    room:id, title:z.string().max(100).optional(),summary:z.string().max(200).optional(),
-    order:z.number().int().min(1).max(500).optional(),zoom:z.number().min(.5).max(3).optional(),
-    page:id.optional(),
-  })).max(500).optional(),
+  roomTours: z
+    .array(
+      z.strictObject({
+        room: id,
+        title: z.string().max(100).optional(),
+        summary: z.string().max(200).optional(),
+        order: z.number().int().min(1).max(500).optional(),
+        zoom: z.number().min(0.5).max(3).optional(),
+        page: id.optional(),
+      }),
+    )
+    .max(500)
+    .optional(),
   pages: z.array(page).max(500),
 })
 
@@ -366,7 +398,7 @@ export function validate(input, catalog) {
   for (const keys of [
     [...ids, ...characterIds],
     pages,
-    (data.roomTours??[]).map(r=>r.room),
+    (data.roomTours ?? []).map((r) => r.room),
     (data.lights ?? []).map((l) => l.id),
     data.spots.map((s) => s.id),
   ]) {
@@ -374,8 +406,9 @@ export function validate(input, catalog) {
   }
   for (const builtIn of ['mental-sauna', 'sports-day'])
     if (!pages.includes(builtIn)) pages.push(builtIn)
-  for(const tour of data.roomTours??[]){
-    if(!rooms.includes(tour.room)||tour.page&&!pages.includes(tour.page))throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
+  for (const tour of data.roomTours ?? []) {
+    if (!rooms.includes(tour.room) || (tour.page && !pages.includes(tour.page)))
+      throw Error('공간 카드의 방과 행사 연결을 확인하세요.')
   }
   for (const light of data.lights ?? [])
     if (

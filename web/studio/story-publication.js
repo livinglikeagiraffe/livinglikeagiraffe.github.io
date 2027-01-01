@@ -3,6 +3,7 @@ import {
   Button,
   Callout,
   Dialog,
+  FileButton,
   PanelNote,
   StatusText,
   confirmDialog,
@@ -13,7 +14,7 @@ const path = 'admin/stories'
 const previewAddress = ({ revision, token }) =>
   '/?' + new URLSearchParams({ storyPreview: revision, token })
 
-export function openStories({ flush, revision, uploading, onChange }) {
+export function openStories({ content, flush, revision, uploading, onChange }) {
   const dialog = Dialog({
     title: '글·사진 발행',
     description:
@@ -100,6 +101,28 @@ export function openStories({ flush, revision, uploading, onChange }) {
         PanelNote(
           '미리보기에서 글과 사진을 확인한 뒤 공개하세요. 공개하면 모든 변경이 한 번에 적용됩니다.',
         ),
+      content?.canImportLaunch &&
+        !changes.length &&
+        !restore.length &&
+        !review &&
+        FileButton({
+          label: '리뉴얼 자료를 초안으로 가져오기',
+          accept: '.json',
+          onFile: async (file) => {
+            dialog.setDismissible(false)
+            dialog.setFooter()
+            try {
+              if (status.revision !== revision())
+                throw Error('초안을 다시 확인하세요.')
+              await content.importLaunch(file, progress)
+              await load('초안에 저장했습니다. 미리보기에서 확인하세요.')
+            } catch (error) {
+              retry(error)
+            } finally {
+              dialog.setDismissible(true)
+            }
+          },
+        }),
       Button({
         label: '글·사진 미리보기',
         href: previewAddress(status),

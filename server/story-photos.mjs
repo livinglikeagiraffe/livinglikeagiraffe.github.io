@@ -12,6 +12,7 @@ export function photoIds({ pages }) {
       article.poster,
       ...(article.intro ?? []),
       ...(article.gallery ?? []),
+      ...(article.record?.events ?? []).flatMap((event) => event.photos),
     ])
       if (p?.id) ids.add(p.id)
   }

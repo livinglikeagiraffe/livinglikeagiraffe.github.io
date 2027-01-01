@@ -25,7 +25,13 @@ import {
   Navigation,
   bindExploration,
   easeCamera,
-  viewHeight,
+  galleryFrame,
+  listFrame,
+  roomFrameHeight,
+  roomTravelMs,
+  roomProjection,
+  readingHeight,
+  visitorMobileQuery,
   overviewFrame,
   pointPan,
 } from './exploration.js'
@@ -49,6 +55,7 @@ async function openScene(
   {
     onRoom,
     onOverview,
+    firstRoom,
     tour = false,
     closeUp = false,
     onSpot,
@@ -63,6 +70,8 @@ async function openScene(
   const editing = mode === 'editor'
   const studioCamera = editing
   const explore = !editing && tour
+  // Studio also opens a tour, but keeps its own full-map preview.
+  const phone = explore && closeUp ? matchMedia(visitorMobileQuery) : null
   const draft = editing || mode === 'layout'
   if (state.render !== (draft ? 'editor' : 'visitor'))
     throw Error('이 화면에 맞는 월드 모델을 다시 불러오세요.')
@@ -200,7 +209,11 @@ async function openScene(
       const { placeWebItems } = await import('./web-placements.js')
       placeWebItems(rooms, originals, state.view.placements)
     }
-    backdrop = await openBackdrop({
+    const createBackdrop = state.webModel && !state.baked
+      ? (await import('./visitor-model.js')).visitorModel
+      : openBackdrop
+    backdrop = await createBackdrop({
+      roomBounds,
       scene,
       canvas: view.canvas,
       state,
@@ -426,7 +439,7 @@ async function openScene(
           add(
             r.label,
             () => roomCenter(r.id),
-            () => selectRoom(r.id),
+            () => selectRoom(r.id, { fromMap: true }),
             'place', undefined, tour && r.id===focus, r.id,
           )
       }
@@ -451,9 +464,21 @@ async function openScene(
         )
       }
   }
+  let highlighted = null
+  function highlightRoom(id) {
+    if (!explore || highlighted === id) return
+    highlighted = id
+    // Pin positions follow the camera, even while hidden. A hover therefore
+    // changes only the HTML label without redrawing the entire model.
+    if (!overview)
+      for (const { room, node } of marks)
+        if (room) node.hidden = room !== id || !node.style.left
+  }
+  let wide = explore ? 1 : 0
   let overview = null,
     mapAmount = 0
-  let rightInset = 0,
+  let listInset = 0,
+    rightInset = 0,
     bottomInset = 0,
     flight = 0,
     insetFlight = 0
@@ -493,43 +518,69 @@ async function openScene(
     const size = max.subtract(min)
     sizes.push(Math.max(size.x,size.z))
     const pan = [right,up].map(axis => Vector3.Dot(axis,delta)/panSpan)
-    destinations.set(id, { pan, size })
+    destinations.set(id, { pan, size, projection: roomProjection(size, right, up) })
   }
-  // Choose a representative room once. Neither the selected room nor the
-  // article sheet can change this scale.
+  // Keep one browsing scale and fit only the open reader.
   sizes.sort((a,b)=>a-b)
   const roomSize = sizes[Math.floor(sizes.length/2)] || panSpan
   const nav = new Navigation(Math.max(...span)/(2*panSpan))
+  const startRoom = destinations.has(firstRoom)
+    ? firstRoom
+    : destinations.keys().next().value
+  // Start on the room before the engine can paint even one wide frame.
+  if (phone?.matches && startRoom) {
+    focus = startRoom
+    wide = 0
+    nav.reset(destinations.get(startRoom).pan)
+    backdrop.select(startRoom)
+  }
   function pose() {
     camera.target.copyFrom(origin)
       .addInPlace(right.scale(nav.pan[0]*panSpan))
       .addInPlace(up.scale(nav.pan[1]*panSpan))
   }
-  let roomHalf, viewTop
+  let roomHalf, viewTop, readerFit = 0, projected = null, flightHalf = null
+  function browsingHalf(w, h) {
+    return backdrop.snap(roomFrameHeight(w, h, roomSize, span, phone?.matches) / 2, h)
+  }
+  function fittedHalf(w, h, half, projection, compact) {
+    if (!readerFit || !projection) return half
+    const fit = readingHeight(w, h, projection, -rightInset, bottomInset)
+    // Never reveal the complete model in the mobile tour.
+    const limit = compact ? 0.86 * Math.min(span[0] / (w / h), span[1]) : Infinity
+    const target = Math.min(limit, Math.max(2 * half, fit))
+    return half * (target / (2 * half)) ** readerFit
+  }
   function resize(skipEngine = false) {
     if (skipEngine !== true) engine.resize()
     const w = Math.max(1,view.canvas.clientWidth), h = Math.max(1,view.canvas.clientHeight)
     const aspect = w/h
-    const visibleWidth = 1-rightInset, visibleHeight = 1-bottomInset
+    const compact = phone?.matches ?? (w <= 760)
+    // A left panel supplies a negative inset: move the optical centre right.
+    const visibleWidth = 1 - rightInset, visibleHeight = 1 - bottomInset
     const width = focus ? 45 : overviewWidth
     const height = focus ? 33 : overviewHeight
     // A room keeps a tenth of the view as margin around it. Snap last, so
     // that the size on screen is the one that lands on whole pixels.
-    let half = backdrop.snap(
-      tour
-        ? (1.1 * viewHeight(w, h, roomSize * (w <= 760 ? 1.05 : 1.42), span)) / 2
-        : Math.max(width / aspect, height) / (2 * zoom),
-      h,
-    )
-    roomHalf = half
+    let half = flightHalf ?? (tour
+      ? browsingHalf(w, h)
+      : backdrop.snap(Math.max(width / aspect, height) / (2 * zoom), h))
+    if (flightHalf === null && tour)
+      half = fittedHalf(w, h, half, projected, compact)
     let top = visibleHeight
+    if (flightHalf === null && explore && !compact && wide > 0) {
+      const home = galleryFrame(w, h, span, rightInset)
+      half *= (home.half / half) ** wide
+    }
+    roomHalf = half
     if (mapAmount) {
       const landscape = w > h && h <= 540 && closeUp
       const header = occupied
         .filter((r) => r.top < h / 2)
         .reduce((y, r) => Math.max(y, r.bottom), 0)
+      // Overview hides the deck, including on phones where it still has a box.
       const bottom = Math.min(
-        cardBounds?.top ?? h,
+        h,
         ...occupied.filter((r) => r.top >= h / 2).map((r) => r.top),
       )
       const full = landscape
@@ -539,7 +590,7 @@ async function openScene(
             h,
             span,
             w > h ? 0 : header + 8,
-            w > h ? (cardBounds?.top ?? h) - 8 : bottom - 8,
+            (w > h ? h : bottom) - 8,
           )
       // Interpolate magnification proportionally rather than changing the angle.
       half *= (full.half / half) ** mapAmount
@@ -552,7 +603,7 @@ async function openScene(
     camera.orthoRight = camera.orthoLeft + 2 * half * aspect
   }
   // The panel arrives first. Let the camera settle a little later.
-  const readerMs = 400
+  const readerMs = 300
   function tween(update, ms, ease = easeCamera) {
     const start = performance.now()
     let frame = 0
@@ -569,12 +620,21 @@ async function openScene(
     step(start)
     return () => cancelAnimationFrame(frame)
   }
-  function setViewportInsets(right, bottom, instant = false) {
+  function setViewportInsets(right, bottom, instant = false, fit = false) {
     if (!tour) return
+    if (!fit) listInset = right
     if (insetFlight) insetFlight()
+    const startFit = readerFit
     const x = rightInset,
       y = bottomInset
     if (instant) {
+      // A resize invalidates the saved screen rectangles.
+      if (flightHalf !== null) {
+        nav.reset(flyingTo)
+        cancelFlight()
+        pose()
+      }
+      readerFit = Number(fit)
       rightInset = right
       bottomInset = bottom
       resize()
@@ -582,64 +642,146 @@ async function openScene(
       return
     }
     insetFlight = tween((t) => {
+      readerFit = startFit + (Number(fit) - startFit) * t
       rightInset = x + (right - x) * t
       bottomInset = y + (bottom - y) * t
     }, readerMs)
   }
   let flyingTo = null
   function cancelFlight() {
+    flightHalf = null
     flyingTo = null
     if (flight) flight()
     flight = null
   }
+  // Card gestures own the timeline, including a reversal or cancellation.
+  // Interpolate the two fitted views in screen space, not the room bounds.
+  function followRoom(from, to, progress) {
+    if (!tour || !phone?.matches || reduce.matches) return
+    const a = destinations.get(from), b = destinations.get(to)
+    if (!a || !b) return
+    cancelFlight()
+    const w = view.canvas.clientWidth, h = view.canvas.clientHeight
+    if (!w || !h) return
+    const base = browsingHalf(w, h)
+    const frame = listFrame(
+      fittedHalf(w, h, base, a.projection, true),
+      fittedHalf(w, h, base, b.projection, true),
+      progress,
+    )
+    projected = progress < 0.5 ? a.projection : b.projection
+    if (progress > 0 && progress < 1) flightHalf = frame.half
+    nav.pan = b.pan.map((v, i) => v + (a.pan[i] - v) * frame.remaining)
+    nav.target = [...nav.pan]
+    pose()
+    resize(true)
+    wake()
+  }
   function toggleOverview() {
-    if (!tour) return
+    if (!tour || closeUp) return
     if (overview) {
-      const { id, pan } = overview
-      selectRoom(id, { point: pan })
+      const { id, pan, previousWide } = overview
+      selectRoom(id, { point: pan, toWide: previousWide })
       return
     }
-    overview = { id: focus, pan: [...nav.pan] }
+    overview = { id: focus, pan: [...nav.pan], previousWide: wide }
     onOverview?.(true)
     selectRoom(null, { map: true })
   }
   function selectRoom(
     id,
-    { reading = false, instant = false, point, map = false } = {},
+    {
+      reading = false, instant = false, point, map = false, listReturn, readerInset,
+      fromMap = false, toWide = point || map ? wide : Number(!id),
+    } = {},
   ) {
+    if (closeUp && map) return
+    // A bare reset (Home, closing a card) means the configured first room
+    // on a phone. A point without an id is an intentional free pan.
+    if (phone?.matches && !point && !destinations.has(id)) {
+      id = startRoom
+      toWide = 0
+    }
     cancelFlight()
     const returning = !map && !!overview
     if (returning) {
       overview = null
       onOverview?.(false)
     }
+    highlightRoom(null)
     focus = id
     backdrop.select(id)
     if (tour) {
       control?.stop()
       const [x, y] = nav.pan
       const destination = destinations.get(id)
+      const targetSize = destination?.projection
+      const startSize = projected && readerFit ? projected : targetSize
       const [toX, toY] = point ?? destination?.pan ?? [0, 0]
-      const from = mapAmount
+      const from = mapAmount, previousWide = wide
       const zooming = map || returning || from > 0
       flyingTo = [toX, toY]
-      const quick =
-        closeUp && destination && !reading && view.canvas.clientWidth <= 760
+      // Fit the final viewport once. Refitting a wide room at every
+      // intermediate panel width can zoom past the destination and back.
+      if (listReturn) listInset = listReturn.inset
+      const browsing = explore && closeUp && !phone?.matches && !point && !map && !reading
+      const endInset = readerInset ?? (browsing ? listInset : undefined)
+      const toList = endInset != null && !destination && !reading
+      const startHalf = (camera.orthoTop - camera.orthoBottom) / 2
+      const startInset = rightInset
+      let endHalf
+      if (endInset != null) {
+        if (insetFlight) insetFlight()
+        readerFit = Number(reading)
+        wide = Number(toList)
+        bottomInset = 0
+        projected = targetSize
+        const w = view.canvas.clientWidth, h = view.canvas.clientHeight
+        endHalf = toList
+          ? galleryFrame(w, h, span, endInset).half
+          : Math.max(
+              browsingHalf(w, h),
+              reading && targetSize ? readingHeight(w, h, targetSize, -endInset, 0) / 2 : 0,
+            )
+      }
+      const quick = phone?.matches && destination && !reading
       let duration = reading ? readerMs : 540
       if (zooming) duration = 650
+      else if (reading && endHalf != null) {
+        const distance = Math.hypot(toX - x, toY - y) * panSpan
+        duration = roomTravelMs(distance, startHalf, endHalf)
+      }
       else if (point) duration = 330
-      else if (quick) duration = 260
+      else if (quick) {
+        // Cap the initial sweep on distant rooms while keeping a short
+        // adjacent swipe in step with the deck.
+        const distance = Math.hypot(toX - x, toY - y) * panSpan
+        duration = 260 + Math.min(100, roomTravelMs(distance, startHalf, startHalf) - 300)
+      }
       else if (closeUp && !destination) duration = 300
       flight = tween(
         (t) => {
+          if (targetSize && endHalf == null)
+            projected = targetSize.map((n,i) => startSize[i] + (n-startSize[i])*t)
           mapAmount = from + (Number(map) - from) * t
-          nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
+          if (endHalf != null) {
+            const frame = listFrame(startHalf, endHalf, t)
+            flightHalf = t === 1 ? null : frame.half
+            rightInset = startInset + (endInset - startInset) * t
+            nav.pan = [
+              toX + (x - toX) * frame.remaining,
+              toY + (y - toY) * frame.remaining,
+            ]
+          } else {
+            wide = previousWide + (toWide - previousWide) * t
+            nav.pan = [x + (toX - x) * t, y + (toY - y) * t]
+          }
           if (t === 1) flyingTo = null
           nav.target = [...nav.pan]
           pose()
         },
-        instant ? 0 : duration,
-        quick && !zooming && !point ? (t) => 1 - (1 - t) ** 3 : easeCamera,
+        instant ? 0 : listReturn?.duration ?? duration,
+        quick && !zooming && !point ? (t) => 1 - (1 - t) ** 2 : easeCamera,
       )
     } else {
       const target = roomCenter(id) || center.clone()
@@ -650,7 +792,7 @@ async function openScene(
       wake()
     }
     markers()
-    onRoom?.(id, { keepCard: map || (!!point && !id) })
+    onRoom?.(id, { keepCard: map || (!!point && !id), fromMap })
   }
   function look(target, nextZoom = zoom) {
     wake()
@@ -776,7 +918,9 @@ async function openScene(
     occupied = controls.map(n=>({
       left:n.offsetLeft, top:n.offsetTop, right:n.offsetLeft+n.offsetWidth, bottom:n.offsetTop+n.offsetHeight
     }))
-    if (deck)
+    // Hidden decks have an offsetTop of zero, not an occupied viewport.
+    cardBounds = null
+    if (deck?.offsetHeight && deck.offsetWidth)
       cardBounds = {
         left: deck.offsetLeft,
         top: deck.offsetTop,
@@ -830,6 +974,11 @@ async function openScene(
       drag = null
     }
   }
+  function pickedRoom(mesh) {
+    for (let n = mesh; n; n = n.parent)
+      if (extras(n).roomId) return extras(n).roomId
+    return null
+  }
   function pickAtPointer(event) {
       const rect = view.canvas.getBoundingClientRect()
       const x = event.clientX - rect.left
@@ -840,15 +989,9 @@ async function openScene(
           if (onPick?.(pickOwners.get(n))) return
           break
         }
-      let hit
-      for (let n = mesh; n; n = n.parent) {
-        if (extras(n).roomId) {
-          hit = extras(n).roomId
-          break
-        }
-      }
-      if (hit && (overview || (!explore && !focus))) {
-        selectRoom(hit)
+      const hit = pickedRoom(mesh)
+      if (hit && (!focus || (explore && hit !== focus))) {
+        selectRoom(hit, { fromMap: true })
         return
       }
       if (focus) {
@@ -888,6 +1031,10 @@ async function openScene(
           return
         }
       }
+      if (explore && hit) {
+        selectRoom(hit, { fromMap: true })
+        return
+      }
       if (explore) {
         const point = pointPan(
           nav.pan,
@@ -897,12 +1044,37 @@ async function openScene(
           x / rect.width,
           y / rect.height,
         )
-        selectRoom(hit ?? null, { point })
+        selectRoom(null, { point, fromMap: true })
       }
     }
   if(explore){
     pose()
     navigationCursor(view.canvas,gestures.signal)
+    if (state.webModel) {
+      // A stationary mouse uses the same room as a click. Picking all meshes on
+      // each pointer move would keep this otherwise static model rendering.
+      const { signal } = gestures
+      let timer
+      const stopHover = () => clearTimeout(timer)
+      view.canvas.addEventListener('pointermove', (event) => {
+        stopHover()
+        if (event.pointerType !== 'mouse' || event.buttons || overview) return
+        const { offsetX, offsetY } = event
+        timer = setTimeout(() => {
+          if (flyingTo || nav.dragging || overview || view.host.inert) return
+          highlightRoom(pickedRoom(scene.pick(offsetX, offsetY)?.pickedMesh))
+        }, 140)
+      }, { signal })
+      view.canvas.addEventListener('pointerleave', (event) => {
+        stopHover()
+        if (!event.relatedTarget?.closest?.('.ui-pin--place')) highlightRoom(null)
+      }, { signal })
+      view.canvas.addEventListener('pointerdown', () => {
+        stopHover()
+        highlightRoom(null)
+      }, { signal })
+      signal.addEventListener('abort', stopHover, { once: true })
+    }
     control = bindExploration(view.canvas, gestures.signal, nav, {
       overlay: view.overlay,
       dragScale: () => {
@@ -954,8 +1126,10 @@ async function openScene(
   resize()
   view.loading.hidden = true
   let ready = false
-  for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
-    view.host.addEventListener(event, wake, { passive: true, signal: gestures.signal })
+  // Web models wake on a changed pose or pin; hovering the sidebar is free.
+  if (!state.webModel || !explore)
+    for (const event of ['pointerdown', 'pointermove', 'wheel', 'touchend'])
+      view.host.addEventListener(event, wake, { passive: true, signal: gestures.signal })
   engine.onContextRestoredObservable.add(() => {
     backdrop.reset()
     roomAppearance++
@@ -1093,6 +1267,7 @@ async function openScene(
       const pos = m.pos()
       if (!pos) {
         m.node.hidden = true
+        m.node.style.left = ''
         continue
       }
       const p = project(pos)
@@ -1117,9 +1292,10 @@ async function openScene(
           p.z > 1)
       ) {
         m.node.hidden = true
+        m.node.style.left = ''
         continue
       }
-      m.node.hidden = false
+      m.node.hidden = !!(explore && m.room && !overview && m.room !== highlighted)
       const edge = m.width / 2 + (explore ? 8 : 0)
       const x = Math.max(edge, Math.min(width - edge, p.x))
       let y = p.y
@@ -1127,9 +1303,10 @@ async function openScene(
         // Separate adjacent labels by the smallest displacement. Never
         // cascade a row of pins downwards across neighbouring rooms.
         const headerBottom = occupied.reduce((edge, r) => r.top < height/2 ? Math.max(edge,r.bottom) : edge,0)
-        y = Math.max(y, (width <= 760 && !(overview && width > height) ? headerBottom : 0) + m.height/2+8)
-        const compact = overview && width > height && height <= 540 && closeUp
-        const overCard = !compact && cardBounds && x + m.width / 2 > cardBounds.left &&
+        const compact = phone?.matches ?? (width <= 760)
+        const underHeader = compact && !(overview && width > height)
+        y = Math.max(y, (underHeader ? headerBottom : 0) + m.height / 2 + 8)
+        const overCard = !overview && cardBounds && x + m.width / 2 > cardBounds.left &&
           x - m.width / 2 < cardBounds.right
         const ceiling = overCard ? cardBounds.top - m.height / 2 - 10 : height - m.height/2
         y = Math.min(y, ceiling)
@@ -1147,7 +1324,7 @@ async function openScene(
             if(!overlap(y+d)&&y+d<ceiling){y+=d;break}
           }
         }
-        placed.push({x,y,width:m.width})
+        if (!m.node.hidden) placed.push({ x, y, width: m.width })
       } else if (focus || tour) {
         for (const bounds of placed) {
           if (
@@ -1163,7 +1340,7 @@ async function openScene(
     }
   })
   const viewer = {
-    selectRoom, setViewportInsets, toggleOverview,
+    selectRoom, followRoom, setViewportInsets, toggleOverview, highlightRoom,
     zoom: magnify,
     // What placed characters need, in the visitor scene too.
     wake,

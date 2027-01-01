@@ -2,19 +2,20 @@ import assert from 'node:assert/strict'
 
 // Room pins are projected from fixed world points every frame, so their
 // screen places show how the camera moved. A pin at the side of the canvas
-// is held inside it, so `free` leaves out pins near the left and right edge.
+// is held inside it. Keep the projected positions of on-screen hover labels
+// as well as visible pins. Off-screen labels have no horizontal position.
 async function pins(scope) {
   const all = await scope.locator('.ui-pin--place').evaluateAll((nodes) =>
     nodes
-      .filter((n) => !n.hidden)
+      .filter((n) => n.style.left && n.style.top)
       .map((n) => ({
         label: n.textContent.trim(),
         x: parseFloat(n.style.left),
         y: parseFloat(n.style.top),
         edge:
-          parseFloat(n.style.left) < n.offsetWidth / 2 + 10 ||
+          parseFloat(n.style.left) < (n.offsetWidth || 124) / 2 + 10 ||
           parseFloat(n.style.left) >
-            n.parentElement.clientWidth - n.offsetWidth / 2 - 10,
+            n.parentElement.clientWidth - (n.offsetWidth || 124) / 2 - 10,
       })),
   )
   return new Map(all.map((p) => [p.label, p]))
@@ -41,7 +42,7 @@ const shifted = (before, dx, dy) => (now) => {
     if (Math.abs(b.x - a.x - dx) > 1.5) return false
     compared++
   }
-  return compared >= 2
+  return compared >= Math.min(2, before.size) && compared > 0
 }
 
 /** A point of the canvas that nothing covers, as page coordinates. */
@@ -103,90 +104,129 @@ export async function checkVisitorCamera(browser, origin, errors) {
     viewport: { width: 1100, height: 760 },
   })
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto(origin)
-  const stage = page.locator('.stage').first()
-  const canvas = stage.locator('canvas').first()
-  const selected = stage.locator('.ui-pin--place.ui-pin--selected')
-  assert.equal(await page.getByRole('button', { name: '전체 공간' }).count(), 0)
-  await selected.waitFor()
-  const overview = page.getByRole('button', { name: '전체 보기', exact: true })
-  await overview.click()
-  await selected.waitFor({ state: 'detached' })
-  await page.waitForTimeout(750)
-  await page.getByRole('button', { name: '돌아가기', exact: true }).click()
-  await selected.waitFor()
-  await page.waitForTimeout(750)
-  await canvas.press('Home')
-  const home = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
-  await checkPan(stage)
+  try {
+    await page.goto(origin)
+    const stage = page.locator('.stage').first()
+    const canvas = stage.locator('canvas').first()
+    const selected = stage.locator('.ui-pin--place.ui-pin--selected')
+    const visible = stage.locator('.ui-pin--place:visible')
+    await page.waitForFunction(
+      () => performance.getEntriesByName('riragi-world-ready').length,
+      null,
+      { timeout: 50000 },
+    )
+    const home = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
+    assert.equal(await stage.locator('.tour-overview').count(), 0)
+    assert.equal(await selected.count(), 0)
+    assert.equal(await visible.count(), 0)
+    await checkPan(stage)
 
-  // A press under the tap threshold still opens the room.
-  const box = await canvas.boundingBox()
-  const anchor = [...home.values()].find((p) => !p.edge)
-  const onRoom = await openPoint(
-    canvas,
-    [14, 24, 40, 60].map((below) => [
-      anchor.x / box.width,
-      (anchor.y + below) / box.height,
-    ]),
-  )
-  await page.mouse.move(onRoom.x, onRoom.y)
-  await page.mouse.down()
-  await page.mouse.move(onRoom.x + 3, onRoom.y + 2)
-  await page.mouse.up()
-  await selected.waitFor()
-  await page.waitForTimeout(650)
+    // A shuffled first record need not be in the visible crop. Hovering
+    // the list leaves the camera stationary. Press an interior room on the
+    // actual floor using its projected position, even when labels are hidden.
+    await stage.locator('.visitor-entry').first().hover()
+    assert.ok(shifted(home, 0, 0)(await pins(stage)))
+    assert.ok((await visible.count()) <= 1)
+    const box = await canvas.boundingBox()
+    const sidebar = await stage.locator('.visitor-index').boundingBox()
+    const center = (box.width + sidebar.width) / 2
+    const distance = (p) => Math.hypot(p.x - center, p.y - box.height / 2)
+    const anchor = [...home.values()]
+      .filter((p) => !p.edge && p.x > sidebar.width && p.y < box.height - 80)
+      .sort((a, b) => distance(a) - distance(b))[0]
+    assert.ok(anchor, '목록 옆에 누를 수 있는 방이 없습니다')
+    const { label } = anchor
+    await page.mouse.move(box.x + box.width - 10, box.y + 95)
+    const onRoom = await openPoint(
+      canvas,
+      [14, 24, 40, 60].map((below) => [
+        anchor.x / box.width,
+        (anchor.y + below) / box.height,
+      ]),
+    )
+    await page.mouse.move(onRoom.x, onRoom.y)
+    await page.mouse.down()
+    await page.mouse.move(onRoom.x + 3, onRoom.y + 2)
+    await page.mouse.up()
+    await selected.waitFor({ state: 'attached' })
+    assert.equal((await selected.textContent()).trim(), label)
+    assert.ok(await page.locator('#detail').isHidden())
+    const focused = await settled(
+      stage,
+      (now) => Math.abs(now.get(label)?.x - center) < 2,
+      '선택한 방이 목록 옆 공간 중앙에 없습니다',
+    )
+    const room = focused.get(label)
 
-  // Starting directly on a label should also drag instead of re-selecting.
-  const label = (await selected.textContent()).trim()
-  const center = await selected.boundingBox()
-  await mouseDrag(
-    page,
-    {
-      x: center.x + center.width / 2,
-      y: center.y + center.height / 2,
-    },
-    -90,
-    0,
-  )
-  await settled(
-    stage,
-    (now) => now.get(label)?.x < box.width / 2 - 20,
-    '선택한 라벨에서 시작한 드래그가 방을 다시 선택했습니다',
-  )
-
-  await page.waitForTimeout(850)
-  const dragged = await pins(stage)
-  await page.mouse.wheel(0, 12000)
-  await canvas.press('+')
-  await page.waitForTimeout(250)
-  assert.ok(
-    shifted(dragged, 0, 0)(await pins(stage)),
-    '휠이나 + 키로 화면이 움직였습니다',
-  )
-  await canvas.press('Home')
-  await settled(
-    stage,
-    shifted(home, 0, 0),
-    '방을 다녀온 뒤 보는 방향이나 자리가 달라졌습니다',
-  )
-
-  await selected.waitFor({ state: 'detached' })
-
-  // The same press dragged past the threshold pans and opens nothing.
-  await mouseDrag(page, onRoom, 40, 0)
-  await settled(stage, translated(home), '방 위에서 끌어도 이동하지 않음')
-  assert.ok(await selected.isHidden(), '끌었는데 방이 열렸습니다')
-  await canvas.press('Home')
-  await settled(stage, shifted(home, 0, 0), '처음 구도로 돌아오지 않음')
-
-  await page.close()
+    // Drag in the selected room. The drag moves the camera without opening
+    // the reader. Neither wheel nor +/- may change the visitor zoom.
+    const start = await openPoint(canvas, [
+      [room.x / box.width, 0.6],
+      [0.7, 0.7],
+      [0.6, 0.4],
+    ])
+    await mouseDrag(page, start, -70, 0)
+    await settled(
+      stage,
+      (now) => now.get(label)?.x < room.x - 20,
+      '방 안에서 끌어도 시점이 바뀌지 않았습니다',
+    )
+    await page.waitForTimeout(900)
+    const dragged = await pins(stage)
+    await page.mouse.wheel(0, 12000)
+    await canvas.press('+')
+    await page.waitForTimeout(250)
+    assert.ok(
+      shifted(dragged, 0, 0)(await pins(stage)),
+      '휠이나 + 키로 화면이 움직였습니다',
+    )
+    await canvas.press('Home')
+    await settled(
+      stage,
+      shifted(home, 0, 0),
+      '방을 다녀온 뒤 보는 방향이나 자리가 달라졌습니다',
+    )
+    await selected.waitFor({ state: 'detached' })
+    await mouseDrag(page, onRoom, 40, 0)
+    await settled(stage, translated(home), '방 위에서 끌어도 이동하지 않음')
+    assert.equal(await selected.count(), 0, '끌었는데 방이 열렸습니다')
+    await canvas.press('Home')
+    await settled(stage, shifted(home, 0, 0), '처음 구도로 돌아오지 않음')
+  } finally {
+    await page.close()
+  }
 }
 
 export async function checkTouchPan(page) {
   const stage = page.locator('.stage').first()
   const canvas = stage.locator('canvas').first()
-  const before = await settled(stage, (now) => now.size >= 2, '방 표시가 없음')
+  const selected = stage.locator('.ui-pin--place.ui-pin--selected')
+  await selected.waitFor({ state: 'attached' })
+  const label = (await selected.textContent()).trim()
+  const deck = stage.locator('.tour-deck')
+  async function checkRoom() {
+    await deck.waitFor()
+    assert.equal(await stage.locator('.tour-overview').count(), 0)
+    assert.equal(await stage.locator('.ui-pin--place:visible').count(), 0)
+    await selected.waitFor({ state: 'attached' })
+    assert.equal((await selected.textContent()).trim(), label)
+    const { width, height } = await canvas.boundingBox()
+    const card = await deck.boundingBox()
+    return settled(
+      stage,
+      (now) => {
+        const pos = now.get(label)
+        return (
+          pos &&
+          Math.abs(pos.x - width / 2) < 2 &&
+          pos.y > 0 &&
+          pos.y < Math.min(height / 2, card.y)
+        )
+      },
+      '활성 방이 모바일 카드 위 중앙에 없습니다',
+    )
+  }
+  const before = await checkRoom()
   const start = await openPoint(canvas, [
     [0.5, 0.8],
     [0.5, 0.7],
@@ -214,6 +254,15 @@ export async function checkTouchPan(page) {
     '한 손가락으로 끌어도 화면이 이동하지 않았습니다',
   )
   await session.detach()
+  await canvas.press('Home')
+  await checkRoom()
+  const portrait = page.viewportSize()
+  await page.setViewportSize({ width: portrait.height, height: portrait.width })
+  await checkRoom()
+  await canvas.press('Home')
+  await checkRoom()
+  await page.setViewportSize(portrait)
+  await checkRoom()
 }
 
 /** The reader owns the scroll position. Check the heading and hit target

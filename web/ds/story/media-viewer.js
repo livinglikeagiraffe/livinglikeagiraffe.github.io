@@ -91,17 +91,84 @@ export function createMediaViewer({ onOpen, onClose }) {
     prev.hidden = next.hidden = items.length === 1
   }
   function go(delta) {
+    if (returning) return
     const nextIndex = Math.min(items.length - 1, Math.max(0, index + delta))
     if (nextIndex !== index) {
       index = nextIndex
       render()
     }
   }
+  // Crop the same pixels as the tapped thumbnail, then reveal the uncropped
+  // photograph. The dialog stays modal throughout the transition.
+  let zoom
+  function animatePhoto(reverse) {
+    const thumb = trigger?.querySelector('img')
+    const photo = stage.querySelector(':scope > img')
+    if (
+      !mobile ||
+      !thumb?.naturalWidth ||
+      !photo ||
+      items[index]?.type !== 'image' ||
+      triggerIndex !== index ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    const a = thumb.getBoundingClientRect()
+    const scale = Math.min(
+      1,
+      stage.clientWidth / thumb.naturalWidth,
+      stage.clientHeight / thumb.naturalHeight,
+    )
+    if (!a.width || !scale) return
+    const w = thumb.naturalWidth * scale,
+      h = thumb.naturalHeight * scale
+    const b = stage.getBoundingClientRect()
+    const frame = (x, y, width, height, radius) => ({
+      position: 'fixed',
+      left: x + 'px',
+      top: y + 'px',
+      width: width + 'px',
+      height: height + 'px',
+      maxWidth: 'none',
+      maxHeight: 'none',
+      objectFit: 'cover',
+      borderRadius: radius,
+    })
+    zoom?.cancel()
+    zoom = photo.animate(
+      [
+        frame(
+          a.left,
+          a.top,
+          a.width,
+          a.height,
+          getComputedStyle(trigger).borderRadius,
+        ),
+        frame(b.x + (b.width - w) / 2, b.y + (b.height - h) / 2, w, h, '0px'),
+      ],
+      {
+        duration: reverse ? 220 : 340,
+        easing: 'cubic-bezier(.22,.68,.22,1)',
+        direction: reverse ? 'reverse' : 'normal',
+        fill: 'both',
+      },
+    )
+    return zoom
+  }
+  let triggerIndex,
+    returning = false
   function close() {
-    if (!dialog.open) return
+    if (!dialog.open || returning) return
     ++version
-    release()
-    dialog.close()
+    const finish = () => {
+      returning = false
+      release()
+      dialog.close()
+    }
+    const animation = animatePhoto(true)
+    if (!animation) return finish()
+    returning = true
+    animation.onfinish = finish
   }
   dialog.querySelector('.viewer-close').onclick = close
   prev.onclick = () => go(-1)
@@ -131,7 +198,12 @@ export function createMediaViewer({ onOpen, onClose }) {
   stage.addEventListener('pointerdown', (e) => {
     if (e.target.tagName === 'VIDEO') return
     if (e.isPrimary !== false && e.button === 0)
-      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, horizontal: false }
+      touch = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        horizontal: false,
+      }
   })
   stage.addEventListener(
     'pointermove',
@@ -189,9 +261,12 @@ export function createMediaViewer({ onOpen, onClose }) {
       index = i
       title = label
       trigger = source
+      triggerIndex = i
       onOpen()
       dialog.showModal()
       render()
+      const opening = animatePhoto(false)
+      if (opening) opening.onfinish = () => opening.cancel()
       dialog.querySelector('.viewer-close').focus()
     },
     destroy() {

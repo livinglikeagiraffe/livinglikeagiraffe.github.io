@@ -1,3 +1,6 @@
+import { emptyRecord, profileUrl } from '../shared/story-record.mjs'
+import { photoIds } from '../server/story-photos.mjs'
+import { serviceName } from '../web/ds/story/structured.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -249,4 +252,70 @@ test('기사 입력은 일반 글자로 표시하며 외부 주소와 사진 경
   } finally {
     delete globalThis.matchMedia
   }
+})
+
+test('행사 기록을 항목별로 편집하고 원문과 링크를 보존한다', () => {
+  const { content, layout } = setup()
+  content.editRecord(original, (r) => {
+    r.intro = '소개'
+    r.date = '2026.11.21–22'
+    r.venue = '이태원'
+  })
+  const p = content.page(id)
+  assert.equal(p.body, original.body)
+  assert.equal(p.date, '2026.11.21–22')
+  assert.equal(p.venue, '이태원')
+  assert.equal(p.article.record.sources.length, 2)
+  const people = p.article.record.people
+  for (const name of ['@nnninnhl', '@kmsones']) {
+    const rows = people.filter((person) => person.name === name)
+    assert.ok(rows.length && rows.every((person) => person.url === ''))
+  }
+  assert.equal(
+    people.find((person) => person.name === '@min_hyub').url,
+    'https://www.instagram.com/min_hyub/',
+  )
+  validate(layout, { rooms, items: [] })
+  p.article.record.people[0].url = 'javascript:alert(1)'
+  assert.throws(() => validate(layout, { rooms, items: [] }))
+})
+
+test('행사별 사진은 자신이 속한 행사에만 저장하고 삭제한 행사에는 업로드하지 않는다', async () => {
+  const { content, layout, errors } = setup()
+  content.editRecord(original, (r) => {
+    r.events = ['하나', '둘'].map((title) => ({
+      ...emptyRecord(),
+      title,
+      photos: [],
+    }))
+  })
+  await content.eventPhoto(content.page(id), 1, {})
+  const p = content.page(id)
+  assert.equal(p.article.record.events[0].photos.length, 0)
+  assert.deepEqual(p.article.record.events[1].photos, [photo])
+  assert.ok(photoIds(layout).has(photo.id))
+  assert.equal(
+    storyPhotos(p, { draft: true })[0].src,
+    '/api/admin/story-photos/' + photo.id,
+  )
+  validate(layout, { rooms, items: [] })
+  const pending = content.eventPhoto(p, 0, {})
+  content.editRecord(p, (r) => r.events.splice(0, 1))
+  await pending
+  assert.equal(errors.length, 1)
+  assert.deepEqual(content.page(id).article.record.events[0].photos, [photo])
+  content.editRecord(p, (r) => r.events.splice(0, 1))
+  assert.equal(photoIds(layout).size, 0)
+})
+
+test('출처 아이콘과 참여진 주소를 실제 도메인 기준으로 표시한다', () => {
+  assert.equal(serviceName('www.instagram.com'), 'Instagram')
+  assert.equal(serviceName('youtu.be'), 'YouTube')
+  assert.equal(serviceName('blog.naver.com'), 'Naver')
+  assert.notEqual(serviceName('exampleinstagram.com'), 'Instagram')
+  assert.equal(
+    profileUrl(' @livinglikeagiraffe_ '),
+    'https://www.instagram.com/livinglikeagiraffe_/',
+  )
+  assert.equal(profileUrl('https://example.org/a'), 'https://example.org/a')
 })

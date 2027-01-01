@@ -1,4 +1,10 @@
-import { IconButton, OrderedList, TreeItem, el } from '../../ds/index.js'
+import {
+  Button,
+  IconButton,
+  OrderedList,
+  TreeItem,
+  el,
+} from '../../ds/index.js'
 
 // 콘텐츠: what visitors read — the card of each room, in the order they tour
 // the rooms, and the event pages.
@@ -17,7 +23,20 @@ export function contentPanel(editor) {
   const head = el(
     'div',
     { class: 'studio-list__tools' },
-    el('div', { class: 'studio-list__title' }, el('h2', {}, '콘텐츠')),
+    el(
+      'div',
+      { class: 'studio-list__title' },
+      el('h2', {}, '콘텐츠'),
+      import.meta.env.VITE_STUDIO_GUIDE_URL &&
+        Button({
+          label: '사용 안내',
+          href: import.meta.env.VITE_STUDIO_GUIDE_URL + '#page=6',
+          external: true,
+          size: 'sm',
+          variant: 'ghost',
+          iconEnd: 'external',
+        }),
+    ),
   )
 
   function cards() {
@@ -25,7 +44,7 @@ export function contentPanel(editor) {
       label: '방 카드',
       key: 'card',
       removable: false,
-      items: content.tour().map((room) => {
+      items: content.tour().map((room, index) => {
         const sel = { type: 'card', id: room.id }
         const title = room.title || room.pages[0]?.title || room.label
         return {
@@ -36,7 +55,10 @@ export function contentPanel(editor) {
             key: 'card:' + room.id,
             icon: 'room',
             picture: stage.roomPicture(room.id),
-            meta: title === room.label ? undefined : room.label,
+            meta:
+              [index === 0 && '시작 방', title !== room.label && room.label]
+                .filter(Boolean)
+                .join(' · ') || undefined,
             flat: true,
             selected: editor.isSelected(sel),
             onSelect: () => editor.select(sel, { frame: true }),

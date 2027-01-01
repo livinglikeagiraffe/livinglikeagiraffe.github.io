@@ -31,7 +31,10 @@
     overflow: auto;
     gap: var(--space-2);
   }
-  .version-history__form { display: grid; gap: var(--space-2); }
+  .version-history__form {
+    display: grid;
+    gap: var(--space-2);
+  }
   .version-history__actions {
     display: flex;
     align-items: center;
@@ -44,9 +47,15 @@
     left: var(--space-4);
   }
   @media (max-width: 700px) {
-    .version-history { grid-template-columns: minmax(0, 1fr); }
-    .version-history__stage { height: 36svh; }
-    .version-history__sidebar { max-height: 24svh; }
+    .version-history {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .version-history__stage {
+      height: 36svh;
+    }
+    .version-history__sidebar {
+      max-height: 24svh;
+    }
   }
   /* The areas sit in the middle of the window whatever stands beside them. */
   .studio-bar {
@@ -756,5 +765,24 @@
     .studio--alone .studio-inspector {
       grid-column: 1 / -1;
     }
+  }
+}
+
+@layer views {
+  .studio-record-row {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+    padding-block: var(--space-3);
+    border-top: 1px solid var(--color-border-subtle);
+  }
+  .studio-record-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font: var(--text-ui-strong);
+  }
+  .studio-record-row > * {
+    min-width: 0;
   }
 }

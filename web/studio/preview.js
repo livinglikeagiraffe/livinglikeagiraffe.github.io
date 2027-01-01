@@ -61,7 +61,6 @@ async function showPreview(state, { title, description, open, approve }) {
   const { deck, sync, destroy } = RoomDeck({
     rooms,
     select: (id) => viewer?.selectRoom(id),
-    reset: () => viewer?.selectRoom(null),
     open: (page) => {
       note.textContent = page.title + ' · ' + page.summary
     },

@@ -83,21 +83,22 @@ async function archiveCover(page, base, path) {
   assert.equal(await image.getAttribute('src'), path)
 }
 
-async function read(page, { poster, gallery }, draft = true) {
+async function read(page, { poster, gallery, cover }, draft = true) {
   const paper = page.locator('#detail-content')
   await paper.locator('.article-hero').waitFor()
+  assert.equal(
+    await paper.locator('.article-cover').getAttribute('src'),
+    photoPath(cover, draft),
+  )
   assert.equal(await paper.locator('.poster-caption strong').innerText(), title)
   assert.equal(
-    await paper.locator('.hero-poster').getAttribute('src'),
+    await paper.locator('.media-preview').last().getAttribute('data-display'),
     photoPath(poster, draft),
   )
-  assert.equal(
-    await paper.locator('.intro-heading').innerText(),
-    copy.split('\n')[0],
-  )
-  assert.equal(await paper.locator('.media-gallery').count(), 2)
-  assert.equal(await paper.locator('#project-gallery .media-slide').count(), 16)
-  const image = paper.locator('#project-gallery img.media-preview').first()
+  assert.equal(await paper.locator('#project-intro p').textContent(), copy)
+  assert.equal(await paper.locator('.media-gallery').count(), 1)
+  assert.equal(await paper.locator('#project-media .media-slide').count(), 26)
+  const image = paper.locator('#project-media img.media-preview').first()
   await image.scrollIntoViewIfNeeded()
   await image.evaluate((node) => node.decode().catch(() => {}))
   await image.locator('..').click()
@@ -115,6 +116,10 @@ export async function checkStoryEditing(page, base) {
   await ready(page)
   const before = await draft(page, base)
   await content(page)
+  await page
+    .locator('[data-key="card:sauna"]')
+    .getByText('시작 방', { exact: true })
+    .waitFor()
   for (const [room, id, size] of [
     ['sports', 'sports-day', 34],
     ['sauna', 'mental-sauna', 25],
@@ -128,9 +133,13 @@ export async function checkStoryEditing(page, base) {
       )
       .getByRole('button', { name: /글 읽기/ })
       .click()
-    await field(page, '본문').waitFor()
-    assert.ok((await field(page, '본문').inputValue()).length > 0)
-    assert.ok((await field(page, '만든 사람들').inputValue()).includes('기획'))
+    await field(page, '소개 글').waitFor()
+    assert.ok((await field(page, '소개 글').inputValue()).length > 0)
+    await page
+      .locator('.studio-inspector')
+      .getByText('참여진', { exact: true })
+      .click()
+    assert.equal(await field(page, '역할').first().inputValue(), '기획')
     const preview = await openTab(page, '초안으로 새 창에서 보기')
     try {
       await preview.locator('.article-hero').waitFor()
@@ -146,7 +155,11 @@ export async function checkStoryEditing(page, base) {
     '열기만 해서는 내장 글을 저장하지 않는다',
   )
   await edit(page, '제목', title)
-  await edit(page, '본문', copy)
+  await edit(page, '소개 글', copy)
+  await page
+    .locator('.studio-inspector')
+    .getByText('현장 사진', { exact: true })
+    .click()
   const replacement = await photo(page, '현장 사진 1 교체')
   const poster = await photo(page, '포스터 교체', '#efda3f')
   const fallback = coverOf('mental-sauna')
@@ -172,7 +185,7 @@ export async function checkStoryEditing(page, base) {
     replacement,
     ...Array.from({ length: 15 }, (_, i) => i + 1),
   ])
-  assert.equal(stored.body, copy)
+  assert.equal(stored.article.record.intro, copy)
   await page.reload()
   await ready(page)
   await content(page)
@@ -216,10 +229,12 @@ export async function storyPublicationBrowser({ page, context, base }) {
     const preview = await openTab(admin, '글·사진 미리보기')
     try {
       await ready(preview)
-      await preview
-        .locator('.tour-card:not([inert])')
-        .getByRole('button', { name: '글 읽기', exact: true })
-        .click()
+      const entry = preview.locator('.visitor-entry[data-story="mental-sauna"]')
+      assert.equal(
+        await entry.locator('img').getAttribute('src'),
+        photoPath(article.cover),
+      )
+      await entry.click()
       await read(preview, article)
     } finally {
       await preview.close()
@@ -235,7 +250,8 @@ export async function storyPublicationBrowser({ page, context, base }) {
     assert.equal(after.id, before.id)
     assert.equal(after.asset, before.asset)
     assert.equal(
-      after.layout.pages.find((p) => p.id === 'mental-sauna').body,
+      after.layout.pages.find((p) => p.id === 'mental-sauna').article.record
+        .intro,
       copy,
     )
     assert.deepEqual(

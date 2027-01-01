@@ -66,9 +66,10 @@ export {
   FileList,
   OrderedList,
 } from './layout.js'
-export { RoomDeck, StoryPanel, StoryText, OverviewButton } from './explorer.js'
+export { RoomDeck, StoryPanel, StoryReader, StoryText, OverviewButton } from './explorer.js'
 export { StoryArticle } from './story/article.js'
 export {
+  uploaded as uploadedStoryPhoto,
   storyCover,
   storyFields,
   storyMedia,
@@ -76,3 +77,4 @@ export {
   storyPoster,
 } from './story/photos.js'
 export { navigationCursor } from './exploration-cursor.js'
+export { VisitorIndex, expandCover } from './visitor-index.js'

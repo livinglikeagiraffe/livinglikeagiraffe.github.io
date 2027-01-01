@@ -1,6 +1,8 @@
 // node tests/room-streaming.mjs http://127.0.0.1:3000
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { tourRooms } from '../shared/room-stories.mjs'
+import { checkTouchPan } from './visitor-camera-browser.mjs'
 const origin = new URL(process.argv[2]).origin
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
@@ -11,7 +13,7 @@ const browser = await chromium.launch({
       : []),
   ],
 })
-try {
+async function checkStreaming() {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -33,6 +35,42 @@ try {
     { timeout: 60000 },
   )
   const buttons = page.locator('.tour-dots button')
+  const count = await buttons.count()
+  const rooms = tourRooms(data, [])
+  assert.equal(count, rooms.length)
+  assert.equal(await page.locator('.tour-overview').count(), 0)
+  const canvas = page.locator('.stage canvas').first()
+  const selected = '.ui-pin--place.ui-pin--selected'
+  async function checkRoom(i) {
+    await page.waitForFunction(
+      ({ label, i, selected }) => {
+        const pin = document.querySelector(selected)
+        const dot = document.querySelectorAll('.tour-dots button')[i]
+        const deck = document.querySelector('.tour-deck')
+        return (
+          pin?.textContent.trim() === label &&
+          Math.abs(parseFloat(pin.style.left) - innerWidth / 2) < 2 &&
+          parseFloat(pin.style.top) < deck.offsetTop &&
+          dot.getAttribute('aria-current') === 'true'
+        )
+      },
+      { label: rooms[i].label, i, selected },
+    )
+  }
+  await checkRoom(0)
+  // ZIP worlds draw directly in WebGL. There are no backdrop tiles to stream.
+  if (data.webModel) {
+    await checkTouchPan(page)
+    for (let i = 1; i < count; i++) {
+      await buttons.nth(i).tap()
+      await checkRoom(i)
+    }
+    await canvas.press('Home')
+    await checkRoom(0)
+    assert.deepEqual(errors, [])
+    console.log(origin, count, 'ZIP rooms, touch pan, rotation and Home OK')
+    return
+  }
   const plate = page.locator('.world-plate')
   const tiles = () => plate.evaluate((n) => Number(n.dataset.tiles))
   const matrix = () =>
@@ -45,8 +83,6 @@ try {
       state: 'attached',
       timeout: 20000,
     })
-  const count = await buttons.count()
-  assert.equal(count, data.rooms.length)
   await ready()
   await page.waitForTimeout(400)
   const initial = await matrix()
@@ -116,7 +152,6 @@ try {
     await touch('touchEnd')
     await page.waitForTimeout(700)
   }
-  const canvas = page.locator('.stage canvas').first()
   await pinch()
   await page.mouse.wheel(0, 700)
   await canvas.press('+')
@@ -190,37 +225,22 @@ try {
     await page.waitForTimeout(500)
     const after = await matrix()
     assert.equal(after[0], initial[0])
-    assert.ok(Math.abs(after[4] - before[4] - (195 - x)) <= 1)
-    assert.ok(Math.abs(after[5] - before[5] - (centerY - y)) <= 1)
+    if (await page.locator(selected).count()) {
+      // Tapping a room selects its centre, not the arbitrary floor point.
+      const active = await buttons.evaluateAll((nodes) =>
+        nodes.findIndex((n) => n.getAttribute('aria-current') === 'true'),
+      )
+      await checkRoom(active)
+    } else {
+      assert.ok(Math.abs(after[4] - before[4] - (195 - x)) <= 1)
+      assert.ok(Math.abs(after[5] - before[5] - (centerY - y)) <= 1)
+    }
+    await canvas.press('Home')
+    await checkRoom(0)
+    await ready()
+    assert.deepEqual(await matrix(), initial)
   }
-  const previous = await matrix()
-  const overview = page.getByRole('button', { name: '전체 보기', exact: true })
-  await overview.tap()
-  await page.waitForTimeout(750)
-  await ready()
-  assert.equal(await tiles(), 0)
-  const map = await matrix()
-  assert.ok(map[0] < initial[0])
-  assert.equal(await page.locator('.ui-pin--place:visible').count(), count)
-  await pinch()
-  assert.deepEqual(await matrix(), map)
-  await page.getByRole('button', { name: '돌아가기', exact: true }).tap()
-  await page.waitForTimeout(750)
-  assert.deepEqual(await matrix(), previous)
-  await overview.tap()
-  await page.waitForTimeout(750)
-  await page
-    .getByRole('button', { name: data.rooms[0].label, exact: true })
-    .first()
-    .tap()
-  await page.waitForTimeout(750)
-  assert.equal((await matrix())[0], initial[0])
-  assert.ok(await overview.isVisible())
-  assert.equal(
-    (await page.locator('.ui-pin--place.ui-pin--selected').innerText()).trim(),
-    data.rooms[0].label,
-  )
-  // Repeated label taps used to expand the map to every full-size tile.
+  // Repeated room changes must keep loading just the visible crop.
   await page.evaluate(() => {
     const plate = document.querySelector('.world-plate')
     window.peakTiles = 0
@@ -233,21 +253,13 @@ try {
   })
   // The same canvas must survive consecutive transitions without being
   // replaced by a page reload, resized, or promoted to a scaled layer.
-  for (const room of [...data.rooms, ...data.rooms]) {
-    await overview.tap()
-    await page.waitForTimeout(750)
-    assert.equal(await tiles(), 0)
-    await page.locator('.ui-pin--place').filter({ hasText: room.label }).tap()
-    await page.waitForTimeout(750)
+  for (let step = 1; step <= count * 2; step++) {
+    const i = step % count
+    await buttons.nth(i).tap()
+    await checkRoom(i)
     await ready()
     assert.deepEqual(await dimensions(), [780, 1688, true, 'none'])
     assert.equal((await matrix())[0], initial[0])
-    assert.equal(
-      (
-        await page.locator('.ui-pin--place.ui-pin--selected').innerText()
-      ).trim(),
-      room.label,
-    )
   }
   const peak = await page.evaluate(() => window.peakTiles)
   // A denser plate has more tiles in one view, but never half of the map.
@@ -260,7 +272,7 @@ try {
   ).extras.plate
   const total = Math.ceil(width / size) * Math.ceil(height / size)
   assert.ok(peak > 0 && peak <= total / 2, `${peak} of ${total} tiles`)
-  console.log('tap, click, overview, return and room selection OK', { peak })
+  console.log('tap, click, Home and room selection OK', { peak })
   assert.ok(
     await canvas.evaluate((e) => !e.getContext('webgl2').isContextLost()),
   )
@@ -289,18 +301,20 @@ try {
     })
   await network.send('Network.enable')
   await slow(350, 1.5e6)
-  const dots = desktop.locator('.tour-dots button')
   for (let i = 0; i < 14; i++) {
-    await dots.nth((i * 3) % count).evaluate((n) => n.click())
+    await desktop.keyboard.press('ArrowRight')
     await desktop.waitForTimeout(250)
   }
   await slow(0, -1)
-  for (const i of [1, 4]) {
-    await dots.nth(i % count).evaluate((n) => n.click())
+  for (const key of ['ArrowLeft', 'ArrowRight']) {
+    await desktop.keyboard.press(key)
     await desktop.waitForTimeout(750)
     await sharp()
   }
   console.log('desktop recovers from rooms left while loading OK')
+}
+try {
+  await checkStreaming()
 } finally {
   await browser.close()
 }

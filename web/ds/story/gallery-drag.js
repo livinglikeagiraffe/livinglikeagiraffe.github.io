@@ -1,6 +1,37 @@
+// On a wide reader the last photo stops at the right edge. Its left
+// edge may never reach the start of the track, so compare actual stops.
+export function galleryPosition(track, x = track.scrollLeft) {
+  const origin = track.firstElementChild?.offsetLeft ?? 0
+  const end = track.scrollWidth - track.clientWidth
+  const stops = Array.from(track.children, (slide) =>
+    Math.min(end, slide.offsetLeft - origin),
+  )
+  const index =
+    end > 0 && x >= end - 2
+      ? stops.length - 1
+      : stops.reduce(
+          (best, left, i) =>
+            Math.abs(left - x) < Math.abs(stops[best] - x) ? i : best,
+          0,
+        )
+  // The final stop can be much closer than a full slide width.
+  const next = x < stops[index] ? index - 1 : index + 1
+  const span = stops[next] - stops[index]
+  const progress = span
+    ? index + Math.sign(span) * Math.min(1, Math.abs((x - stops[index]) / span))
+    : index
+  return {
+    index,
+    progress,
+    current: stops[index],
+    previous: stops.findLast((left) => left < x - 2),
+    next: stops.find((left) => left > x + 2),
+  }
+}
+
 // Touch uses native overflow scrolling, including while images are loading.
 // Mouse dragging is an enhancement; a lost release must never lock the gallery.
-export function bindGalleryDrag(track, slides, select) {
+export function bindGalleryDrag(track, select) {
   let drag = null,
     suppressUntil = 0
   const reset = () => {
@@ -53,20 +84,10 @@ export function bindGalleryDrag(track, slides, select) {
     if (!gesture.horizontal) return
     suppressUntil = performance.now() + 400
     const dx = e.clientX - gesture.x
-    const nearest = (left) =>
-      slides.reduce(
-        (best, s, i) =>
-          Math.abs(s.offsetLeft - left) <
-          Math.abs(slides[best].offsetLeft - left)
-            ? i
-            : best,
-        0,
-      )
-    const index =
-      e.type === 'pointerup' && Math.abs(dx) > 35
-        ? nearest(gesture.left) + (dx < 0 ? 1 : -1)
-        : nearest(track.scrollLeft)
-    select(Math.max(0, Math.min(slides.length - 1, index)))
+    if (e.type === 'pointerup' && Math.abs(dx) > 35) {
+      const start = galleryPosition(track, gesture.left)
+      select((dx < 0 ? start.next : start.previous) ?? start.current)
+    } else select(galleryPosition(track).current)
   }
   const click = (e) => {
     if (performance.now() < suppressUntil) {

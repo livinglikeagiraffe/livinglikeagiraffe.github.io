@@ -1,4 +1,5 @@
-import { stories, tourRooms } from './room-stories.js'
+import { visitorMobileQuery } from './exploration.js'
+import { stories, visitorRooms, storyInRoom } from './room-stories.js'
 import { api, app, stage } from './ui.js'
 import {
   el,
@@ -10,17 +11,20 @@ import {
   IconButton,
   NavLinks,
   RoomDeck,
-  OverviewButton,
+  VisitorIndex,
+  expandCover,
   StoryPanel,
-  StoryArticle,
+  StoryReader,
   storyCover,
-  storyPhotos,
 } from './ds/index.js'
 
 const route = location.pathname
 const webPreview =
   route === '/' ? new URLSearchParams(location.search).get('webPreview') : null
-const storyDraft = route === '/' && webPreview === null && new URLSearchParams(location.search).has('storyPreview')
+const storyDraft =
+  route === '/' &&
+  webPreview === null &&
+  new URLSearchParams(location.search).has('storyPreview')
 function previewMessage(type) {
   if (webPreview && window.parent !== window)
     window.parent.postMessage({ type, id: webPreview }, location.origin)
@@ -57,16 +61,6 @@ function header() {
         { label: '행사 기록', href: '/events', current: section === 'events' },
       ],
     }),
-    el(
-      'div',
-      { class: 'site-header__end', hidden: !studioAvailable },
-      Button({
-        label: '스튜디오',
-        href: '/studio',
-        variant: 'ghost',
-        iconEnd: 'external',
-      }),
-    ),
   )
 }
 
@@ -128,76 +122,26 @@ function archive(pages) {
 
 function detail(page) {
   const options = { draft: draftView }
-  if (page.date) {
-    const paper = el('article', { id: 'detail-content', tabindex: 0 })
-    app.replaceChildren(el('section', { class: 'story-paper event-article' },
-      el('header', { class: 'event-article__header' },
-        el('span', { class: 'eyebrow' }, draftView ? '행사 기록 · 공개 전 초안' : '행사 기록'),
-        el('h1', { class: 'sr-only' }, page.title),
-        el('span', {}, page.summary)),
-      paper))
-    const dispose = StoryArticle(paper, page, options)
-    dispose.startMedia()
-    return
-  }
+  const paper = el('article', { id: 'detail-content', tabindex: 0 })
   app.replaceChildren(
     el(
-      'article',
-      { class: 'page page--reading event-detail' },
-      Button({
-        label: '행사 기록',
-        href: '/events',
-        variant: 'ghost',
-        size: 'sm',
-        icon: 'arrow-left',
-        className: 'event-detail__back',
-      }),
+      'section',
+      { class: 'story-paper event-article' },
       el(
         'header',
-        { class: 'page-header' },
+        { class: 'event-article__header' },
         el(
           'span',
           { class: 'eyebrow' },
           draftView ? '행사 기록 · 공개 전 초안' : '행사 기록',
         ),
-        el('h1', { class: 'page-title' }, page.title),
-        el('p', { class: 'page-lead' }, page.summary),
+        el('h1', { class: 'sr-only' }, page.title),
+        el('span', {}, page.summary),
       ),
-      el('img', {
-        class: page.article?.poster ? 'story-photo' : 'event-detail__cover',
-        src: storyCover(page, options),
-        alt: '',
-      }),
-      el('p', { class: 'prose' }, page.body),
-      ...storyPhotos(page, options).map((media, i) => el('img', {
-        class: 'story-photo',
-        src: media.display,
-        alt: page.title + ' 사진 ' + (i + 1),
-        loading: 'lazy',
-      })),
-      el(
-        'footer',
-        { class: 'event-detail__footer' },
-        page.url
-          ? Button({
-              label: '원문 보기',
-              href: page.url,
-              external: true,
-              variant: 'primary',
-              size: 'lg',
-              iconEnd: 'external',
-            })
-          : null,
-        Button({
-          label: '공간에서 보기',
-          href: '/',
-          variant: 'secondary',
-          size: 'lg',
-          icon: 'map',
-        }),
-      ),
+      paper,
     ),
   )
+  StoryReader(paper, page, options).startMedia?.()
 }
 
 function events(pages, id) {
@@ -226,10 +170,30 @@ function events(pages, id) {
   )
 }
 
+// A baked model's first WebGL frame is only a transparent picking surface.
+// Confirm this viewport only when its visible high-resolution tiles are on it.
+// The review dialog owns the timeout, retry and removal of the entire iframe.
+function waitForBakedPreview(host) {
+  const plate = host.querySelector('.world-plate')
+  if (!plate) throw Error('미리보기 배경을 찾을 수 없습니다.')
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(check)
+    function check() {
+      if (plate.dataset.ready !== 'true' || !(Number(plate.dataset.tiles) > 0))
+        return
+      observer.disconnect()
+      resolve()
+    }
+    observer.observe(plate, { attributeFilter: ['data-ready', 'data-tiles'] })
+    check()
+  })
+}
+
 // ---- World ----
 async function visit(data, sceneModule) {
   // Overlap the content-addressed model transfer with engine startup.
-  const modelURL = data.webModel && !data.baked ? data.asset : data.asset + '?base=1'
+  const modelURL =
+    data.webModel && !data.baked ? data.asset : data.asset + '?base=1'
   const model = fetch(modelURL).then(async (response) => {
     if (!response.ok) throw Error('관람용 파일을 불러오지 못했습니다.')
     return new Uint8Array(await response.arrayBuffer())
@@ -243,49 +207,123 @@ async function visit(data, sceneModule) {
   })
   document.body.dataset.surface = 'explore'
   const pages = stories(data.layout)
-  const rooms = tourRooms(data, pages)
-  const mobile = matchMedia('(max-width:760px)')
-  let active = rooms[0]?.id ?? null
-  function reframe(instant = false) {
-    if (!reader.visible)
-      world?.setViewportInsets(
-        0,
-        mobile.matches ? Math.min(0.35, deck.offsetHeight / innerHeight) : 0,
-        instant,
-      )
+  const rooms = visitorRooms(data, pages)
+  const mobile = matchMedia(visitorMobileQuery)
+  const linkedPages = rooms.flatMap((r) => r.pages)
+  // Include stories without an assigned room. A studio card can link a story
+  // to another room, so use its displayed room when entering from the index.
+  const entries = pages.map(
+    (p) => linkedPages.find((item) => item.id === p.id) ?? p,
+  )
+  let active = mobile.matches ? rooms[0]?.id : null
+  let ticket = 0
+  let reading = null
+  const preview = webPreview || storyDraft
+  const homeAddress = preview ? location.pathname + location.search : '/'
+  const coverOf = (page) => storyCover(page, { draft: storyDraft })
+  function frame(width, bottom, instant) {
+    // The desktop reader now knows its actual width. Give the camera one
+    // destination for both centring the room and fitting it beside the paper.
+    if (width && reading?.room && !mobile.matches && world)
+      return select(reading.room, { reading: true, readerInset: -width, instant })
+    const sidebar = index.sidebar.offsetWidth / innerWidth
+    const dock = Math.min(0.35, deck.offsetHeight / innerHeight)
+    world?.setViewportInsets(
+      mobile.matches ? 0 : -(width || sidebar),
+      mobile.matches ? bottom || dock : 0,
+      instant,
+      Boolean(width || bottom),
+    )
   }
+  function reframe(instant = false) {
+    if (!reader.visible || reader.closing) frame(0, 0, instant)
+  }
+  function dismiss() {
+    if (reader.closing) return
+    if (history.state?.story) history.back()
+    else {
+      history.replaceState(null, '', homeAddress)
+      navigate()
+    }
+  }
+  const followRoom = (from, to, progress) =>
+    world?.followRoom?.(from, to, progress)
   const reader = StoryPanel({
+    followRoom,
     draft: storyDraft,
-    dismiss: () => {
-      if (history.state?.story) history.back()
-      else {
-        history.replaceState(null, '', '/')
-        reader.hide()
-        reframe()
-      }
+    dismiss,
+    adjacentPage: (direction) => {
+      if (rooms.length < 2) return
+      const room = adjacentRoom(direction)
+      return room.pages[0] ?? roomIntro(room)
     },
-    insets: (right, bottom, instant, preview) =>
-      world?.setViewportInsets(
-        right,
-        bottom ||
-          (!right && mobile.matches
-            ? Math.min(0.35, deck.offsetHeight / innerHeight)
-            : 0),
-        instant,
-        preview,
-      ),
+    openPreview: (page) => read(page, 1),
+    insets: frame,
   })
-  const select = (id, options) => {
+  function select(id, options) {
+    active = id
     if (world) world.selectRoom(id, options)
     else update(id)
   }
-  function read(page, n = 2, push = true, dragging = false) {
-    if (page.room) select(page.room, { reading: true })
-    if (push)
-      history.pushState({ story: true, room: active }, '', '/events/' + page.id)
-    reader.show(page, n, dragging).catch((error) => {
+  function roomIntro(room) {
+    return {
+      id: '',
+      room: room.id,
+      emptyRoom: true,
+      title: room.title || room.label,
+      summary: room.summary,
+    }
+  }
+  function adjacentRoom(direction) {
+    const pos = rooms.findIndex((room) => room.id === active)
+    const start = pos < 0 && direction < 0 ? 0 : pos
+    return rooms[(start + direction + rooms.length) % rooms.length]
+  }
+  function changeRoom(direction) {
+    if (!rooms.length) return
+    const room = adjacentRoom(direction)
+    if (!mobile.matches && reader.visible) {
+      read(room.pages[0] ?? roomIntro(room))
+    } else select(room.id)
+  }
+  async function read(page, n = 2, push = true, dragging = false, source) {
+    const revision = ++ticket
+    const switching = reader.visible
+    const focused = document.activeElement
+    reading = page
+    document.title = page.title + ' · ' + brandName
+    if (page.room && (mobile.matches || !world))
+      select(page.room, { reading: true })
+    // A review stays on its authenticated URL, even if reloaded inside Studio.
+    if (push) {
+      const method = switching ? 'replaceState' : 'pushState'
+      history[method](
+        {
+          story: switching ? !!history.state?.story : true,
+          room: page.room,
+          article: page.id,
+          introduction: !!page.emptyRoom,
+        },
+        '',
+        preview
+          ? homeAddress
+          : page.emptyRoom
+            ? '/?room=' + encodeURIComponent(page.room)
+            : '/events/' + page.id,
+      )
+    }
+    try {
+      await reader.show(page, mobile.matches ? n : 2, dragging)
+      if (revision !== ticket || !reader.visible) return
+      if (!mobile.matches) {
+        if (switching && index.controls.contains(focused))
+          focused.focus({ preventScroll: true })
+        expandCover(reader.panel, source)
+      }
+    } catch (error) {
+      if (revision !== ticket) return
       console.error(error)
-      reader.show(
+      await reader.show(
         {
           title: page.title,
           summary: '글을 불러올 수 없습니다.',
@@ -293,42 +331,48 @@ async function visit(data, sceneModule) {
         },
         2,
       )
-    })
+    }
   }
   const { deck, sync, step, advance } = RoomDeck({
-    draft: storyDraft,
+    followRoom,
     rooms,
     select,
     open: read,
     reader,
-    reset: () => select(null),
+    draft: storyDraft,
   })
-  const brand = el(
-    'a',
-    { class: 'tour-brand', href: '/' },
-    'Living like',
-    el('br'),
-    'a giraffe',
+  const index = VisitorIndex({
+    intro: roomIntro,
+    rooms,
+    pages: entries,
+    coverOf,
+    home: homeAddress,
+    step: changeRoom,
+    highlight: (id) => world?.highlightRoom?.(id),
+    open: (page, cover) => read(page, 2, true, false, cover),
+  })
+  // The controls belong to the modal's top layer, outside its scrolling paper.
+  reader.panel.append(index.controls)
+  view.host.append(
+    index.sidebar,
+    index.mobileBrand,
+    ...(index.records ? [index.records] : []),
+    index.center,
+    deck,
+    placeCard,
   )
-  const links = el(
-    'nav',
-    { class: 'tour-links', 'aria-label': '기록 및 편집' },
-    el('a', { href: '/events' }, '행사 기록'),
-    studioAvailable && el('a', { href: '/studio' }, 'Studio ↗'),
-  )
-  const mapControl = OverviewButton(() => world?.toggleOverview())
-  view.host.append(brand, links, mapControl.button, deck, placeCard)
   app.replaceChildren(view.host)
+  index.sync(active)
   function update(id, { keepCard = false } = {}) {
-    active = id
+    if (!keepCard || id) active = id
     placeCard.hidden = true
     if (!keepCard) sync(id)
+    index.sync(id)
   }
   window.addEventListener(
     'keydown',
     (e) => {
       if (
-        reader.visible ||
         e.defaultPrevented ||
         e.isComposing ||
         e.metaKey ||
@@ -336,46 +380,96 @@ async function visit(data, sceneModule) {
         e.altKey ||
         e.shiftKey ||
         e.target.isContentEditable ||
-        e.target.closest?.('input, textarea, select, dialog')
+        e.target.closest?.('input, textarea, select, .media-gallery')
       )
         return
-      if (e.code === 'KeyE' && !e.repeat && advance()) e.preventDefault()
+      if (reader.closing) return
+      if (reader.visible) {
+        if (
+          !mobile.matches &&
+          reader.panel.contains(e.target) &&
+          (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        ) {
+          e.preventDefault()
+          e.stopPropagation()
+          changeRoom(e.key === 'ArrowRight' ? 1 : -1)
+        }
+        return
+      }
+      if (e.target.closest?.('dialog')) return
+      if (e.code === 'KeyE' && !e.repeat) {
+        if (mobile.matches) {
+          if (advance()) e.preventDefault()
+        } else {
+          const room = rooms.find((r) => r.id === active) || rooms[0]
+          if (room) {
+            e.preventDefault()
+            read(room.pages[0] ?? roomIntro(room))
+          }
+        }
+      }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         e.stopPropagation()
-        step(e.key === 'ArrowRight' ? 1 : -1)
+        const move = mobile.matches ? step : changeRoom
+        move(e.key === 'ArrowRight' ? 1 : -1)
       }
       if (e.key === 'Escape') {
-        if (view.host.dataset.overview === 'true') world?.toggleOverview()
-        else select(null)
+        if (!placeCard.hidden) placeCard.hidden = true
+        else select(mobile.matches ? rooms[0]?.id : null)
       }
     },
     { capture: true },
   )
+  mobile.addEventListener('change', () => {
+    if (mobile.matches && !active) select(rooms[0]?.id, { instant: true })
+    if (!reader.visible) reframe(true)
+  })
   window.addEventListener('resize', () => reframe(true))
   function navigate() {
-    const page = pages.find((p) => location.pathname === '/events/' + p.id)
-    if (page)
+    const id = preview
+      ? history.state?.article
+      : location.pathname.split('/')[2]
+    const page = entries.find((p) => p.id === id)
+    const introId = preview
+      ? history.state?.introduction && history.state.room
+      : new URLSearchParams(location.search).get('room')
+    const room = rooms.find((r) => r.id === introId)
+    if (room && !page) {
+      read(room.pages[0] ?? roomIntro(room), 2, false)
+    } else if (page)
       read(
-        rooms
-          .flatMap((r) => r.pages)
-          .find((p) => p.id === page.id && p.room === history.state?.room) ??
-          page,
+        storyInRoom(page, history.state?.room, rooms, data.layout.items),
         2,
         false,
       )
-    else if (reader.visible) reader.hide()
+    else if (reader.visible) {
+      if (reader.closing) return
+      ticket++
+      reading = null
+      document.title = brandName
+      if (!mobile.matches) {
+        const inset = -index.sidebar.offsetWidth / innerWidth
+        select(null, { listReturn: { inset, duration: 460 } })
+      }
+      reader.hide()
+    }
   }
   window.addEventListener('popstate', navigate)
   navigate()
   function open(s) {
-    const p = pages.find((p) => p.id === s.action.page)
+    const p = storyInRoom(
+      entries.find((p) => p.id === s.action.page),
+      s.anchor,
+      rooms,
+      data.layout.items,
+    )
     placeCard.className = 'place-card' + (p ? '' : ' place-card--text-only')
     placeCard.replaceChildren(
       p
         ? el('img', {
             class: 'place-card__media',
-            src: storyCover(p, { draft: storyDraft }),
+            src: coverOf(p),
             alt: '',
           })
         : '',
@@ -392,7 +486,7 @@ async function visit(data, sceneModule) {
         p
           ? Button({
               label: '행사 자세히 보기',
-              href: '/events/' + p.id,
+              onClick: () => read(p),
               variant: 'primary',
               iconEnd: 'arrow-right',
               className: 'place-card__action',
@@ -439,16 +533,13 @@ async function visit(data, sceneModule) {
         onPick: (owner) => !!cast?.pick(owner),
         tour: true,
         closeUp: true,
+        firstRoom: active || rooms[0]?.id,
         onRoom: update,
-        onOverview(active) {
-          view.host.dataset.overview = String(active)
-          mapControl.setOverview(active)
-        },
         onSpot: open,
       },
     )
     reframe(true)
-    if (active) world.selectRoom(active, { instant: true })
+    world.selectRoom(active, { instant: true, reading: !!reading })
     if (reader.visible) window.dispatchEvent(new Event('resize'))
     if (data.characters)
       cast = (await import('./visitor-characters.js')).visitorCharacters(
@@ -456,7 +547,11 @@ async function visit(data, sceneModule) {
         data,
         {
           onPage: (page, c) =>
-            open({ label: c.label, action: { type: 'page', page } }),
+            open({
+              label: c.label,
+              anchor: c.room,
+              action: { type: 'page', page },
+            }),
         },
       )
     // `?perf` shows frame time and draw counts for the performance budget.
@@ -466,6 +561,7 @@ async function visit(data, sceneModule) {
       })
     if (webPreview) {
       await frame
+      if (data.baked) await waitForBakedPreview(view.host)
       previewMessage('web-preview-ready')
     }
   } catch (e) {
@@ -495,19 +591,22 @@ try {
       if (webPreview !== null && !/^[a-f0-9-]{36}$/.test(webPreview))
         throw Error('미리보기 주소를 확인해 주세요.')
       const state = await api(
-        webPreview ? 'admin/web-model/' + webPreview
-          : storyDraft ? 'admin/stories/preview?' + new URLSearchParams({
-            revision: new URLSearchParams(location.search).get('storyPreview'),
-            token: new URLSearchParams(location.search).get('token'),
-          }) : 'world',
+        webPreview
+          ? 'admin/web-model/' + webPreview
+          : storyDraft
+            ? 'admin/stories/preview?' +
+              new URLSearchParams({
+                revision: new URLSearchParams(location.search).get(
+                  'storyPreview',
+                ),
+                token: new URLSearchParams(location.search).get('token'),
+              })
+            : 'world',
       )
       if (webPreview && (!state.webModel || state.id !== webPreview))
         throw Error('검사한 모델을 찾지 못했습니다.')
       const available = stories(state.layout)
-      if (
-        route.startsWith('/events') &&
-        !available.some((p) => p.id === id && p.date)
-      )
+      if (route.startsWith('/events') && !available.some((p) => p.id === id))
         events(available, id)
       else await visit(state, earlyScene)
     }

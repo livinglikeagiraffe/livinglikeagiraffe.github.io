@@ -819,24 +819,20 @@ try {
     const scripts = []
     mobile.on('request', (r) => scripts.push(r.url()))
     await mobile.goto(origin + '/studio')
-    // The room and its event share a name; the room pin comes first.
-    await mobile
-      .locator('.ui-pin--place')
-      .and(mobile.getByRole('button', { name: '멘탈 사우나', exact: true }))
-      .tap()
+    assert.equal(await mobile.locator('.tour-overview').count(), 0)
+    await mobile.locator('.tour-card[data-room="sauna"]:not([inert])').waitFor()
     await mobile.locator('.ui-pin--event').first().tap()
-    await mobile.getByRole('link', { name: '행사 자세히 보기' }).tap()
-    assert.equal(await mobile.locator('h1').innerText(), '멘탈 사우나')
+    await mobile.getByRole('button', { name: '행사 자세히 보기' }).tap()
+    assert.equal(await mobile.locator('#detail[open] .poster-caption strong').innerText(), '멘탈 사우나')
     // The editing bundle stays off phones. The character layer is shared
     // with the visitor scene, which shows the published walking giraffe.
     assert.ok(!scripts.some((u) => /\/assets\/studio-(?!characters-)/.test(u)))
     await mobile.goto(origin)
-    await mobile.locator('.ui-pin--place.ui-pin--selected').waitFor()
+    await mobile.locator('.ui-pin--place.ui-pin--selected').waitFor({ state: 'attached' })
     await mobile.locator('.stage canvas').first().press('Home')
     await checkTouchPan(mobile)
-    await mobile.getByRole('button', { name: '전체 보기', exact: true }).tap()
-    await mobile.waitForTimeout(750)
-    await mobile.getByRole('button', { name: '운동회', exact: true }).tap()
+    await mobile.locator('.tour-dots button[aria-label*="운동회"]').tap()
+    await mobile.locator('.tour-card[data-room="sports"]:not([inert])').waitFor()
     await mobile.getByRole('button', { name: '행사 원문', exact: true }).tap()
     assert.equal(
       await mobile
@@ -847,7 +843,7 @@ try {
     const { width, height } = mobile.viewportSize()
     await mobile.setViewportSize({ width: height, height: width })
     await mobile.getByRole('button', { name: '닫기', exact: true }).tap()
-    await mobile.getByRole('button', { name: '전체 보기', exact: true }).tap()
+    assert.equal(await mobile.locator('.tour-overview').count(), 0)
     assert.equal(await mobile.getByRole('button', { name: '전체 공간' }).count(), 0)
     assert.equal(await mobile.getByRole('button', { name: /^(확대|축소)$/ }).count(), 0)
     await mobile.route('**/api/world/*', (r) => r.abort())

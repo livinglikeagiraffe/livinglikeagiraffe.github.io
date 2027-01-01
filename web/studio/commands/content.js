@@ -4,6 +4,7 @@ import {
   stories,
   tourRooms,
 } from '../../room-stories.js'
+import { recordForForm } from '../../../shared/story-record.mjs'
 import * as ops from '../edit-ops.js'
 
 // 콘텐츠: what visitors read and press — room cards, event pages and the
@@ -110,6 +111,42 @@ export function contentCommands(ctx, upload = uploadPhoto) {
       state.refresh()
     }
   }
+  function editRecord(target, update) {
+    editPage(target, (row) => {
+      row.article ??= {}
+      const record = (row.article.record ??= structuredClone(
+        recordForForm(target),
+      ))
+      update(record)
+    })
+  }
+  async function eventPhoto(target, eventIndex, file, index) {
+    if (uploading) return
+    const events = target.article?.record?.events
+    const snapshot = JSON.stringify(events)
+    const event = events?.[eventIndex]
+    if (!event || (index === undefined && event.photos.length >= 50)) return
+    uploading = true
+    state.refresh()
+    try {
+      const photo = await upload(file)
+      const current = page(target.id)?.article?.record?.events
+      if (JSON.stringify(current) !== snapshot)
+        return ctx.fail(
+          '행사 목록이 바뀌었습니다. 행사를 확인하고 다시 올려 주세요.',
+        )
+      editRecord(target, (record) => {
+        const list = record.events[eventIndex].photos
+        list[index ?? list.length] = photo
+      })
+      notify('이 행사에 사진을 저장했습니다.', true)
+    } catch (error) {
+      ctx.fail(error.message)
+    } finally {
+      uploading = false
+      state.refresh()
+    }
+  }
   function addPage() {
     const id = ctx.newId()
     change((d) => ops.addPage(d, { id }))
@@ -171,6 +208,31 @@ export function contentCommands(ctx, upload = uploadPhoto) {
       const [room] = tour()
       if (room) select({ type: 'card', id: room.id }, { frame: true })
     },
+    get canImportLaunch() {
+      return !ctx.layout.pages.length && !uploading
+    },
+    async importLaunch(file, report) {
+      if (uploading || ctx.layout.pages.length)
+        throw Error('기존 초안을 확인하세요.')
+      uploading = true
+      try {
+        const { readLaunchStories } = await import('../launch-stories.js')
+        const { pages, cards } = await readLaunchStories(
+          file,
+          ctx.rooms,
+          report,
+        )
+        if (ctx.layout.pages.length) throw Error('초안이 변경되었습니다.')
+        change((d) => {
+          d.pages = pages
+          for (const { room, ...fields } of cards)
+            for (const [key, value] of Object.entries(fields))
+              setIn(d, room, key, value)
+        })
+      } finally {
+        uploading = false
+      }
+    },
     linkedSpots,
     addPage,
     get uploading() {
@@ -179,6 +241,8 @@ export function contentCommands(ctx, upload = uploadPhoto) {
     patchPage: (target, values) =>
       editPage(target, (row) => Object.assign(row, values)),
     setArticle,
+    editRecord,
+    eventPhoto,
     restoreText,
     addPhoto,
     removePhoto,

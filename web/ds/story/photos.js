@@ -13,6 +13,13 @@ function album(page, section) {
   ]
 }
 
+// Keep a saved caption with its own permalink. A Studio link to a different
+// post must not inherit the archived text or the original account.
+export function archivedPost(page, section, url) {
+  const post = album(page, section)
+  return post && url === post.post ? post : null
+}
+
 // The controls and the article start from the same copy. Only the page fields
 // and explicit article overrides are saved, never resolved asset URLs.
 export function storyFields(page) {
@@ -29,7 +36,7 @@ export function storyFields(page) {
   }
 }
 
-function uploaded(photo, draft) {
+export function uploaded(photo, draft) {
   if (
     !photo ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(photo.id)
@@ -71,6 +78,10 @@ export function storyMedia(page, section, { draft = false } = {}) {
 }
 
 export function storyPhotos(page, options) {
+  if (page.article?.record?.events)
+    return page.article.record.events
+      .flatMap((event) => event.photos.map((p) => uploaded(p, options?.draft)))
+      .filter(Boolean)
   return ['gallery', 'intro']
     .flatMap((section) => storyMedia(page, section, options))
     .map(({ media }) => media)

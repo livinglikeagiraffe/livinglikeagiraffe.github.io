@@ -2,6 +2,7 @@ import {
   Button,
   FileButton,
   el,
+  uploadedStoryPhoto,
   storyCover,
   storyFields,
   storyMedia,
@@ -15,6 +16,11 @@ import {
   TextArea,
   TextInput,
 } from '../../ds/index.js'
+import {
+  emptyRecord,
+  profileUrl,
+  recordForForm,
+} from '../../../shared/story-record.mjs'
 import { originalOf } from '../../room-stories.js'
 import * as ops from '../edit-ops.js'
 import {
@@ -96,59 +102,299 @@ export function cardInspector(room, editor) {
   }
 }
 
-function dateError(value) {
-  const iso = value.replaceAll('.', '-')
-  const date = new Date(iso)
-  return /^\d{4}\.\d{2}\.\d{2}$/.test(value) &&
-    Number.isFinite(date.valueOf()) &&
-    date.toISOString().slice(0, 10) === iso
-    ? null
-    : '2026.05.11처럼 실제 행사 날짜를 입력하세요.'
-}
-
-function eventDetails(page, content) {
-  const commit = (key) => (value) => content.setArticle(page, key, value)
-  const line = (label, key, validate, type = 'text') =>
-    stacked(
+function recordSections(page, editor, original) {
+  const { content, state } = editor
+  const form = recordForForm(page)
+  const update = (fn) => content.editRecord(page, fn)
+  const edit = (idx, fn) => update((r) => fn(idx == null ? r : r.events[idx]))
+  const action = (label, key, onClick, disabled = false) =>
+    Button({ label, key, size: 'sm', variant: 'ghost', onClick, disabled })
+  const drop = (label, key, onClick) =>
+    IconButton({
+      icon: 'delete',
       label,
-      TextInput({
-        label,
-        key,
-        size: 'sm',
-        value: page[key],
-        type,
-        validate,
-        onCommit: commit(key),
-      }),
+      key,
+      size: 'sm',
+      onClick,
+      disabled: content.uploading,
+    })
+  const fold = (id, title, children, open = false, meta, tool) => {
+    const key = 'record:' + page.id + ':' + id
+    return PanelSection({
+      title,
+      key,
+      meta,
+      open: state.isOpen(key, open),
+      onToggle: (v) => state.fold(key, v),
+      action: tool,
+      children,
+    })
+  }
+  function field(
+    label,
+    key,
+    value,
+    commit,
+    max,
+    placeholder = '',
+    rows = 0,
+    link = false,
+  ) {
+    const validate = link
+      ? (v) => ops.urlError(profileUrl(v), { optional: true })
+      : short(max)
+    const props = {
+      label,
+      key,
+      value,
+      placeholder,
+      validate,
+      onCommit: (v) => commit(link ? profileUrl(v) : v),
+    }
+    return stacked(
+      label,
+      rows ? TextArea({ ...props, rows }) : TextInput({ ...props, size: 'sm' }),
     )
-  return PanelSection({
-    title: '행사 정보',
+  }
+  const coverAndPhotos = photoSections(page, content, state)
+  const base = PanelSection({
+    title: '기본 정보',
     children: [
-      line('행사 날짜', 'date', dateError),
-      line('장소', 'venue', short(150)),
-      stacked(
-        '만든 사람들',
-        TextArea({
-          label: '만든 사람들',
-          key: 'credits',
-          rows: 6,
-          value: page.credits,
-          validate: short(6000),
-          onCommit: commit('credits'),
-        }),
+      field(
+        '카드 한 줄 소개',
+        'summary',
+        page.summary,
+        (summary) => content.patchPage(page, { summary }),
+        500,
+        '목록에 표시할 한 문장',
+        2,
       ),
       PanelNote(
-        '한 줄에 ‘기획 | 김리라’처럼 역할과 이름을 적으세요. @계정은 인스타그램으로 연결됩니다.',
+        '입력 후 다른 곳을 누르면 초안에 저장됩니다. 빈 항목은 목차에서 빠집니다.',
       ),
-      line(
-        '추가 원문 주소',
-        'extraUrl',
-        (v) => ops.urlError(v, { optional: true }),
-        'url',
-      ),
-      PanelNote('현장 사진 아래에 표시합니다. 비워 두면 링크를 숨깁니다.'),
     ],
   })
+  function fields(section, index) {
+    const prefix = index == null ? 'main' : 'event-' + index
+    const item = (label, name, max, message = '', rows = 0) =>
+      field(
+        label,
+        prefix + ':' + name,
+        section[name],
+        (v) =>
+          edit(index, (s) => {
+            s[name] = v
+          }),
+        max,
+        message,
+        rows,
+      )
+    return [
+      ...(index == null ? [] : [item('행사명', 'title', 100, '행사 이름')]),
+      item('행사 날짜', 'date', 50, '2026.11.21–22'),
+      item('장소', 'venue', 150, '장소 이름'),
+      item(
+        index == null ? '소개 글' : '협력 내용',
+        'intro',
+        16000,
+        index == null
+          ? '행사 취지와 주요 프로그램을 두세 문장으로 소개하세요.'
+          : '어떤 도움을 받았는지 적으세요.',
+        index == null ? 6 : 3,
+      ),
+    ]
+  }
+  function rows(section, index, type) {
+    const prefix = (index == null ? 'main' : 'event-' + index) + ':' + type
+    const people = type === 'people'
+    const kind = people ? (index == null ? '참여진' : '후원사') : '출처'
+    const items = section[type]
+    const add = () => {
+      const next = items.length
+      edit(index, (s) =>
+        s[type].push(
+          people ? { role: '', name: '', url: '' } : { label: '', url: '' },
+        ),
+      )
+      state.focusOn(prefix + ':' + next + ':' + (people ? 'role' : 'label'))
+    }
+    const controls = items.map((entry, i) => {
+      const key = prefix + ':' + i
+      const cell = (label, name, max, placeholder, link = false) =>
+        field(
+          label,
+          key + ':' + name,
+          entry[name],
+          (v) =>
+            edit(index, (s) => {
+              s[type][i][name] = v
+            }),
+          max,
+          placeholder,
+          0,
+          link,
+        )
+      return el(
+        'div',
+        { class: 'studio-record-row' },
+        el(
+          'div',
+          { class: 'studio-record-head' },
+          el('strong', {}, kind + ' ' + (i + 1)),
+          drop(kind + ' ' + (i + 1) + ' 삭제', key + ':delete', () =>
+            edit(index, (s) => s[type].splice(i, 1)),
+          ),
+        ),
+        ...(people
+          ? [
+              cell(
+                index == null ? '역할' : '지원 항목',
+                'role',
+                80,
+                index == null ? '기획, 사진, DJ' : '후원, 장소 제공',
+              ),
+              cell(
+                index == null ? '이름' : '후원사 이름',
+                'name',
+                160,
+                '화면에 보일 이름',
+              ),
+            ]
+          : [cell('출처 제목', 'label', 120, '예) 행사 현장 기록')]),
+        cell(
+          people ? '계정 또는 링크' : '출처 주소',
+          'url',
+          2048,
+          people ? '@계정 또는 https://' : 'https://',
+          true,
+        ),
+      )
+    })
+    return [
+      ...controls,
+      action(
+        kind + ' 추가',
+        prefix + ':add',
+        add,
+        items.length >= (people ? 80 : 32),
+      ),
+    ]
+  }
+  if (form.events) {
+    const add = () => {
+      const idx = form.events.length
+      update((r) => r.events.push({ ...emptyRecord(), title: '', photos: [] }))
+      state.fold('record:' + page.id + ':event-' + idx, true)
+      state.focusOn('event-' + idx + ':title')
+    }
+    const events = form.events.map((event, i) => {
+      const key = 'event-' + i
+      const picker = (label, n) =>
+        FileButton({
+          label,
+          key: key + ':photo:' + (n ?? 'add'),
+          accept: 'image/jpeg,image/png,image/webp',
+          disabled: content.uploading,
+          onFile: (file) => content.eventPhoto(page, i, file, n),
+        })
+      const album = event.photos.map((ref, j) =>
+        picture(
+          uploadedStoryPhoto(ref, true).src,
+          '행사 사진 ' + (j + 1),
+          picker('사진 ' + (j + 1) + ' 교체', j),
+          drop('행사 사진 ' + (j + 1) + ' 삭제', key + ':remove:' + j, () =>
+            edit(i, (s) => s.photos.splice(j, 1)),
+          ),
+        ),
+      )
+      return fold(
+        key,
+        event.title || '새 행사',
+        [
+          ...fields(event, i),
+          ...rows(event, i, 'people'),
+          el('strong', {}, '행사 사진'),
+          ...album,
+          event.photos.length < 50 && picker('행사 사진 추가'),
+          ...rows(event, i, 'sources'),
+          action(
+            '이 행사 삭제',
+            key + ':delete',
+            () => {
+              update((r) => r.events.splice(i, 1))
+              editor.notify?.('행사를 삭제했습니다.', true)
+            },
+            content.uploading,
+          ),
+        ],
+        false,
+        event.photos.length + '장',
+      )
+    })
+    return [
+      base,
+      coverAndPhotos[0],
+      PanelSection({
+        title: '행사별 후원과 협력',
+        children: [
+          PanelNote(
+            '행사 이름을 눌러 명단과 사진을 편집하세요. 한 행사에 여러 후원사를 등록할 수 있습니다.',
+          ),
+          action(
+            '행사 추가',
+            'event:add',
+            add,
+            form.events.length >= 40 || content.uploading,
+          ),
+        ],
+      }),
+      ...events,
+    ]
+  }
+  return [
+    base,
+    fold('intro', '소개', fields(form), true),
+    coverAndPhotos[0],
+    PanelNote(
+      '사진은 현장 사진, 소개 사진, 포스터 순서로 한 곳에서 넘겨 봅니다.',
+    ),
+    ...coverAndPhotos.slice(1).filter(Boolean),
+    fold(
+      'people',
+      '참여진',
+      [
+        PanelNote(
+          '한 사람씩 이름과 역할을 적으세요. 같은 역할은 한 줄로 모입니다.',
+        ),
+        ...rows(form, undefined, 'people'),
+      ],
+      false,
+      form.people.length + '명',
+    ),
+    fold(
+      'sources',
+      '출처',
+      [
+        PanelNote('주소를 넣으면 서비스 아이콘이 자동으로 표시됩니다.'),
+        ...rows(form, undefined, 'sources'),
+      ],
+      false,
+      form.sources.length + '개',
+    ),
+    original &&
+      editor.layout.pages.some((p) => p.id === page.id) &&
+      fold('reset', '이전 글 복원', [
+        PanelNote(
+          '소개와 참여진, 출처가 최초 원문으로 돌아갑니다. 사진은 유지됩니다.',
+        ),
+        action(
+          '원본 글 복원',
+          'restore-text',
+          () => content.restoreText(storyFields(original)),
+          content.uploading,
+        ),
+      ]),
+  ]
 }
 
 const picture = (src, alt, ...actions) =>
@@ -159,7 +405,7 @@ const picture = (src, alt, ...actions) =>
     ...actions,
   )
 
-function photoSections(page, content) {
+function photoSections(page, content, state) {
   const draft = { draft: true }
   const disabled = content.uploading
   const choose = (label, section, entries, index) =>
@@ -204,8 +450,12 @@ function photoSections(page, content) {
       )
     })
     const videos = entries.length - rows.length
+    const foldKey = 'record:' + page.id + ':album-' + key
     return PanelSection({
       title: label,
+      key: foldKey,
+      open: state.isOpen(foldKey, false),
+      onToggle: (v) => state.fold(foldKey, v),
       meta: rows.length + '장' + (videos ? ' · 영상 ' + videos + '개' : ''),
       children: [
         entries.length < 50
@@ -216,7 +466,9 @@ function photoSections(page, content) {
         disabled && PanelNote('사진을 올리고 있습니다.'),
         videos > 0 && PanelNote('영상은 원래 순서대로 유지됩니다.'),
         ...rows,
-        page.date && page.article?.[key] && restore(label + ' 원본 복원', key),
+        originalOf(page.id) &&
+          page.article?.[key] &&
+          restore(label + ' 원본 복원', key),
       ],
     })
   }
@@ -253,10 +505,13 @@ function photoSections(page, content) {
         ),
         disabled && PanelNote('사진을 올리고 있습니다.'),
         page.article?.poster &&
-          restore(page.date ? '포스터 원본 복원' : '포스터 삭제', 'poster'),
+          restore(
+            originalOf(page.id) ? '포스터 원본 복원' : '포스터 삭제',
+            'poster',
+          ),
       ],
     }),
-    page.date && album('intro', '소개 사진'),
+    originalOf(page.id) && album('intro', '소개 사진'),
     album('gallery', '현장 사진'),
   ]
 }
@@ -282,64 +537,7 @@ export function pageInspector(entity, editor) {
       ],
     },
     body: [
-      PanelSection({
-        title: '내용',
-        action:
-          original && editor.layout.pages.some((p) => p.id === page.id)
-            ? Button({
-                label: '원본 글 복원',
-                icon: 'reset',
-                size: 'sm',
-                variant: 'ghost',
-                key: 'restore-text',
-                disabled: content.uploading,
-                onClick: () => content.restoreText(storyFields(original)),
-              })
-            : undefined,
-        children: [
-          stacked(
-            '개요',
-            TextArea({
-              label: '개요',
-              key: 'summary',
-              rows: 3,
-              value: page.summary,
-              validate: short(500),
-              onCommit: set('summary'),
-            }),
-          ),
-          original &&
-            PanelNote(
-              '개요는 카드에 쓰입니다. 본문 첫 줄은 소제목, 빈 줄은 문단 구분입니다.',
-            ),
-          stacked(
-            '본문',
-            TextArea({
-              label: '본문',
-              key: 'body',
-              rows: 12,
-              value: page.body,
-              validate: short(16000),
-              onCommit: set('body'),
-            }),
-          ),
-          stacked(
-            '원문 주소',
-            TextInput({
-              label: '원문 주소',
-              key: 'page-url',
-              type: 'url',
-              size: 'sm',
-              placeholder: 'https://',
-              value: page.url,
-              validate: (v) => ops.urlError(v, { optional: true }),
-              onCommit: set('url'),
-            }),
-          ),
-        ],
-      }),
-      original && eventDetails(page, content),
-      ...photoSections(page, content),
+      ...recordSections(page, editor, original).filter(Boolean),
       PanelSection({
         title: '이 페이지를 여는 곳',
         action: spotMenu(page, editor),

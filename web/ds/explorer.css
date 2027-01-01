@@ -47,7 +47,9 @@
   }
   @media (min-width: 761px) and (max-width: 900px) {
     .tour-overview {
-      bottom: calc(var(--reader-bottom) + var(--reader-thumb-height) + var(--space-12));
+      bottom: calc(
+        var(--reader-bottom) + var(--reader-thumb-height) + var(--space-12)
+      );
     }
   }
   .tour-deck {
@@ -151,13 +153,6 @@
     color: var(--color-text-inverse);
     box-shadow: var(--shadow-md);
   }
-  .reader-photos {
-    position: relative;
-    min-height: 0;
-  }
-  .reader-photos:empty {
-    display: none;
-  }
   .reader-strip {
     display: flex;
     position: relative;
@@ -165,22 +160,22 @@
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--space-5);
-    gap: var(--space-2);
-    padding-inline: var(--space-5);
+    scroll-padding-inline: var(--space-4);
+    gap: var(--reader-strip-gap);
+    padding-inline: var(--space-4);
     scrollbar-width: none;
   }
   .reader-strip::-webkit-scrollbar {
     display: none;
   }
   .reader-strip button {
-    flex: none;
+    flex: 0 0 57.6%;
+    min-width: 0;
     height: 100%;
-    max-width: calc(100% - var(--space-6));
-    aspect-ratio: var(--ratio);
+    background: var(--color-surface-sunken);
     overflow: hidden;
     scroll-snap-align: start;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
   }
   .reader-strip img {
     width: 100%;
@@ -188,123 +183,100 @@
     display: block;
     object-fit: cover;
   }
-  .reader-photos output {
-    position: absolute;
-    right: var(--space-6);
-    bottom: var(--space-2);
-    border-radius: var(--radius-full);
-    color: var(--color-text-inverse);
-    background: color-mix(
-      in srgb,
-      var(--color-surface-inverse) 74%,
-      transparent
-    );
-    padding: var(--space-1) var(--space-3);
-    font: var(--text-caption);
-    font-variant-numeric: tabular-nums;
-    pointer-events: none;
-  }
-  .reader-more {
-    width: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--control-lg);
-    padding: var(--space-4);
-    font: var(--text-ui-strong);
-  }
-
-  .reader-more[hidden] {
-    display: none;
-  }
-  .reader-intro {
+  .reader-intro,
+  .reader-handle,
+  .reader-head .ui-icon-button {
     display: none;
   }
   .reader-head {
     position: absolute;
-    inset: var(--space-2) var(--space-3) auto;
-    display: flex;
-    justify-content: flex-end;
-    z-index: 5;
-    pointer-events: none;
+    inset: var(--space-3) auto auto var(--space-3);
+    z-index: var(--z-sticky);
   }
-  .reader-head button {
-    pointer-events: auto;
+  .reader-head .reader-back {
+    background: var(--color-surface);
     border-radius: var(--radius-full);
-    background: var(--pear-paper);
+    color: var(--color-text);
+    box-shadow: var(--shadow-xs);
   }
-  .reader-handle {
-    display: none;
+  .reader-head .reader-back:hover {
+    background: var(--color-bg-subtle);
   }
   #detail {
     position: fixed;
-    inset: 0 0 0 auto;
-    width: min(58vw, max(50vw, 660px));
+    inset: 0 auto 0 0;
+    width: var(--visitor-detail-width, 49.5vw);
     height: 100dvh;
     max-width: none;
     max-height: none;
     margin: 0;
     padding: 0;
     border: 0;
-    background: var(--pear-paper);
-    overflow: hidden;
-  }
-  #detail.direct[open] {
-    animation: reveal var(--duration-reader) var(--ease-out);
+    background: var(--color-surface);
+    overflow: visible;
   }
   #detail::backdrop {
-    background: color-mix(
-      in srgb,
-      var(--color-surface-inverse) 16%,
-      transparent
-    );
-  }
-  @keyframes reveal {
-    from {
-      translate: 100% 0;
-    }
+    background: transparent;
   }
   #detail-content {
     height: 100%;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 0 clamp(24px, 4vw, 90px) 100px;
+    padding: 0 3.33% var(--space-20);
     outline: none;
+    scrollbar-width: thin;
   }
-  /* Keep the initial breathing room outside the sticky scrollport. */
   #detail-content::before {
     content: '';
     display: block;
-    height: var(--space-12);
+    height: max(var(--space-16), 5.9vw);
   }
-  #detail-content .article-toc {
-    padding-right: var(--space-10);
+  .story-paper #detail-content {
+    padding: 0 clamp(24px, 4vw, 90px) 100px;
+  }
+  .story-paper #detail-content::before {
+    height: var(--space-12);
   }
   .story-photo {
     display: block;
     width: 100%;
     height: auto;
     margin-block: var(--space-6);
+    border-radius: var(--radius-md);
+  }
+  .story-empty-room {
+    container-type: inline-size;
+    padding: var(--space-12) var(--space-4);
+  }
+  .story-empty-room span {
+    display: block;
+    font: var(--text-ui-strong);
+    color: var(--article-muted);
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .story-empty-room h2 {
+    margin: var(--space-8) 0 var(--space-4);
+    font: var(--article-title);
+    letter-spacing: var(--article-title-tracking);
+  }
+  .story-empty-room p {
+    color: var(--article-copy);
+    font: var(--article-body);
+    letter-spacing: var(--article-body-tracking);
+    max-width: 44ch;
   }
   .story-copy {
     white-space: pre-line;
     margin: var(--space-6) 0;
   }
-  @media (max-width: 760px) {
-    .tour-brand {
-      font-size: clamp(23px, 6.7vw, 32px);
-      top: calc(26px + env(safe-area-inset-top));
-      left: var(--space-5);
+  @media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 600px) and (max-width: 1024px))) {
+    [data-surface='explore'] .tour-deck {
+      display: none;
     }
-    .tour-links {
-      top: calc(26px + env(safe-area-inset-top));
-      right: var(--space-5);
-    }
-    .tour-overview {
-      right: var(--space-4);
-      bottom: calc(184px + env(safe-area-inset-bottom));
-    }
+  }
+  @media (max-width: 760px),
+    (pointer: coarse) and (max-height: 600px) and (max-width: 1024px) {
     .tour-deck {
       inset: auto 0 0;
       width: auto;
@@ -313,37 +285,88 @@
       box-shadow: none;
       padding-bottom: env(safe-area-inset-bottom);
     }
+    .tour-deck > .tour-edge {
+      position: absolute;
+      inset-inline: max(
+        var(--reader-card-gutter),
+        env(safe-area-inset-left),
+        env(safe-area-inset-right)
+      );
+      bottom: calc(var(--reader-card-edge) + env(safe-area-inset-bottom));
+      pointer-events: none;
+    }
+    .tour-rail--swipe {
+      touch-action: none;
+      user-select: none;
+    }
     .tour-rail {
-      gap: 10px;
-      padding: 10px 5vw 16px;
+      gap: var(--space-2-5);
+      padding: var(--space-1)
+        max(
+          var(--reader-card-gutter),
+          env(safe-area-inset-left),
+          env(safe-area-inset-right)
+        )
+        var(--reader-card-edge);
     }
     .tour-card {
-      will-change: transform;
+      position: relative;
       background: var(--color-surface);
-      border-radius: 18px;
-      box-shadow: var(--shadow-md);
+      border-radius: var(--reader-card-radius);
+      box-shadow: var(--shadow-sm);
     }
     .tour-info {
-      padding: var(--space-6) var(--space-5) var(--space-4);
-      min-height: 112px;
+      align-content: start;
+      grid-template-columns: minmax(0, 1fr);
+      padding: var(--space-6) var(--reader-card-text-gutter) var(--space-4);
+      min-height: var(--reader-card-height);
+      gap: var(--space-1);
+    }
+    /* Each line owns its slot, even when the author leaves it empty. */
+    .tour-info strong,
+    .tour-info .tour-description {
+      grid-column: 1;
+      min-height: 1lh;
     }
     .tour-info strong {
-      font-size: 21px;
+      grid-row: 1;
+      padding-right: var(--control-md);
+      font: var(--reader-card-title);
+      letter-spacing: var(--tracking-display);
+    }
+    .tour-description {
+      grid-row: 2;
+      font: var(--reader-card-summary);
+      color: var(--reader-label-color);
+    }
+    .tour-info .tour-meta {
+      grid-row: 3;
+      margin-top: var(--space-2);
+      font: var(--reader-card-meta);
+      color: var(--reader-label-color);
+      overflow: hidden;
+    }
+    .tour-meta span {
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
     }
     .tour-handle,
     .reader-handle span {
       display: block;
       position: absolute;
       left: 50%;
-      top: 9px;
+      top: var(--space-2);
       translate: -50% 0;
-      width: 42px;
-      height: 3px;
+      width: var(--reader-handle-width);
+      height: var(--reader-handle-height);
       border-radius: var(--radius-full);
-      background: var(--color-border-strong);
+      background: var(--reader-handle-color);
     }
     .tour-info > svg {
-      top: 33px;
+      position: static;
+      grid-area: 1 / 1;
+      place-self: center end;
     }
     .tour-pager {
       display: none;
@@ -353,6 +376,8 @@
       display: flex;
       position: relative;
       width: max-content;
+      max-width: 100%;
+      overflow: hidden;
       margin-inline: auto;
       align-items: center;
     }
@@ -368,6 +393,7 @@
       pointer-events: none;
     }
     .tour-dots button {
+      flex: none;
       display: grid;
       place-items: center;
       width: var(--step);
@@ -382,131 +408,227 @@
       box-shadow: var(--shadow-sm);
     }
     #detail {
-      --lift: 1;
-      --gap-x: calc((1 - var(--lift)) * var(--dock-x, 0px));
-      --gap-y: calc((1 - var(--lift)) * var(--dock-y, 0px));
+      --screen-edge: max(env(safe-area-inset-left), env(safe-area-inset-right));
+      --hero-inset: max(var(--reader-hero-gutter), var(--screen-edge));
+      --hero-top: calc(var(--reader-hero-top) + env(safe-area-inset-top));
+      --head-gap: calc(var(--story) * var(--hero-top));
+      --gap-x: calc(
+        (1 - var(--story)) * max(var(--reader-card-gutter), var(--screen-edge))
+      );
+      --gap-y: calc(
+        (1 - var(--story)) *
+          (var(--dock-y, 0px) + var(--lift) * var(--space-1-5))
+      );
+      --corner: calc((1 - var(--story)) * var(--reader-card-radius));
+      --step: calc(100vw - 2 * var(--gap-x) + var(--space-2-5));
+      --cover-h: calc((100vw - 2 * var(--hero-inset)) * 228 / 372);
+      --photos-y: min(93px, var(--mid-height) * 0.4);
+      /* Move the image clear of the card title before the sheet lands. */
+      --photo-top: calc(
+        var(--photos-y) + var(--story) * var(--story) *
+          (var(--hero-top) - var(--photos-y))
+      );
+      --photos-h: calc(
+        var(--mid-height) - var(--photos-y) - var(--space-4) - var(--space-0-5)
+      );
       inset: auto var(--gap-x) var(--gap-y);
       width: auto;
       height: calc(var(--open) * 100dvh - var(--gap-y));
-      --corner: calc((1 - var(--lift)) * 18px);
-      border-radius: var(--radius-2xl) var(--radius-2xl) var(--corner)
-        var(--corner);
-      background: var(--color-surface);
+      overflow: hidden;
+      border-radius: var(--corner);
+      box-shadow:
+        calc(-1 * var(--step)) 0 0 var(--previous-card, transparent),
+        var(--step) 0 0 var(--next-card, transparent),
+        var(--shadow-sm);
     }
-    #detail.direct[open] {
-      animation: none;
+    #detail:has(> .reader-neighbor) {
+      overflow: visible;
+    }
+    #detail:has(> .reader-neighbor) #detail-content {
+      border-radius: inherit;
+    }
+    #detail:has(> .reader-neighbor) > .reader-head {
+      background: transparent;
+    }
+    .reader-neighbor {
+      position: absolute;
+      inset: 0 auto 0 calc(var(--side) * var(--step));
+      width: 100%;
+      overflow: hidden;
+      border-radius: inherit;
+      background: var(--color-surface);
+      box-shadow: var(--shadow-sm);
+      color: var(--article-ink);
+      pointer-events: none;
+    }
+    #detail[data-previous] {
+      --previous-card: var(--color-surface);
+    }
+    #detail[data-next] {
+      --next-card: var(--color-surface);
     }
     #detail::backdrop {
-      background: color-mix(
-        in srgb,
-        var(--color-surface-inverse) 22%,
-        transparent
-      );
-      opacity: var(--lift);
+      background: var(--color-backdrop);
+      opacity: var(--story);
     }
-    .reader-intro {
-      display: flex;
-      flex-direction: column;
-      --preview: max(
-        280px,
-        calc(var(--mid-height) - env(safe-area-inset-bottom))
-      );
-      --full: calc(112px + clamp(120px, 26dvh, 300px));
-      height: calc(
-        var(--preview) + (var(--full) - var(--preview)) * var(--story)
-      );
-      margin-inline: calc(-1 * var(--space-5));
-      margin-bottom: calc(var(--space-6) * var(--story));
+    #detail #detail-content {
+      position: relative;
+      /* The handle stays above the article, including its sticky navigation. */
+      top: var(--head-gap);
+      height: calc(100% - var(--head-gap));
+      padding: 0 var(--hero-inset)
+        calc(var(--space-16) + env(safe-area-inset-bottom));
+      background: var(--color-surface);
+      overflow-x: hidden;
+      overflow-anchor: none;
     }
-    .reader-intro .reader-footer {
-      flex: none;
-      height: calc((1 - var(--story)) * var(--space-12));
-      opacity: calc(1 - var(--story) * 4);
-      overflow: hidden;
-    }
-    .reader-intro .reader-more {
-      height: var(--space-12);
-      padding-block: 0;
-    }
-    .reader-intro .reader-photos {
-      opacity: min(1, var(--lift) * 4);
+    #detail #detail-content::before {
+      height: calc(var(--hero-top) - var(--head-gap));
     }
     #detail.has-photos #detail-content > :not(.reader-intro) {
-      opacity: min(1, var(--story) * 3);
+      opacity: clamp(0, (var(--story) - 0.28) * 2.1, 1);
     }
     #detail.has-photos:not([data-level='2']) #detail-content,
     #detail.has-photos.dragging #detail-content {
       overflow-y: hidden;
       touch-action: pan-x;
     }
-    #detail:not(.has-photos) .reader-intro {
-      display: none;
+    #detail.has-photos .reader-intro {
+      position: absolute;
+      display: block;
+      inset: 0;
+      z-index: var(--z-raised);
+      overflow: hidden;
+      pointer-events: none;
+      opacity: clamp(0, (1 - var(--story)) * 6, 1);
     }
-    #detail.has-photos #detail-content::before {
-      display: none;
+    .reader-summary {
+      position: absolute;
+      min-height: var(--photos-y);
+      inset-inline: 0;
+      top: 0;
+      touch-action: none;
+      pointer-events: auto;
+      opacity: clamp(0, 1 - var(--story) * 3, 1);
+    }
+    .reader-summary .tour-info {
+      min-height: 0;
+      padding-bottom: 0;
+      touch-action: none;
     }
     .reader-summary :is(.tour-handle, svg) {
       display: none;
     }
-    #detail .reader-summary .tour-actions {
-      display: block;
+    .reader-summary:has(.reader-no-photos) {
+      bottom: 0;
+    }
+    .reader-no-photos {
+      position: absolute;
+      inset: var(--photos-y) var(--reader-card-text-gutter) var(--space-4);
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-md);
+      background: var(--color-surface-sunken);
+      color: var(--reader-label-color);
+      font: var(--reader-card-summary);
+      margin: 0;
+    }
+    .reader-summary .tour-meta {
+      opacity: calc(1 - var(--lift) * 3);
+    }
+    #detail.transferring .article-cover {
+      /* Keep the caption below the moving photo. Reserve the dot row
+         as part of the preview when the card approaches its lower stop. */
+      height: calc(
+        var(--photo-top) - var(--hero-top) + (1 - var(--story)) *
+          var(--photos-h) + var(--story) * var(--cover-h)
+      );
+      visibility: hidden;
+    }
+    #detail .reader-transfer {
+      position: absolute;
+      z-index: var(--z-raised);
       pointer-events: none;
-      opacity: calc(1 - var(--lift) * 4);
+      object-fit: cover;
+      max-width: none;
+      border-radius: var(--radius-md);
+      left: calc(
+        (1 - var(--story)) * var(--from-x) + var(--story) * var(--hero-inset)
+      );
+      top: var(--photo-top);
+      width: calc(
+        (1 - var(--story)) * var(--from-w) + var(--story) *
+          (100vw - 2 * var(--hero-inset))
+      );
+      height: calc(
+        (1 - var(--story)) * var(--from-h) + var(--story) * var(--cover-h)
+      );
     }
-    .reader-summary .tour-actions svg {
-      display: inline-block;
-    }
-    #detail[data-level='2'] .reader-summary .tour-info {
-      touch-action: auto;
-    }
-    .reader-summary .tour-info strong {
-      padding-right: var(--space-10);
-    }
-    .reader-more svg {
-      rotate: -90deg;
-    }
-    #detail.has-photos .reader-head button:last-child {
-      opacity: calc((var(--lift) - 0.25) * 2);
-    }
-    .reader-head {
-      inset: 0 0 auto;
-      padding-inline: var(--space-2);
+    .reader-photos {
+      position: absolute;
+      left: 0;
+      width: calc(
+        100vw - 2 * max(var(--reader-card-gutter), var(--screen-edge))
+      );
+      top: calc(var(--photo-top) - var(--head-gap));
+      height: var(--photos-h);
+      opacity: clamp(0, min(var(--lift) * 2.5 - 0.5, 1 - var(--story) * 3), 1);
+      pointer-events: auto;
       background: var(--color-surface);
-      height: var(--space-6);
-      align-items: center;
+    }
+    .reader-photos:empty {
+      visibility: hidden;
+    }
+    .reader-strip {
+      --strip-gutter: var(--reader-card-text-gutter);
+      padding-inline: var(--strip-gutter);
+      scroll-padding-inline: var(--strip-gutter);
+    }
+    #detail .reader-head {
+      --safe-top: calc(var(--story) * env(safe-area-inset-top));
+      background: var(--color-surface);
+      height: calc(var(--head-gap) + var(--space-0-5));
+      inset: 0 calc(var(--story) * var(--screen-edge)) auto;
+      pointer-events: none;
+    }
+    .reader-head .reader-back {
+      display: none;
     }
     .reader-head .reader-handle {
-      position: relative;
+      position: absolute;
+      inset: var(--safe-top) var(--space-10) auto;
       display: block;
-      flex: 1;
-      height: var(--space-6);
+      height: calc(
+        var(--space-6) + var(--story) *
+          (var(--reader-hero-top) - var(--space-6))
+      );
+      pointer-events: auto;
       touch-action: none;
-      margin-left: 36px;
-      background: transparent;
     }
     .reader-handle span {
-      top: 9px;
+      top: calc(
+        var(--space-2) + var(--story) *
+          (
+            (var(--reader-hero-top) - var(--reader-handle-height)) / 2 -
+              var(--space-2)
+          )
+      );
     }
-    .reader-head button:last-child {
-      translate: 0 var(--space-5);
+    .reader-head .ui-icon-button {
+      display: inline-flex;
+      position: absolute;
+      top: calc(var(--safe-top) + var(--space-0-5));
+      right: var(--space-1);
+      width: var(--control-md);
+      height: var(--control-md);
+      border-radius: var(--radius-full);
       background: var(--color-surface);
+      color: var(--reader-label-color);
+      pointer-events: auto;
+      opacity: calc(var(--lift) * 2 - 1);
     }
-    #detail #detail-content {
-      padding: 0 var(--space-5) var(--space-16);
-      height: 100%;
-      background: var(--color-surface);
-    }
-    #detail-content .article-toc {
-      background: var(--color-surface);
-      padding: var(--space-6) var(--space-8) var(--space-2) 0;
-      column-gap: var(--space-3);
-      font: var(--text-ui);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #detail.direct[open] {
-      animation: none;
-      transition: none;
+    #detail.has-photos .reader-head .ui-icon-button {
+      translate: 0 calc((1 - var(--story)) * var(--space-5));
     }
   }
 }
@@ -529,8 +651,12 @@
 
 @layer components {
   @media (max-height: 540px) and (orientation: landscape) {
-    .stage[data-overview='true'] .tour-deck { visibility: hidden; }
-    .stage[data-overview='true'] .tour-overview { bottom: var(--gutter); }
+    .stage[data-overview='true'] .tour-deck {
+      visibility: hidden;
+    }
+    .stage[data-overview='true'] .tour-overview {
+      bottom: var(--gutter);
+    }
     .stage[data-overview='true'] .ui-pin--place {
       font: var(--text-ui-strong);
       padding-inline: var(--space-2);
@@ -541,10 +667,8 @@
     :is(.tour-deck, .tour-links, .tour-overview, .stage__markers, .place-card) {
     visibility: hidden;
   }
-  @media (max-width: 760px) {
-    body:has(#detail[open]) .tour-brand {
-      visibility: hidden;
-    }
+  @media (max-width: 760px),
+    (pointer: coarse) and (max-height: 600px) and (max-width: 1024px) {
     [data-surface='explore'] .ui-pin--place {
       font-size: 11px;
       padding-inline: 7px;
@@ -574,12 +698,9 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .tour-meta span::before {
+  .tour-meta time + span::before {
     content: '·';
     margin-right: var(--space-2);
-  }
-  .reader-photo-nav {
-    display: none;
   }
   .reader-strip.is-dragging {
     scroll-snap-type: none;
@@ -595,20 +716,14 @@
     background: transparent;
     box-shadow: none;
   }
-  .reader-summary :is(.tour-actions, .tour-more) {
+  .reader-summary .tour-more {
     display: none;
-  }
-  .reader-photos {
-    flex: 1;
-  }
-  .reader-footer {
-    flex: none;
   }
   .tour-pager-title,
   .tour-thumb {
     display: none;
   }
-  @media (min-width: 761px) {
+  @media (min-width: 761px) and (not ((pointer: coarse) and (max-height: 600px) and (max-width: 1024px))) {
     /* Cards share the height of the one with a photo; the rest sit centred. */
     .tour-rail {
       align-items: center;
@@ -654,18 +769,6 @@
       grid-template-columns: auto minmax(0, 1fr);
       column-gap: var(--space-4);
     }
-    .tour-actions .tour-skip {
-      background: var(--color-surface-inverse);
-      color: var(--color-text-inverse);
-      border-radius: var(--radius-full);
-      padding-inline: var(--space-4);
-      height: var(--control-lg);
-      white-space: nowrap;
-      font: var(--text-ui-strong);
-    }
-    .tour-actions .tour-skip:hover {
-      background: var(--color-surface-inverse-hover);
-    }
   }
   [data-surface='explore'] .ui-exploration-cursor svg {
     transform: scale(0.65);
@@ -673,177 +776,5 @@
   }
   [data-surface='explore'] .ui-exploration-cursor circle {
     vector-effect: non-scaling-stroke;
-  }
-  @media (min-width: 761px) {
-    [data-surface='explore'] .tour-deck,
-    #detail[data-level='1'] {
-      width: min(var(--reader-card-width), calc(100vw - var(--space-20) * 2));
-      margin-inline: auto;
-      inset: auto 0 var(--reader-bottom);
-      background: var(--color-surface);
-      border-radius: var(--radius-2xl);
-      color: var(--color-text);
-      box-shadow: var(--shadow-xl);
-    }
-    [data-surface='explore'] .tour-deck {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding-right: var(--space-3);
-      align-items: center;
-    }
-    [data-surface='explore'] .tour-rail {
-      min-width: 0;
-    }
-    [data-surface='explore'] .tour-pager {
-      display: grid;
-      grid-template-columns: repeat(2, var(--control-md));
-      border-top: none;
-      border-left: 1px solid var(--color-border-subtle);
-      padding: 0 0 0 var(--space-3);
-      margin: 0 0 0 var(--space-4);
-    }
-    [data-surface='explore'] .tour-pager > span {
-      display: none;
-    }
-    [data-surface='explore'] .tour-pager .tour-pager-title {
-      display: block;
-      grid-column: 1 / -1;
-      text-align: center;
-      color: var(--color-text-secondary);
-    }
-    [data-surface='explore'] .tour-pager > button {
-      border-radius: var(--radius-full);
-    }
-    [data-surface='explore'] .tour-card {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-    }
-    [data-surface='explore'] .tour-info {
-      min-width: 0;
-      padding: var(--reader-card-pad);
-      row-gap: var(--space-1);
-    }
-    [data-surface='explore'] .tour-info strong {
-      font: var(--text-lead);
-      line-height: 1.3;
-      font-weight: 600;
-    }
-    .tour-description {
-      font: var(--text-title);
-      font-weight: 400;
-      color: var(--color-text);
-    }
-    .tour-meta {
-      font: var(--text-ui);
-      margin-top: var(--space-1);
-    }
-    .reader-footer .reader-more {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: var(--space-3);
-      background: var(--color-surface-inverse);
-      color: var(--color-text-inverse);
-      height: var(--control-lg);
-      padding: 0 var(--space-3) 0 var(--space-5);
-      border-radius: var(--radius-full);
-      font: var(--text-ui-strong);
-      width: max-content;
-    }
-    .reader-footer .reader-more:hover {
-      background: var(--color-surface-inverse-hover);
-    }
-    .tour-more {
-      grid-column: 1 / -1;
-    }
-    #detail[data-level='1'] {
-      height: min(
-        calc(100dvh - var(--reader-bottom) * 2),
-        clamp(300px, 44dvh, 424px)
-      );
-      transform-origin: top left;
-    }
-    #detail[data-level='1'] #detail-content {
-      overflow: auto;
-      background: var(--color-surface);
-      padding: 0;
-      color: var(--color-text);
-    }
-    #detail[data-level='1'] .reader-head {
-      top: var(--space-3);
-    }
-    #detail[data-level='1'] .reader-head button {
-      background: var(--color-surface);
-    }
-    #detail[data-level='1'] #detail-content::before,
-    #detail[data-level='1'] #detail-content > :not(.reader-intro) {
-      display: none;
-    }
-    #detail[data-level='1'] .reader-intro {
-      display: flex;
-      flex-direction: column;
-      min-height: 265px;
-      height: 100%;
-    }
-    .reader-summary .tour-card {
-      display: block;
-    }
-    .reader-summary .tour-info {
-      padding: var(--space-4) var(--space-5);
-    }
-    .reader-summary .tour-info strong {
-      font: var(--text-h3);
-    }
-    .reader-summary .tour-info > svg,
-    .reader-more > svg {
-      display: none;
-    }
-    .reader-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: var(--space-3) var(--space-5);
-    }
-    .reader-photo-nav {
-      display: flex;
-      align-items: center;
-      gap: var(--space-1);
-    }
-    .reader-photo-nav button {
-      border-radius: var(--radius-full);
-    }
-    .reader-strip button {
-      max-width: 75%;
-    }
-    #detail[data-level='2']:not(.direct) #detail-content {
-      animation: reader-fade var(--duration-reader) var(--ease-out);
-    }
-    @keyframes reader-fade {
-      from {
-        opacity: 0.25;
-      }
-    }
-  }
-  @media (max-width: 760px) {
-    .tour-card {
-      position: relative;
-    }
-    .tour-actions {
-      display: block;
-      position: absolute;
-      top: var(--space-5);
-      right: var(--space-2);
-    }
-    .tour-info strong {
-      padding-right: var(--space-20);
-    }
-    .tour-actions .tour-skip {
-      color: var(--color-text-secondary);
-      white-space: nowrap;
-    }
-    .tour-actions .tour-skip:hover {
-      color: var(--color-text);
-    }
   }
 }

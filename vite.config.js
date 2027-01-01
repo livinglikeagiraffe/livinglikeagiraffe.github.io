@@ -2,9 +2,55 @@ import { roomLayer } from './shared/room-layers.mjs'
 import { defineConfig } from 'vite'
 import path from 'node:path'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+// The original group photograph is published as two adjoining slides.
+// Lay the halves out in a single source for both the list and the lightbox.
+const groupPath = 'assets/projects/sports-group.svg'
+function sportsGroup() {
+  const photos = [18, 19].map((n, index) => {
+    const url = new URL(
+      './web/public/assets/projects/previews/sports-intro/' +
+        n +
+        '-display.jpg',
+      import.meta.url,
+    )
+    const jpeg = readFileSync(url).toString('base64')
+    return (
+      '<image x="' +
+      // A small bleed prevents a hairline at fractional CSS pixel sizes.
+      722 * index +
+      '" width="726" height="960" preserveAspectRatio="none" href="data:image/jpeg;base64,' +
+      jpeg +
+      '"/>'
+    )
+  })
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1448" height="960" viewBox="0 0 1448 960">' +
+    photos.join('') +
+    '</svg>'
+  )
+}
 export default defineConfig({
   root: 'web',
+  // Keep two concurrent local design reviews from invalidating each other.
+  cacheDir:
+    process.env.RIRAGI_READER === '1' ? '../.world/reader-vite' : undefined,
   plugins: [
+    {
+      name: 'sports-group-picture',
+      configureServer(server) {
+        server.middlewares.use('/' + groupPath, (_req, res) => {
+          res.setHeader('Content-Type', 'image/svg+xml')
+          res.end(sportsGroup())
+        })
+      },
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: groupPath,
+          source: sportsGroup(),
+        })
+      },
+    },
     {
       name: 'visitor-room-layers',
       generateBundle() {

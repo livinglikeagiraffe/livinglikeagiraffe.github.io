@@ -300,6 +300,7 @@ async function openStudio(record) {
     },
     files: {
       stories: () => openStories({
+        content,
         flush,
         revision: () => draft.saved.id,
         uploading: () => content.uploading,

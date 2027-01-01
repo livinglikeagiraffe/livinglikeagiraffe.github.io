@@ -6,7 +6,7 @@
  *      Components and views use only these.
  * Add a role here before reaching for a new literal value elsewhere.
  *
- * Two surfaces share the roles. The visitor site is warm paper and moss; the
+ * The archive uses warm paper, with white panels over mint in the map. The
  * studio (body[data-surface='studio']) is a cool desk with white sheets that
  * leaves the scene's own colours alone. A surface swaps primitives and the few roles that
  * mean something else there. Roles are declared on both elements because a
@@ -237,6 +237,7 @@
     --duration-base: 180ms;
     --duration-slow: 280ms;
     --duration-reader: 240ms;
+    --duration-photo: 380ms;
     --reader-card-width: 596px;
     --reader-thumb-width: 92px;
     --reader-thumb-height: 84px;
@@ -357,6 +358,77 @@
       --duration-base: 0ms;
       --duration-slow: 0ms;
       --duration-reader: 0ms;
+      --duration-photo: 0ms;
     }
+  }
+}
+
+@layer tokens {
+  body[data-surface='explore'] {
+    --color-visitor-field: #72c6c9;
+    --color-visitor-ink: #101010;
+    --color-visitor-secondary: #606568;
+    --color-visitor-meta: #707478;
+    --color-visitor-soft: #f2f3f3;
+    --color-visitor-hover: #f1f8f8;
+    --color-visitor-tint: #e2f4f4;
+    --color-visitor-accent: #146365;
+    --visitor-list-width: clamp(344px, 27.71vw, 540px);
+    --visitor-detail-width: 49.5vw;
+    --visitor-edge: clamp(24px, min(3.15vw, 5.1vh), 60px);
+    --visitor-title: 660 clamp(30px, 1.98vw, 42px)/0.99 var(--font-sans);
+    --visitor-thumb: clamp(74px, 5.1vw, 102px);
+    --visitor-item-title: 640 clamp(18px, 1.22vw, 25px)/1.16 var(--font-sans);
+    --visitor-item-body: 430 clamp(13px, 0.81vw, 16px)/1.38 var(--font-sans);
+    --visitor-nav-size: clamp(48px, 3.8vw, 74px);
+    --visitor-glass: rgb(10 24 24 / 0.44);
+    --visitor-caption: rgb(10 24 24 / 0.65);
+    --visitor-line: rgb(255 255 255 / 0.55);
+    --visitor-shadow: 0 1px 4px rgb(9 40 42 / 0.18);
+    --visitor-fade: linear-gradient(transparent, rgb(6 25 29 / 0.23));
+    --visitor-time: 300ms;
+  }
+}
+
+@layer tokens {
+  :root {
+    --article-draft-paper: #fffcf0;
+    --article-ink: #171818;
+    --article-copy: #454a4b;
+    --article-muted: #54605f;
+    --article-title: 730 clamp(1.35rem,7.02cqi,3.65rem)/1.16 var(--font-sans);
+    --article-meta: 430 clamp(.75rem,3.62cqi,1.33rem)/1.45 var(--font-sans);
+    --article-lead: 670 clamp(1.0625rem,5cqi,1.7rem)/1.35 var(--font-sans);
+    --article-body: 430 clamp(.96rem,4.24cqi,1.275rem)/1.6 var(--font-sans);
+    --article-caption-gap: clamp(14px,5.16cqi,32px);
+    --article-reading-gap: clamp(22px,7.65cqi,44px);
+    --article-paragraph-gap: clamp(9px,3.08cqi,16px);
+    --article-photo-gap: clamp(18px,5.93cqi,32px);
+    --article-pair-gap: clamp(7px,2.42cqi,16px);
+    --article-title-tracking: -.055em;
+    --article-lead-tracking: -.04em;
+    --article-body-tracking: -.027em;
+    --article-meta-tracking: -.02em;
+  }
+}
+
+@layer tokens {
+  :root {
+    --reader-card-gutter: clamp(var(--space-4), 5.224vw, var(--space-8));
+    --reader-card-text-gutter: var(--space-4);
+    --reader-card-edge: 14px;
+    --reader-card-height: 128px;
+    --reader-card-radius: 18px;
+    --reader-handle-width: 45px;
+    --reader-handle-height: 3px;
+    --reader-handle-color: #d9d9d9;
+    --reader-label-color: #686868;
+    --reader-card-title: 640 clamp(1.375rem, 5.97vw, 1.625rem)/1.25
+      var(--font-sans);
+    --reader-card-summary: 460 0.875rem/1.45 var(--font-sans);
+    --reader-card-meta: 450 0.8125rem/1.4 var(--font-sans);
+    --reader-strip-gap: 5px;
+    --reader-hero-top: clamp(var(--space-8), 9vw, var(--space-10));
+    --reader-hero-gutter: clamp(var(--space-3), 4.45vw, var(--space-10));
   }
 }

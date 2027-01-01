@@ -1,10 +1,16 @@
+import { splitBrief, eventBrief } from './story/records.js'
+import { mountContents } from './story/contents.js'
+import { InstagramText } from './story/instagram.js'
+import { originalOf } from '../room-stories.js'
+import { visitorMobileQuery } from '../exploration.js'
 import { StoryArticle, mountPhotos } from './story/article.js'
-import { storyPhotos, storyPoster } from './story/photos.js'
+import { storyCover, storyPhotos, storyPoster } from './story/photos.js'
 import { el } from './dom.js'
 import { Icon } from './icon.js'
 import { Button, IconButton } from './button.js'
 
-const phone = matchMedia('(max-width: 760px)')
+const phone = matchMedia(visitorMobileQuery)
+const hasPhotos = (page) => Boolean(page && storyPhotos(page).length)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const control = (name, icon, click) =>
   IconButton({ label: name, icon, variant: 'ghost', onClick: click })
@@ -27,26 +33,44 @@ export function OverviewButton(onClick, preview = false) {
   }
 }
 
-const hasPhotos = (page) => Boolean(page?.date && storyPhotos(page).length)
-
 function eventMeta(page) {
-  if (!page?.date) return null
+  const date = page?.date?.trim()
+  const venue = page?.venue?.trim()
+  if (!date && !venue) return null
   return el(
     'span',
     { class: 'tour-meta' },
-    el('time', { datetime: page.date.replaceAll('.', '-') }, page.date),
-    page.venue && el('span', {}, page.venue),
+    date && el('time', { datetime: date.replaceAll('.', '-') }, date),
+    venue && el('span', {}, venue),
   )
 }
 
-// Keep native scrolling in charge of momentum. The dot follows the track
-// continuously, while room selection changes only at a card midpoint.
+// Both stops use the same travel, easing and frame clock as the camera.
+const roomThreshold = 35
+function glideRoom(distance, paint, done) {
+  const start = performance.now()
+  let frame
+  function tick(now) {
+    const t = Math.max(0, Math.min(1, (now - start) / 280))
+    const remaining = (1 - t) ** 3
+    if (remaining * Math.abs(distance) < 1) {
+      paint(1)
+      done()
+    } else {
+      paint(1 - remaining)
+      frame = requestAnimationFrame(tick)
+    }
+  }
+  frame = requestAnimationFrame(tick)
+  return () => cancelAnimationFrame(frame)
+}
+
 export function RoomDeck({
   rooms,
   select,
   open,
-  reset,
   reader,
+  followRoom,
   draft = false,
 }) {
   let index = 0,
@@ -54,6 +78,7 @@ export function RoomDeck({
     followingRail = false,
     goal = null
   const rail = el('div', { class: 'tour-rail' })
+  if (reader) rail.classList.add('tour-rail--swipe')
   const dots = el('div', { class: 'tour-dots', 'aria-label': '공간 선택' })
   const number = el('span', { 'aria-live': 'polite' })
   const prev = control('이전 공간', 'arrow-left', () => step(-1))
@@ -79,9 +104,11 @@ export function RoomDeck({
     select(rooms[i].id)
   }
   function advance(i = index) {
-    const page = rooms[i]?.pages[0]
+    return openPage(rooms[i]?.pages[0])
+  }
+  function openPage(page) {
     if (!page) return false
-    open(page, reader && hasPhotos(page) ? 1 : 2)
+    open(page, reader && phone.matches && hasPhotos(page) ? 1 : 2)
     return true
   }
   function paintDots(progress) {
@@ -93,16 +120,73 @@ export function RoomDeck({
       node.setAttribute('aria-current', String(i === nearest)),
     )
   }
-  let scrollFrame = 0
+  // The native rail ends at the first and last cards. Show the opposite
+  // card beside it during a wrap, without changing its scroll range.
+  let edge, stopGlide
+  function removeEdge() {
+    rail.style.removeProperty('transform')
+    edge.node.remove()
+    edge = null
+  }
+  function pullEdge(from, dx, step) {
+    const last = rooms.length - 1
+    const wrap =
+      last > 0 && ((from === 0 && dx > 0) || (from === last && dx < 0))
+    if (!wrap) {
+      if (edge) removeEdge()
+      return false
+    }
+    if (!edge) {
+      rail.scrollLeft = from * step
+      trackScroll()
+      const to = from === 0 ? last : 0
+      const node = rail.children[to].cloneNode(true)
+      node.inert = true
+      node.classList.add('tour-edge')
+      deck.append(node)
+      edge = { from, to, node, offset: Math.sign(dx) * step }
+    }
+    moveEdge(Math.min(1, Math.abs(dx) / step))
+    return true
+  }
+  function moveEdge(t) {
+    const { from, to, offset, node } = edge
+    edge.progress = t
+    rail.style.transform = 'translateX(' + offset * t + 'px)'
+    node.style.transform = 'translateX(' + offset * (t - 1) + 'px)'
+    paintDots(t < 0.5 ? from : to)
+    followRoom?.(rooms[from].id, rooms[to].id, t)
+  }
+  function settleEdge(commit) {
+    const { offset, progress, to } = edge
+    const delta = Number(commit) - progress
+    const finish = () => {
+      stopGlide = null
+      moveEdge(Number(commit))
+      if (commit) select(rooms[to].id, { instant: true })
+      removeEdge()
+      rail.style.removeProperty('scroll-snap-type')
+    }
+    const stop = glideRoom(
+      delta * offset,
+      (t) => moveEdge(progress + delta * t),
+      finish,
+    )
+    stopGlide = () => {
+      stop()
+      finish()
+    }
+  }
   function cancelAlign() {
-    cancelAnimationFrame(scrollFrame)
-    scrollFrame = 0
+    stopGlide?.()
+    stopGlide = null
     rail.style.removeProperty('scroll-snap-type')
     goal = null
   }
   function align(instant) {
-    cancelAlign()
     if (!rail.children[index] || followingRail) return
+    stopGlide?.()
+    stopGlide = null
     // All cards have the same width, with symmetric padding at the ends.
     const range = rail.scrollWidth - rail.clientWidth
     const left = (range * index) / Math.max(1, rooms.length - 1)
@@ -112,31 +196,28 @@ export function RoomDeck({
     if (jump) paintDots(index)
     if (jump || !phone.matches) {
       rail.scrollTo({ left, behavior: jump ? 'instant' : 'smooth' })
+      rail.style.removeProperty('scroll-snap-type')
       return
     }
-    // Only drive button navigation. A touch immediately returns scrolling
-    // to WebKit, with its normal momentum and snap points.
-    const start = performance.now(),
-      from = rail.scrollLeft
+    const from = rail.scrollLeft
+    const step = range / (rooms.length - 1)
+    const adjacent = Math.abs(left - from) <= step + 1
     rail.style.scrollSnapType = 'none'
-    function advanceRail(now) {
-      const t = Math.max(0, Math.min(1, (now - start) / 260))
-      // Finish on the same frame that scrollLeft rounds to the target.
-      // Otherwise focus/scrollIntoView can center a button independently
-      // and restoring snap on pointerdown moves it out from under the tap.
-      const remaining = (left - from) * (1 - t) ** 3
-      if (Math.abs(remaining) > 1) {
-        rail.scrollLeft = left - remaining
-        scrollFrame = requestAnimationFrame(advanceRail)
-      } else {
-        rail.scrollLeft = left
-        scrollFrame = 0
-        rail.style.removeProperty('scroll-snap-type')
-        paintDots(index)
-        goal = null
-      }
+    const paint = (t) => {
+      rail.scrollLeft = from + (left - from) * t
+      const progress = t === 1 ? index : rail.scrollLeft / step
+      paintDots(progress)
+      if (adjacent) followTrack(progress)
     }
-    scrollFrame = requestAnimationFrame(advanceRail)
+    paint(0)
+    stopGlide = glideRoom(left - from, paint, cancelAlign)
+  }
+  function followTrack(progress) {
+    if (!followRoom || !phone.matches || reader?.visible || rooms.length < 2)
+      return
+    const p = Math.max(0, Math.min(rooms.length - 1, progress))
+    const i = Math.min(Math.floor(p), rooms.length - 2)
+    followRoom(rooms[i].id, rooms[i + 1].id, p - i)
   }
   function sync(id, instant = false) {
     index = Math.max(
@@ -147,9 +228,10 @@ export function RoomDeck({
     Array.from(rail.children).forEach((card, i) => {
       card.inert = i !== index
     })
-    align(instant)
+    align(instant || reader?.visible || !!edge)
   }
   function trackScroll() {
+    if (edge) return
     const range = rail.scrollWidth - rail.clientWidth
     if (range <= 0 || rooms.length < 2) return
     const x = Math.max(0, Math.min(range, rail.scrollLeft))
@@ -157,7 +239,7 @@ export function RoomDeck({
     paintDots(progress)
     // Dot and pin clicks already selected their final destination. Ignore
     // the rooms the browser scrolls through on the way there.
-    if (scrollFrame) return
+    if (stopGlide) return
     if (goal !== null) {
       if (Math.abs(x - goal) < 1) goal = null
       return
@@ -177,8 +259,12 @@ export function RoomDeck({
   rooms.forEach((room, i) => {
     const page = room.pages[0]
     const title = room.title || page?.title || room.label
-    const preview = Boolean(reader && hasPhotos(page))
-    const card = el('article', { class: 'tour-card', 'data-room': room.id })
+    const preview = reader && hasPhotos(page)
+    const card = el('article', {
+      class: 'tour-card',
+      'data-room': room.id,
+      'data-story': page?.id ?? '',
+    })
     const action = preview ? '사진 보기' : page ? '글 읽기' : '공간으로 이동'
     const copy = el(
       'button',
@@ -188,7 +274,7 @@ export function RoomDeck({
         'aria-label': action + ' · ' + title,
         onclick: () => (page ? advance(i) : choose(i)),
       },
-      el('span', { class: 'tour-handle' }),
+      page && el('span', { class: 'tour-handle' }),
       el('strong', {}, title),
       el(
         'span',
@@ -215,26 +301,12 @@ export function RoomDeck({
         }),
         el('span', {}, '사진 ' + photos.length),
       )
-      card.append(
-        el(
-          'div',
-          { class: 'tour-actions' },
-          Button({
-            label: '글 읽기',
-            iconEnd: 'external',
-            size: 'sm',
-            variant: 'ghost',
-            className: 'tour-skip',
-            onClick: () => open(page, 2),
-          }),
-        ),
-      )
     }
     for (const item of room.pages.slice(1))
       card.append(
         el(
           'button',
-          { type: 'button', class: 'tour-more', onclick: () => open(item, 2) },
+          { type: 'button', class: 'tour-more', onclick: () => openPage(item) },
           item.title,
         ),
       )
@@ -247,58 +319,90 @@ export function RoomDeck({
       }),
     )
   })
-  let lifting = false,
-    startedAt = 0
+  // Native scroll snapping can undo a deliberate short swipe. For the
+  // visitor deck, follow one pointer and commit at most one adjacent room.
+  // Wheel/trackpad scrolling and the Studio deck keep native scrolling.
   let start = null,
     suppress = false
   rail.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0) return
     suppress = false
-    startedAt = performance.now()
-    start = { x: e.clientX, y: e.clientY }
+    const mobileReader = reader && phone.matches
+    if (!mobileReader && e.pointerType !== 'mouse') return
+    start = {
+      mobileReader,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      time: performance.now(),
+      left: rail.scrollLeft,
+      index,
+    }
   })
   rail.addEventListener('pointermove', (e) => {
-    if (!start || !e.isPrimary || !phone.matches || !reader) return
+    if (!start?.mobileReader || start.id !== e.pointerId) return
+    const dx = e.clientX - start.x
     const dy = start.y - e.clientY
-    if (!lifting) {
-      if (dy < 8 || dy < Math.abs(e.clientX - start.x)) return
-      const page = rooms[index]?.pages[0]
-      if (!hasPhotos(page)) return
+    if (!start.axis) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return
+      suppress = true
+      const horizontal = Math.abs(dx) > Math.abs(dy)
+      if (!horizontal && (dy <= 0 || !hasPhotos(rooms[index]?.pages[0]))) {
+        start = null
+        return
+      }
       rail.setPointerCapture(e.pointerId)
-      suppress = lifting = true
-      open(page, 1, true, true)
+      start.axis = horizontal ? 'x' : 'y'
+      if (horizontal) rail.style.scrollSnapType = 'none'
+      else open(rooms[index].pages[0], 1, true, true)
     }
-    reader.pull(dy)
+    if (start.axis === 'x') {
+      if (reduced.matches) return
+      const step =
+        (rail.scrollWidth - rail.clientWidth) / Math.max(1, rooms.length - 1)
+      if (step && pullEdge(start.index, dx, step)) return
+      rail.scrollLeft = start.left - Math.max(-step, Math.min(step, dx))
+      trackScroll()
+      if (step) followTrack(rail.scrollLeft / step)
+    } else reader.pull(dy)
   })
-  rail.addEventListener('pointercancel', () => {
-    if (lifting) reader.release(0, true)
-    lifting = false
+  function finishDrag(e) {
+    // A touch starts with implicit capture on the tapped child. Handing
+    // capture to the rail also emits a bubbling loss from that child.
+    if (e.type === 'lostpointercapture' && e.target !== rail) return
+    if (!start || start.id !== e.pointerId) return
+    const drag = start
     start = null
-  })
-  rail.addEventListener('pointerup', (e) => {
-    if (!start) return
-    const dx = e.clientX - start.x,
-      dy = e.clientY - start.y
-    start = null
-    if (lifting) {
-      lifting = false
-      reader.release(-dy, false, performance.now() - startedAt)
+    const cancel = e.type !== 'pointerup'
+    const dx = e.clientX - drag.x
+    if (!drag.mobileReader) {
+      // Studio uses native touch scrolling and discrete mouse swipes.
+      const dy = e.clientY - drag.y
+      if (cancel || Math.max(Math.abs(dx), Math.abs(dy)) < 12) return
+      suppress = true
+      if (Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1)
       return
     }
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return
-    suppress = true
-    if (Math.abs(dx) > Math.abs(dy)) {
-      if (e.pointerType === 'mouse') step(dx < 0 ? 1 : -1)
+    if (!drag.axis) return
+    const elapsed = performance.now() - drag.time
+    if (drag.axis === 'y') {
+      reader.release(drag.y - e.clientY, cancel, elapsed)
       return
     }
-    const page = rooms[index]?.pages[0]
-    if (page && dy < -22) open(page, dy < -145 || !hasPhotos(page) ? 2 : 1)
-    else if (dy > 40) reset()
-  })
+    const moved = !cancel && Math.abs(dx) >= roomThreshold
+    if (edge) return settleEdge(moved && dx * edge.offset > 0)
+    const target = drag.index + (moved ? -Math.sign(dx) : 0)
+    if (!rooms.length) return
+    const next = (target + rooms.length) % rooms.length
+    if (next === index) align(false)
+    else choose(next)
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    rail.addEventListener(type, finishDrag)
   rail.addEventListener(
     'click',
     (e) => {
-      if (suppress) {
+      if (suppress && e.detail) {
         e.preventDefault()
         e.stopPropagation()
         suppress = false
@@ -325,27 +429,98 @@ export function RoomDeck({
 
 /** A page written in the studio, as the nodes visitors read. */
 export function StoryText(page, options) {
+  if (page.emptyRoom)
+    return [
+      el(
+        'div',
+        { class: 'story-empty-room' },
+        el('span', {}, '공간 소개'),
+        el('h2', {}, page.title),
+        page.summary && el('p', {}, page.summary),
+        page.body && el('p', { class: 'story-copy' }, page.body),
+      ),
+    ]
+  const posts = InstagramText(page, options)
+  if (posts) return posts
   const poster = storyPoster(page, options)
+  const cover = page.article?.cover && storyCover(page, options)
+  const photos = storyPhotos(page, options).filter((m) => m.display !== cover)
   const photo = (src, alt) =>
     el('img', { class: 'story-photo', src, alt, loading: 'lazy' })
   return [
-    el('h2', {}, page.title),
-    el('p', {}, page.summary),
-    poster && photo(poster, page.title + ' 포스터'),
-    el('p', { class: 'story-copy' }, page.body),
-    ...storyPhotos(page, options).map((m, index) =>
-      photo(m.display, page.title + ' 사진 ' + (index + 1)),
-    ),
-    page.url &&
+    el(
+      'figure',
+      { class: 'article-hero' },
+      cover &&
+        el('img', {
+          class: 'article-cover',
+          src: cover,
+          alt: page.title + ' 대표 이미지',
+        }),
       el(
-        'a',
-        { href: page.url, target: '_blank', rel: 'noopener' },
-        '원문 보기 ↗',
+        'figcaption',
+        { class: 'poster-caption' },
+        el('strong', {}, page.title),
       ),
-  ].filter(Boolean)
+    ),
+    el(
+      'div',
+      { class: 'detail-body' },
+      (page.summary || page.body) &&
+        el(
+          'section',
+          { id: 'project-intro' },
+          page.summary && el('p', {}, page.summary),
+          page.body && el('p', { class: 'story-copy' }, page.body),
+        ),
+      (poster || photos.length > 0) &&
+        el(
+          'section',
+          { id: 'project-media' },
+          el('h2', {}, '사진'),
+          poster && photo(poster, page.title + ' 포스터'),
+          photos.map((m, i) =>
+            photo(m.display, page.title + ' 사진 ' + (i + 1)),
+          ),
+        ),
+      page.url &&
+        el(
+          'section',
+          { id: 'project-sources', class: 'source-list' },
+          el('h2', {}, '출처'),
+          el(
+            'a',
+            { href: page.url, target: '_blank', rel: 'noopener' },
+            '원문 보기 ↗',
+          ),
+        ),
+    ),
+  ]
 }
 
-export function StoryPanel({ dismiss, insets, draft = false }) {
+export function StoryReader(root, record, options) {
+  if (record.article?.record) return StoryArticle(root, record, options)
+  const brief = splitBrief(record)
+  const { page } = brief
+  let dispose
+  if (originalOf(page.id)) dispose = StoryArticle(root, page, options)
+  else {
+    root.append(...StoryText(page, options))
+    dispose = mountContents(root)
+  }
+  if (brief.purpose)
+    root.querySelector('#project-intro')?.prepend(eventBrief(brief))
+  return dispose
+}
+
+export function StoryPanel({
+  dismiss,
+  insets,
+  adjacentPage,
+  openPreview,
+  followRoom,
+  draft = false,
+}) {
   const content = el('article', { id: 'detail-content', tabindex: 0 })
   const handle = el(
     'button',
@@ -355,72 +530,70 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
       'aria-label': '패널 높이 변경',
       onclick: (e) => {
         if (e.detail && performance.now() < suppressHandleUntil) return
-        if (hasPhotos(currentPage)) snap(level === 1 ? 2 : 1)
+        if (hasPreview) snap(level === 1 ? 2 : 1)
         else dismiss()
       },
     },
     el('span'),
   )
   const close = control('글 닫기', 'close', dismiss)
+  const back = Button({
+    label: '목록으로',
+    icon: 'arrow-left',
+    variant: 'ghost',
+    className: 'reader-back',
+    onClick: dismiss,
+  })
   const summary = el('div', { class: 'reader-summary' })
   const photos = el('div', { class: 'reader-photos' })
-  const photoNav = el(
-    'div',
-    { class: 'reader-photo-nav' },
-    control('이전 사진', 'arrow-left', () => gallery?.step(-1)),
-    control('다음 사진', 'arrow-right', () => gallery?.step(1)),
-  )
-  const more = el(
-    'button',
-    {
-      type: 'button',
-      class: 'reader-more',
-      'aria-keyshortcuts': 'E',
-      onclick: () => snap(2),
-    },
-    '글 읽기',
-    Icon('arrow-right', 'sm'),
-  )
-  const intro = el(
-    'div',
-    { class: 'reader-intro' },
-    summary,
-    photos,
-    el('div', { class: 'reader-footer' }, photoNav, more),
-  )
-  const panel = el(
-    'dialog',
-    { id: 'detail' },
-    el('div', { class: 'reader-head' }, handle, close),
-    content,
-  )
+  const intro = el('div', { class: 'reader-intro' }, summary, photos)
+  const head = el('div', { class: 'reader-head' }, back, handle, close)
+  const panel = el('dialog', { id: 'detail' }, head, content)
   document.body.append(panel)
   let suppressHandleUntil = 0,
     visitedPhotos = false,
-    animation,
     level = 0,
     dispose,
-    gesture
+    gesture,
+    hasPreview = false
   // Keep the selected card itself. A slot of identical size holds the
   // scroll-snap position while that node belongs to the modal top layer.
-  let card, slot, opening, closing, gallery, restoreFocus, currentPage
+  let card, slot, closing, gallery, restoreFocus
   function dock() {
     if (!slot) return
     const button = card.querySelector('.tour-info')
     button.setAttribute('aria-label', button.dataset.action)
     if (button.hasAttribute('aria-keyshortcuts')) button.title = '사진 보기 (E)'
     delete button.dataset.action
-    const actions = card.querySelector('.tour-actions')
-    if (actions) actions.inert = false
+    // Another room may have become active while this sheet was settling.
+    card.inert = slot.inert
     slot.replaceWith(card)
-    card = slot = dockRect = null
+    card = slot = null
+  }
+  function deckCard(page) {
+    return Array.from(
+      document.querySelectorAll('.tour-rail > .tour-card'),
+    ).find(
+      (node) =>
+        node.dataset.room === page.room && node.dataset.story === page.id,
+    )
+  }
+  function noPhotos(page) {
+    return el(
+      'p',
+      { class: 'reader-no-photos' },
+      page.emptyRoom
+        ? '아직 등록된 행사가 없습니다.'
+        : '아직 등록된 사진이 없습니다.',
+    )
   }
   function lift(page) {
     dock()
     summary.replaceChildren()
-    card = Array.from(
-      document.querySelectorAll('.tour-rail > .tour-card'),
-    ).find((node) => node.dataset.room === page.room && !node.inert)
+    delete panel.dataset.previous
+    delete panel.dataset.next
+    card = deckCard(page)
+    if (card?.inert) card = null
     if (!card) {
       summary.append(
         el(
@@ -434,15 +607,16 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
       return
     }
     const button = card.querySelector('.tour-info')
+    if (panel.open) restoreFocus = button
     button.dataset.action = button.getAttribute('aria-label')
     button.removeAttribute('title')
-    const actions = card.querySelector('.tour-actions')
-    if (actions) actions.inert = true
-    button.setAttribute('aria-label', '글 읽기 · ' + page.title)
+    button.setAttribute('aria-label', '상세 보기 · ' + page.title)
     const rect = card.getBoundingClientRect()
     slot = el('div', { class: 'tour-card', 'aria-hidden': 'true' })
     slot.dataset.room = page.room
-    slot.style.height = rect.height + 'px'
+    slot.style.height = rect.height ? rect.height + 'px' : ''
+    if (card.previousElementSibling) panel.dataset.previous = ''
+    if (card.nextElementSibling) panel.dataset.next = ''
     card.replaceWith(slot)
     summary.append(card)
   }
@@ -451,41 +625,148 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     (e) => {
       e.preventDefault()
       e.stopPropagation()
-      snap(2)
+      if (!e.detail || performance.now() >= suppressHandleUntil) snap(2)
     },
     true,
   )
-  function position(n) {
-    return n === 2 ? 0.94 : Math.min(0.76, Math.max(0.52, 370 / innerHeight))
+  // The card floats over the map at both lower stops. Only the article
+  // reaches the screen edges. The top edge always follows the finger.
+  let amount = 0,
+    settling = 0,
+    base = 0,
+    mid = 0
+  const position = (n) => (n === 2 ? 1 : mid)
+  // Keep the original slide in its scrolling track so a touch starting
+  // on the image keeps its target even when the sheet reverses direction.
+  let transfer = null,
+    origin,
+    directCover = false,
+    undoCover = null
+  function returnImage() {
+    if (!transfer) return
+    transfer.remove()
+    origin.style.visibility = ''
+    panel.classList.remove('transferring')
+    transfer = null
   }
-  // The same physical top edge drives the card, photo strip and article.
-  // Cache the anchor during the drag so each move only writes styles.
-  let dockRect,
-    amount = 0,
-    settling = 0
-  function base() {
-    return dockRect ? 1 - dockRect.top / innerHeight : 0.12
+  function resetPhoto() {
+    returnImage()
+    origin = undefined
+    directCover = false
+    undoCover?.()
+    undoCover = null
+  }
+  function sharePhoto(progress) {
+    if (!phone.matches || !gallery || !hasPreview) return
+    // Both directions use the same slide and the same geometry. Do not
+    // undo a selection while a finger can still reverse a downward pull.
+    if (closing) return
+    if (progress === 0) {
+      if (level !== 2) resetPhoto()
+      else returnImage()
+      return
+    }
+    if (!visitedPhotos && !gesture?.moving && !transfer) return
+    if (!transfer && (progress < 1 || origin === undefined)) {
+      const hero = content.querySelector('.article-cover')
+      if (!hero) return
+      if (origin === undefined)
+        origin = gallery.anchor(directCover ? hero.src : undefined)
+      const image = origin
+      if (!image) return
+      const button = image.parentElement
+      const strip = button.parentElement
+      const from = button.getBoundingClientRect()
+      const bounds = strip.getBoundingClientRect()
+      if (!from.width) return
+      if (!undoCover && !directCover) {
+        // Only the current reading session changes. A direct URL and Studio
+        // keep the original cover. Keep uploaded photos available exactly once.
+        const original = hero.cloneNode()
+        const match = Array.from(content.querySelectorAll('.story-photo')).find(
+          (n) => n.src === image.src,
+        )
+        const saved = match?.cloneNode()
+        function assign(node, src, alt, width, height) {
+          node.src = src
+          node.alt = alt
+          if (width && height) {
+            node.width = width
+            node.height = height
+          }
+          const link = node.closest('a')
+          if (link) {
+            link.href = src
+            link.setAttribute('aria-label', alt + ' 새 창에서 크게 보기')
+          } else
+            node
+              .closest('button')
+              ?.setAttribute('aria-label', alt + ' 크게 보기')
+        }
+        const restore = (node, snapshot) =>
+          assign(
+            node,
+            snapshot.src,
+            snapshot.alt,
+            snapshot.getAttribute('width'),
+            snapshot.getAttribute('height'),
+          )
+        if (match)
+          assign(
+            match,
+            hero.src,
+            hero.alt,
+            hero.naturalWidth,
+            hero.naturalHeight,
+          )
+        assign(hero, image.src, image.alt)
+        undoCover = () => {
+          restore(hero, original)
+          if (match) restore(match, saved)
+        }
+      }
+      if (
+        progress < 1 &&
+        image.complete &&
+        image.naturalWidth &&
+        !reduced.matches
+      ) {
+        transfer = image.cloneNode()
+        transfer.loading = 'eager'
+        transfer.setAttribute('aria-hidden', 'true')
+        image.style.visibility = 'hidden'
+        for (const [key, n] of Object.entries({
+          x: from.left - bounds.left,
+          w: from.width,
+          h: from.height,
+        }))
+          transfer.style.setProperty('--from-' + key, n + 'px')
+        transfer.className = 'reader-transfer'
+        panel.classList.add('transferring')
+        panel.append(transfer)
+      }
+    }
+    if (progress === 1) returnImage()
   }
   function place(value) {
-    const mid = position(1)
-    amount = Math.max(base(), Math.min(position(2), value))
-    const progress = Math.min(
-      1,
-      (amount - base()) / Math.max(0.01, mid - base()),
-    )
+    amount = Math.max(base, Math.min(position(2), value))
+    const lift = Math.min(1, (amount - base) / Math.max(0.01, mid - base))
     const story = Math.max(0, (amount - mid) / (position(2) - mid))
+    sharePhoto(story)
     panel.style.setProperty('--open', amount)
-    panel.style.setProperty('--lift', progress)
+    panel.style.setProperty('--lift', lift)
     panel.style.setProperty('--story', story)
   }
   function measure() {
-    dockRect = slot?.getBoundingClientRect()
-    panel.style.setProperty('--dock-x', (dockRect?.left ?? 0) + 'px')
-    panel.style.setProperty(
-      '--dock-y',
-      (dockRect ? innerHeight - dockRect.bottom : 0) + 'px',
-    )
-    panel.style.setProperty('--mid-height', position(1) * innerHeight + 'px')
+    if (!phone.matches) return
+    const dock = slot?.getBoundingClientRect()
+    // Resolve device safe area once on open / resize, never while dragging.
+    const gap = dock?.height ? innerHeight - dock.bottom : 14
+    base = Math.min(0.62, ((dock?.height || 128) + gap) / innerHeight)
+    // The preview adds a 16px position indicator below the 154px photo strip.
+    mid = Math.min(0.76, Math.max(base + 0.08, (281 + gap + 6) / innerHeight))
+    panel.style.setProperty('--dock-y', gap + 'px')
+    panel.style.setProperty('--mid-height', mid * innerHeight - gap - 6 + 'px')
   }
   function settle(target, instant = false, done) {
     cancelAnimationFrame(settling)
@@ -501,22 +782,35 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
       return
     }
     const start = performance.now()
+    // CSS minification may express the same time in seconds.
+    const time = getComputedStyle(panel)
+      .getPropertyValue(
+        target === 1 || from > mid ? '--duration-photo' : '--duration-reader',
+      )
+      .trim()
+    // A nearly completed pull needs only a short landing after release.
+    const remaining = Math.min(1, Math.abs(target - from) / (1 - mid))
     const duration =
-      parseFloat(
-        getComputedStyle(panel).getPropertyValue('--duration-reader'),
-      ) || 0
+      (parseFloat(time) || 0) *
+      (time.endsWith('ms') ? 1 : 1000) *
+      (from > mid && from < 1 ? Math.sqrt(remaining) : 1)
+    // A tap plays one reversible timeline. A finger release already has
+    // momentum, so it decelerates over just the remaining distance.
+    const fullPhotoStep =
+      (from === mid && target === 1) || (from === 1 && target === mid)
     function frame(now) {
       const t = duration
         ? Math.min(1, Math.max(0, (now - start) / duration))
         : 1
-      place(target + (from - target) * (1 - t) ** 3)
+      const progress = fullPhotoStep ? t * t * (3 - 2 * t) : 1 - (1 - t) ** 3
+      place(t === 1 ? target : from + (target - from) * progress)
       if (t < 1) settling = requestAnimationFrame(frame)
       else done?.()
     }
     settling = requestAnimationFrame(frame)
   }
   function pull(dy) {
-    place(base() + dy / innerHeight)
+    place(Math.min(mid, base + dy / innerHeight))
   }
   // A short deliberate flick advances one stop. A slow nudge springs back.
   function committed(distance, elapsed, span) {
@@ -529,82 +823,48 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
   }
   function release(dy, cancel = false, elapsed = 0) {
     panel.classList.remove('dragging')
-    if (cancel || dy <= 0 || !committed(dy, elapsed, position(1) - base()))
+    if (cancel || dy <= 0 || !committed(dy, elapsed, position(1) - base))
       dismiss()
-    else
-      snap(
-        !hasPhotos(currentPage) || amount > (position(1) + position(2)) / 2
-          ? 2
-          : 1,
-      )
+    else snap(1)
   }
   function syncBody() {
+    intro.inert = level !== 1
     for (const node of content.children)
       if (node !== intro) node.inert = level === 1
   }
-  // Animate the dialog's visual bounds without reflowing the 3D scene.
-  function morph(from, to, reverse = false) {
-    animation?.cancel()
-    if (reduced.matches || !from?.width || !to.width) return
-    const style = getComputedStyle(panel)
-    animation = panel.animate(
-      [
-        {
-          transform: `translate(${from.left - to.left}px,${from.top - to.top}px)`,
-          clipPath: `inset(0 ${Math.max(0, to.width - from.width)}px ${Math.max(0, to.height - from.height)}px 0 round var(--radius-2xl))`,
-          opacity: from.height > to.height ? 0.3 : 1,
-        },
-        {
-          transform: 'translate(0,0)',
-          clipPath: 'inset(0 round 0px)',
-          opacity: 1,
-        },
-      ],
-      {
-        duration: parseFloat(style.getPropertyValue('--duration-reader')),
-        easing: style.getPropertyValue('--ease-out').trim(),
-        direction: reverse ? 'reverse' : 'normal',
-        fill: reverse ? 'forwards' : 'none',
-      },
-    )
-    return animation
-  }
   function snap(n, instant = false) {
+    clearSlide()
     const desktop = !phone.matches
-    const previous = level
-    const source = previous ? panel : n === 1 && slot?.closest('.tour-deck')
-    const from =
-      desktop && !instant && previous !== n && source
-        ? source.getBoundingClientRect()
-        : null
-    animation?.cancel()
+    if (desktop) resetPhoto()
+    if (desktop || !hasPreview) n = 2
     if (n === 1) visitedPhotos = true
+    if (level !== n || n === 1) content.scrollTop = 0
     level = n
-    if (previous !== n || n === 1) content.scrollTop = 0
-    const ratio = position(n)
     if (instant) measure()
-    settle(ratio, instant)
-    more.hidden = desktop && n === 2
-    more.inert = n === 2
+    settle(position(n), instant)
     syncBody()
+    // A button on the previous stop may have become inert, leaving Escape
+    // addressed to the document instead of this sheet.
+    if (
+      !desktop &&
+      (!panel.contains(document.activeElement) ||
+        document.activeElement.closest('[inert]'))
+    )
+      content.focus({ preventScroll: true })
     panel.dataset.level = n
-    close.setAttribute('aria-label', n === 1 ? '사진 닫기' : '글 닫기')
-    panel.classList.toggle('direct', desktop && !visitedPhotos && n === 2)
-    if (desktop && n === 1) {
-      const box = panel.getBoundingClientRect()
-      insets(
-        0,
-        Math.min(0.72, (innerHeight - box.top) / innerHeight),
-        instant,
-        true,
-      )
-    } else if (desktop) insets(panel.offsetWidth / innerWidth, 0, instant)
-    else insets(0, n === 1 ? ratio : 0.16, instant, n === 1)
-    if (from) morph(from, panel.getBoundingClientRect())
-    if (desktop && !instant) close.focus({ preventScroll: true })
-    if (n === 2) dispose?.startMedia()
+    const label = n === 1 ? '사진 닫기' : '글 닫기'
+    close.setAttribute('aria-label', label)
+    close.title = label
+    handle.setAttribute(
+      'aria-label',
+      n === 1 ? '상세 보기' : hasPreview ? '사진으로 돌아가기' : '글 닫기',
+    )
+    if (desktop) insets(panel.offsetWidth / innerWidth, 0, instant)
+    else insets(0, n === 1 ? mid : 0.16, instant, n === 1)
+    if (n === 2) dispose?.startMedia?.()
   }
   function begin(y, x, top = content.scrollTop) {
+    if (landing) clearSlide()
     if (!closing) gesture = { x, y, top, time: performance.now() }
   }
   function move(y, x) {
@@ -625,7 +885,8 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
       gesture.moving = true
       panel.classList.add('dragging')
     }
-    place(gesture.from - dy / innerHeight)
+    const minimum = level === 2 && hasPreview ? mid : base
+    place(Math.max(minimum, gesture.from - dy / innerHeight))
     return true
   }
   function end(y, cancel = false) {
@@ -635,34 +896,146 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     panel.classList.remove('dragging')
     const dy = drag.y - y
     const span =
-      level === 1 && dy < 0 ? position(1) - base() : position(2) - position(1)
+      level === 1 && dy < 0 ? position(1) - base : position(2) - position(1)
     if (cancel || !committed(dy, performance.now() - drag.time, span))
       return snap(level)
-    if (
-      dy < 0 &&
-      (!hasPhotos(currentPage) ||
-        level === 1 ||
-        amount < (base() + position(1)) / 2)
-    )
-      dismiss()
+    if (dy < 0 && (!hasPreview || level === 1)) dismiss()
     else snap(dy > 0 ? 2 : 1)
   }
-  handle.onpointerdown = (e) => {
-    begin(e.clientY, e.clientX, 0)
-    handle.setPointerCapture(e.pointerId)
+  // The dialog is the moving card. Put the other card in its top layer,
+  // outside its rounded edge, so a single transform keeps the gutter fixed.
+  let neighbor, landing
+  function clearSlide() {
+    landing?.()
+    landing = null
+    panel.style.removeProperty('transform')
+    neighbor?.dispose?.()
+    neighbor?.node?.remove()
+    neighbor = null
   }
-  handle.onpointermove = (e) => move(e.clientY, e.clientX)
-  handle.onpointerup = (e) => {
-    if (gesture?.moving) {
-      // Suppress only the synthesized tap following a drag.
-      suppressHandleUntil = performance.now() + 350
+  function beside(preview, direction) {
+    const node = el(
+      'div',
+      { class: 'reader-neighbor', inert: true },
+      head.cloneNode(true),
+      preview,
+    )
+    node.style.setProperty('--side', direction)
+    panel.append(node)
+    return node
+  }
+  const translate = (x) => 'translateX(' + x + 'px)'
+  function slideTo(dx) {
+    const direction = dx < 0 ? 1 : -1
+    if (neighbor?.direction !== direction) {
+      clearSlide()
+      const page = adjacentPage?.(direction)
+      if (!page) return
+      if (reduced.matches) {
+        neighbor = { direction, page }
+        return
+      }
+      const copy = deckCard(page)?.cloneNode(true)
+      if (!copy) return
+      const title = el('div', { class: 'reader-summary' }, copy)
+      const media = el('div', { class: 'reader-photos' })
+      const node = beside(
+        el('div', { class: 'reader-intro' }, title, media),
+        direction,
+      )
+      const offset =
+        node.getBoundingClientRect().left - panel.getBoundingClientRect().left
+      neighbor = { direction, page, node, offset, from: card?.dataset.room }
+      if (hasPhotos(page))
+        neighbor.dispose = mountPhotos(media, page, { draft })
+      else title.append(noPhotos(page))
     }
-    end(e.clientY)
+    if (!neighbor.node) return
+    neighbor.x = -direction * Math.min(Math.abs(dx), Math.abs(neighbor.offset))
+    panel.style.transform = translate(neighbor.x)
+    followRoom?.(
+      neighbor.from,
+      neighbor.page.room,
+      -neighbor.x / neighbor.offset,
+    )
   }
-  handle.onpointercancel = (e) => end(e.clientY, true)
+  function landSlide(commit) {
+    if (!neighbor) return
+    const { page, direction, offset, x, node, from } = neighbor
+    if (!node || reduced.matches) {
+      clearSlide()
+      if (commit) openPreview(page)
+      return
+    }
+    // On release, make the destination the live card without changing
+    // either card's screen position. Keep the old photo scroll until it exits.
+    if (commit) {
+      const outgoing = intro.cloneNode(true)
+      const scroll = photos.querySelector('.reader-strip')?.scrollLeft
+      openPreview(page)
+      neighbor = { node: beside(outgoing, -direction) }
+      if (scroll) outgoing.querySelector('.reader-strip').scrollLeft = scroll
+    }
+    const start = commit ? x + offset : x
+    const paint = (t) => {
+      const shift = start * (1 - t)
+      panel.style.transform = translate(shift)
+      followRoom?.(from, page.room, (commit ? 1 : 0) - shift / offset)
+    }
+    paint(0)
+    const stop = glideRoom(start, paint, clearSlide)
+    landing = () => {
+      stop()
+      paint(1)
+    }
+  }
+
+  // Title and handle change rooms. Only the photo strip consumes
+  // horizontal gestures as media navigation, using native scrolling.
+  for (const node of [handle, summary]) {
+    node.onpointerdown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return
+      suppressHandleUntil = 0
+      begin(e.clientY, e.clientX, 0)
+      if (gesture) {
+        gesture.canChangeRoom = level === 1
+        node.setPointerCapture(e.pointerId)
+      }
+    }
+    node.onpointermove = (e) => {
+      if (!gesture || !e.isPrimary) return
+      const dx = e.clientX - gesture.x
+      if (
+        gesture.canChangeRoom &&
+        !gesture.moving &&
+        Math.abs(dx) > Math.max(8, Math.abs(e.clientY - gesture.y))
+      )
+        gesture.horizontal = true
+      if (gesture.horizontal) slideTo(dx)
+      else move(e.clientY, e.clientX)
+    }
+    node.onpointerup = (e) => {
+      if (!gesture || !e.isPrimary) return
+      if (gesture.moving || gesture.horizontal)
+        suppressHandleUntil = performance.now() + 350
+      if (gesture.horizontal) {
+        const dx = e.clientX - gesture.x
+        gesture = null
+        if (Math.abs(dx) >= roomThreshold) slideTo(dx)
+        landSlide(Math.abs(dx) >= roomThreshold)
+        return
+      }
+      end(e.clientY)
+    }
+    node.onpointercancel = (e) => {
+      if (gesture?.horizontal) landSlide(false)
+      end(e.clientY, true)
+    }
+  }
   content.addEventListener(
     'touchstart',
     (e) => {
+      if (summary.contains(e.target)) return
       if (e.touches.length > 1) return end(0, true)
       if (e.touches.length === 1)
         begin(e.touches[0].clientY, e.touches[0].clientX)
@@ -673,6 +1046,7 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     'touchmove',
     (e) => {
       if (
+        !summary.contains(e.target) &&
         e.touches.length === 1 &&
         move(e.touches[0].clientY, e.touches[0].clientX) &&
         e.cancelable
@@ -681,9 +1055,16 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     },
     { passive: false },
   )
-  content.addEventListener('touchend', (e) => end(e.changedTouches[0].clientY))
+  content.addEventListener('touchend', (e) => {
+    if (!summary.contains(e.target)) end(e.changedTouches[0].clientY)
+  })
   content.addEventListener('touchcancel', () => end(0, true))
   panel.onkeydown = (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+      e.preventDefault()
+      if (!closing && !e.repeat) cancelReader()
+      return
+    }
     if (
       closing ||
       e.defaultPrevented ||
@@ -704,10 +1085,19 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     e.preventDefault()
     e.stopPropagation()
   }
-  panel.oncancel = (e) => {
-    e.preventDefault()
-    if (level === 2 && visitedPhotos) snap(1)
+  function cancelReader() {
+    if (level === 2 && visitedPhotos && phone.matches) snap(1)
     else dismiss()
+  }
+  panel.oncancel = (e) => {
+    if (!e.cancelable) {
+      dismiss()
+      insets(0, 0, false)
+      finishClose()
+      return
+    }
+    e.preventDefault()
+    cancelReader()
   }
   panel.onclick = (e) => {
     const box = panel.getBoundingClientRect()
@@ -725,12 +1115,19 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
       snap(level, true)
     }
   })
-  async function show(page, n, dragging = false) {
+  function show(page, n = 2, dragging = false) {
+    clearSlide()
     if (closing) finishClose()
-    cancelAnimationFrame(opening)
+    panel.querySelector('.visitor-flying-cover')?.remove()
+    resetPhoto()
+    const withPhotos = hasPhotos(page)
+    // A room reached sideways keeps its stop even without a photo gallery.
+    hasPreview = withPhotos || (phone.matches && n === 1)
+    if (!phone.matches || !hasPreview) n = 2
     level = 0
     visitedPhotos = false
-    restoreFocus = document.activeElement
+    directCover = n === 2
+    if (!panel.open) restoreFocus = document.activeElement
     gallery?.()
     gallery = null
     photos.replaceChildren()
@@ -739,13 +1136,10 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     content.replaceChildren(el('h1', { class: 'sr-only' }, page.title))
     panel.setAttribute('aria-label', page.title)
     const first = !panel.open
-    panel.classList.remove('direct')
     panel.dataset.level = n
-    panel.classList.toggle('has-photos', hasPhotos(page))
-    currentPage = page
-    if (hasPhotos(page)) lift(page)
+    panel.classList.toggle('has-photos', hasPreview)
+    if (hasPreview) lift(page)
     else dock()
-    if (!hasPhotos(page)) n = 2
     content.prepend(intro)
     cancelAnimationFrame(settling)
     measure()
@@ -755,37 +1149,28 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
     if (first) panel.showModal()
     content.scrollTop = 0
     if (phone.matches) content.focus({ preventScroll: true })
-    else close.focus({ preventScroll: true })
+    else back.focus({ preventScroll: true })
     if (dragging) {
       visitedPhotos = true
       close.setAttribute('aria-label', '사진 닫기')
       level = 1
       panel.dataset.level = '1'
-      more.hidden = false
-      more.inert = false
-    } else if (first && phone.matches && slot && !reduced.matches) {
-      panel.getBoundingClientRect()
-      opening = requestAnimationFrame(() => snap(n))
-    } else snap(n)
-    if (page.date) {
-      if (hasPhotos(page))
-        gallery = mountPhotos(photos, page, photoNav, { draft })
-      dispose = StoryArticle(content, page, { draft })
       syncBody()
-      if (level === 2) dispose.startMedia()
-    } else {
-      content.append(...StoryText(page, { draft }))
-    }
+    } else snap(n)
+    if (withPhotos) gallery = mountPhotos(photos, page, { draft })
+    else if (hasPreview) summary.append(noPhotos(page))
+    dispose = StoryReader(content, page, { draft })
+    syncBody()
+    if (level === 2) dispose?.startMedia?.()
   }
   function finishClose() {
     cancelAnimationFrame(settling)
-    if (typeof closing === 'number') clearTimeout(closing)
-    animation?.cancel()
-    animation = null
+    panel.querySelector('.visitor-flying-cover')?.remove()
     closing = null
+    resetPhoto()
     gallery?.()
     gallery = null
-    currentPage = null
+    hasPreview = false
     dispose?.()
     dispose = null
     dock()
@@ -795,31 +1180,32 @@ export function StoryPanel({ dismiss, insets, draft = false }) {
   }
   function hide() {
     if (!panel.open || closing) return
-    cancelAnimationFrame(opening)
+    clearSlide()
     gesture = null
     panel.classList.remove('dragging')
-    insets(0, 0, false)
-    const collapse = !phone.matches && level === 1 && slot && !reduced.matches
     level = 0
-    if (collapse) {
-      const end = slot.closest('.tour-deck').getBoundingClientRect()
-      const anim = morph(end, panel.getBoundingClientRect(), true)
-      if (anim) {
-        closing = setTimeout(finishClose, anim.effect.getTiming().duration + 20)
-        return
-      }
-    }
-    if (!phone.matches || reduced.matches || !slot) return finishClose()
+    if (!phone.matches) return finishClose()
+    returnImage()
+    insets(0, 0, false)
+    if (reduced.matches || !slot) return finishClose()
     panel.dataset.level = '0'
     content.scrollTop = 0
     closing = true
-    settle(base(), false, finishClose)
+    settle(base, false, finishClose)
   }
   return {
+    panel,
+    content,
+    get level() {
+      return level
+    },
     show,
     hide,
     pull,
     release,
+    get closing() {
+      return !!closing
+    },
     get visible() {
       return panel.open
     },

@@ -1,6 +1,7 @@
 // A private seven-room seed built from the repository's own v25 visitor model.
 // Use its geometry as the editor stand-in too. No production data or Blender
 // runtime is required to test the independent web publication path.
+import path from 'node:path'
 import { readFileSync } from 'node:fs'
 import { validate } from '../server/layout.mjs'
 import { randomUUID } from 'node:crypto'
@@ -54,4 +55,45 @@ export function webModelWorld() {
     model,
     state: { draft, published, previous: null, job: null },
   }
+}
+
+export async function installWebFixture({ bytes, model, state }) {
+  const { default: sharp } = await import('sharp')
+  const { root, put, modelDir, buildDir, writeAtomic } =
+    await import('../server/world-files.mjs')
+  const { studioFile } = await import('../server/studio-asset.mjs')
+  put(path.join(modelDir('initial'), 'catalog.json'), model)
+  writeAtomic(path.join(modelDir('initial'), 'source.blend'), '')
+  // This visitor fixture lacks the editor's lighting table. Add a neutral
+  // placeholder only to the mock editor file, preserving published bytes.
+  const lut = await sharp({
+    create: { width: 1, height: 1, channels: 3, background: '#ffffff' },
+  })
+    .png()
+    .toBuffer()
+  const end = 20 + bytes.readUInt32LE(12)
+  const doc = JSON.parse(bytes.subarray(20, end))
+  doc.nodes.find((node) => node.extras?.roomId).extras.studioLighting =
+    JSON.stringify({
+      lut: lut.toString('base64'),
+      areas: [],
+      field: {},
+      ambientField: {},
+    })
+  const encoded = Buffer.from(JSON.stringify(doc))
+  const chunk = Buffer.concat([
+    encoded,
+    Buffer.alloc((4 - (encoded.length % 4)) % 4, 32),
+  ])
+  const editor = Buffer.concat([
+    bytes.subarray(0, 20),
+    chunk,
+    bytes.subarray(end),
+  ])
+  editor.writeUInt32LE(editor.length, 8)
+  editor.writeUInt32LE(chunk.length, 12)
+  writeAtomic(studioFile('initial'), editor)
+  writeAtomic(path.join(buildDir('initial'), 'world.glb'), bytes)
+
+  put(path.join(root, 'state.json'), state)
 }

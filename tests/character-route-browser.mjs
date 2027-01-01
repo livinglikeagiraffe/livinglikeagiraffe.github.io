@@ -202,13 +202,14 @@ export async function checkPublishedRoute(browser, origin, errors) {
   await page.goto(origin)
   for (const response of await ready) assert.equal(response.status(), 200)
   const canvas = page.locator('canvas').first()
-  // A room's view hides the pins of rooms beside it; the overview has all.
+  // Visitor navigation follows the Studio tour without an overview.
   const room = async (name) => {
-    await page.getByRole('button', { name: '전체 보기', exact: true }).click()
-    await page
-      .locator('.ui-pin--place')
-      .and(page.getByRole('button', { name, exact: true }))
-      .click()
+    const active = page.locator('.ui-pin--place.ui-pin--selected')
+    for (let i = 0; i < world.rooms.length; i++) {
+      await canvas.press('ArrowRight')
+      if ((await active.textContent())?.trim() === name) return
+    }
+    assert.fail('방 순서에서 찾지 못했습니다. ' + name)
   }
   // Frames keep changing while the giraffe walks and settle when it stops.
   const changing = async () => {

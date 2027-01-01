@@ -1,3 +1,7 @@
+// The tour controls and the camera must switch together on phone rotation.
+export const visitorMobileQuery =
+  '(max-width: 760px), (pointer: coarse) and (max-height: 600px) and (max-width: 1024px)'
+
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 // Seconds, not frames: a drag has the same coast on 60 Hz and 120 Hz screens.
 export class Navigation {
@@ -5,9 +9,9 @@ export class Navigation {
     this.limit = limit
     this.reset()
   }
-  reset() {
-    this.pan = [0, 0]
-    this.target = [0, 0]
+  reset(pan = [0, 0]) {
+    this.pan = [...pan]
+    this.target = [...pan]
     this.velocity = [0, 0]
     this.dragging = false
   }
@@ -63,7 +67,25 @@ export class Navigation {
   }
 }
 
-// A single screen scale for every room. Panel transitions only translate.
+// Project the full 3D bounds (including wall height) onto the two camera axes.
+export function roomProjection(size, right, up) {
+  return [right, up].map(
+    (axis) =>
+      Math.abs(axis.x) * size.x +
+      Math.abs(axis.y) * size.y +
+      Math.abs(axis.z) * size.z,
+  )
+}
+
+export function readingHeight(w, h, projection, left, bottom) {
+  const freeWidth = Math.max(1, w * (1 - left))
+  const freeHeight = Math.max(1, h * (1 - bottom))
+  return (
+    (h / 0.92) * Math.max(projection[0] / freeWidth, projection[1] / freeHeight)
+  )
+}
+
+// Browsing keeps one scale between rooms.
 export function viewHeight(width, height, roomSize, span) {
   const scale = Math.max(
     width / span[0],
@@ -73,9 +95,20 @@ export function viewHeight(width, height, roomSize, span) {
   return height / scale
 }
 
+// Even a small replacement world must stay cropped in the phone tour.
+// Keep the wider Studio preview and the desktop room scale independent.
+export function roomFrameHeight(width, height, roomSize, span, phone) {
+  const room = roomSize * (phone || width <= 760 ? 1.05 : 1.42)
+  const visible = 1.1 * viewHeight(width, height, room, span)
+  if (!phone) return visible
+  return Math.min(visible, 0.86 * Math.min((span[0] * height) / width, span[1]))
+}
+
 // Fit the authored frame between the header and the deck. Account for a
 // portrait phone's unused vertical space by centring in the free rectangle.
 export function overviewFrame(w, h, span, top, bottom) {
+  // A collapsed deck reports zero for its top edge.
+  if (bottom <= top) bottom = h
   const free = Math.max(h * 0.25, bottom - top)
   const scale = 0.96 * Math.min(w / span[0], free / span[1])
   return { half: h / (2 * scale), center: (top + bottom) / (2 * h) }
@@ -215,4 +248,26 @@ export function bindExploration(
   window.addEventListener('blur', stop, opts)
   signal.addEventListener('abort', stop, { once: true })
   return { stop }
+}
+
+// The world is centred in the free rectangle, with a margin on both axes.
+export function galleryFrame(width, height, span, inset) {
+  const available = Math.max(1, width * (1 - Math.abs(inset)))
+  const scale = 0.94 * Math.min(available / span[0], height / span[1])
+  return { half: height / (2 * scale) }
+}
+
+// An orthographic camera maps a world offset to pixels divided by half.
+// Interpolate that projected offset and scale together to avoid a curved
+// detour or an initial push into the room as the detail inset goes away.
+export function listFrame(startHalf, endHalf, t) {
+  const half = 1 / ((1 - t) / startHalf + t / endHalf)
+  return { half, remaining: ((1 - t) * half) / startHalf }
+}
+
+// Cross-room journeys are measured in viewport heights, independent of DPR.
+// Keep short moves in sync with opening the paper and cap cross-map travel.
+export function roomTravelMs(distance, startHalf, endHalf) {
+  const screens = distance / (4 * startHalf) + distance / (4 * endHalf)
+  return Math.round(300 + 180 * Math.min(1, Math.max(0, (screens - 0.55) / 1.1)))
 }

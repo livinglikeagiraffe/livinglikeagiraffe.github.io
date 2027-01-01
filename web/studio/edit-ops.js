@@ -1,3 +1,4 @@
+import { emptyRecord } from '../../shared/story-record.mjs'
 import { withWearColor } from '../../shared/wear-colors.mjs'
 // Pure layout edits shared by the studio UI and node tests. Each function
 // mutates the draft passed by EditHistory.change and never touches the scene.
@@ -399,10 +400,7 @@ export function deletePage(layout, id) {
 
 // A click area always starts linked to a page; the caller creates one first
 // when the draft has none.
-export function addSpot(
-  layout,
-  { id, anchor, page, position },
-) {
+export function addSpot(layout, { id, anchor, page, position }) {
   const spot = {
     id,
     anchor,
@@ -416,7 +414,14 @@ export function addSpot(
 }
 
 export function addPage(layout, { id, title = '새 행사' }) {
-  const page = { id, title, summary: '', body: '', url: '' }
+  const page = {
+    id,
+    title,
+    summary: '',
+    body: '',
+    url: '',
+    article: { record: emptyRecord() },
+  }
   layout.pages.push(page)
   return page
 }

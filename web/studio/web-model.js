@@ -76,7 +76,18 @@ export function openWebModel(onChange) {
   const { signal } = controller
   const dialog = Dialog({
     title: '웹 모델 교체',
-    headerActions: [producerGuideButton()],
+    headerActions: [
+      ...(import.meta.env.VITE_STUDIO_GUIDE_URL
+        ? [Button({
+            label: '관리자 사용법',
+            href: import.meta.env.VITE_STUDIO_GUIDE_URL,
+            external: true,
+            size: 'sm',
+            iconEnd: 'external',
+          })]
+        : []),
+      producerGuideButton(),
+    ],
     description:
       '공개 중인 글과 사진을 새 공간에 연결합니다. 편집 중인 초안은 그대로 남습니다.',
     onClose() {

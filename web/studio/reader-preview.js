@@ -1,4 +1,4 @@
-import { RoomDeck, StoryArticle, StoryText, el } from '../ds/index.js'
+import { RoomDeck, StoryReader, el } from '../ds/index.js'
 
 // 콘텐츠: what is being written, where and as visitors will read it. A room's
 // card lies over that room, as in the world; an event page covers it with the
@@ -37,7 +37,7 @@ export function readerPreview(editor) {
       select: (id) =>
         editor.isSelected({ type: 'card', id }) ||
         editor.select({ type: 'card', id }, { frame: true }),
-      reset: () => {},
+      draft: true,
       open,
     })
     card.replaceChildren(deck.deck)
@@ -68,11 +68,9 @@ export function readerPreview(editor) {
       if (reading === 'page') {
         const top = lastPage?.id === id ? paper.scrollTop : 0
         const item = content.page(id)
-        if (item.date) {
-          paper.replaceChildren()
-          article = StoryArticle(paper, item, { draft: true })
-          article.startMedia()
-        } else paper.replaceChildren(...StoryText(item, { draft: true }))
+        paper.replaceChildren()
+        article = StoryReader(paper, item, { draft: true })
+        article.startMedia?.()
         paper.scrollTop = top
         lastPage = { id, version: draft.version }
       }

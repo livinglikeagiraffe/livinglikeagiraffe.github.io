@@ -6,7 +6,7 @@ export const originals = [
     title: '멘탈 사우나',
     date: '2026.05.11',
     venue: '연희예술극장',
-    summary: '감각을 깨우고, 마음에 쌓인 것을 비우다.',
+    summary: '연희동에 개장한 수상한 사우나♨️',
     cover: '/assets/projects/previews/sauna-bts/01-display.jpg',
   },
   {
@@ -15,8 +15,8 @@ export const originals = [
     title: 'ㅊㅊㅊ 운동회',
     date: '2026.08.22',
     venue: '누부크',
-    summary: '함께 움직이며, 새롭게 나를 찾는 시간.',
-    cover: '/assets/projects/previews/sports-photos/04-display.jpg',
+    summary: '우리가 운동회를 만드는 방식',
+    cover: '/assets/projects/sports-group.svg',
   },
 ]
 export const originalOf = (id) => originals.find((page) => page.id === id)
@@ -32,9 +32,16 @@ export function stories(layout) {
       p.room ||
       original?.room ||
       layout.items.find((i) => i.id === anchor)?.room ||
-      anchor
+      anchor ||
+      (p.id === 'sangil-ro' && !layout.roomTours?.some((c) => c.page === p.id)
+        ? 'release'
+        : undefined)
     const page = { ...original, ...p, room }
-    if (original) {
+    const record = p.article?.record
+    if (record) {
+      page.date = record.date
+      page.venue = record.venue
+    } else if (original) {
       page.date = p.article?.date ?? original.date
       page.venue = p.article?.venue ?? original.venue
     }
@@ -42,7 +49,7 @@ export function stories(layout) {
   }
   return [...pages.values()]
 }
-const firstRooms = ['sauna', 'sports']
+const firstRooms = ['sauna', 'sports', 'supporters']
 /** Where a room's card comes in the tour, unless an operator placed it. */
 export const cardOrder = (room, config) =>
   config?.order ?? (firstRooms.indexOf(room) + 1 || 100)

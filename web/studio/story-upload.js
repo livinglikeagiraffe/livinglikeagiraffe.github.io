@@ -40,7 +40,10 @@ async function jpeg(file) {
 }
 
 export async function uploadStoryPhoto(file) {
-  const body = await jpeg(file)
+  return storeStoryJpeg(await jpeg(file))
+}
+
+export async function storeStoryJpeg(body) {
   const path = 'admin/story-photos'
   const response = await withSession(path, 'POST', () =>
     fetch('/api/' + path, {

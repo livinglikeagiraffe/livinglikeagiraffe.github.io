@@ -4,9 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
-import sharp from 'sharp'
 import { chromium } from 'playwright'
-import { webModelWorld } from './web-model-world.mjs'
+import { webModelWorld, installWebFixture } from './web-model-world.mjs'
 
 // Run with a prepared test service and the v32 source archive:
 // node tests/blend-zip-browser.mjs <source ZIP>
@@ -20,42 +19,7 @@ const root = fs.mkdtempSync(path.resolve('.world/blend-browser-'))
 const key = randomUUID()
 const { bytes, model, state } = webModelWorld()
 process.env.RIRAGI_DATA = root
-const { put, modelDir, buildDir, writeAtomic } =
-  await import('../server/world-files.mjs')
-const { studioFile } = await import('../server/studio-asset.mjs')
-put(path.join(root, 'state.json'), state)
-put(path.join(modelDir('initial'), 'catalog.json'), model)
-writeAtomic(path.join(modelDir('initial'), 'source.blend'), '')
-// This visitor fixture lacks the editor's lighting table. Add a neutral
-// placeholder only to the mock editor file, preserving published bytes.
-const lut = await sharp({
-  create: { width: 1, height: 1, channels: 3, background: '#ffffff' },
-})
-  .png()
-  .toBuffer()
-const end = 20 + bytes.readUInt32LE(12)
-const doc = JSON.parse(bytes.subarray(20, end))
-doc.nodes.find((node) => node.extras?.roomId).extras.studioLighting =
-  JSON.stringify({
-    lut: lut.toString('base64'),
-    areas: [],
-    field: {},
-    ambientField: {},
-  })
-const encoded = Buffer.from(JSON.stringify(doc))
-const chunk = Buffer.concat([
-  encoded,
-  Buffer.alloc((4 - (encoded.length % 4)) % 4, 32),
-])
-const editor = Buffer.concat([
-  bytes.subarray(0, 20),
-  chunk,
-  bytes.subarray(end),
-])
-editor.writeUInt32LE(editor.length, 8)
-editor.writeUInt32LE(chunk.length, 12)
-writeAtomic(studioFile('initial'), editor)
-writeAtomic(path.join(buildDir('initial'), 'world.glb'), bytes)
+await installWebFixture({ bytes, model, state })
 const server = spawn(process.execPath, ['server/start.mjs', '--production'], {
   env: {
     ...process.env,
@@ -195,18 +159,25 @@ try {
     const preview = () =>
       admin.frames().find((f) => f.url().includes('?webPreview='))
     assert.equal(await preview().evaluate(() => innerWidth), 1280)
+    const readyPlate = (frame) => frame.evaluate(() =>
+      Number(document.querySelector('.world-plate[data-ready="true"]')?.dataset.tiles) > 0,
+    )
+    assert.ok(await readyPlate(preview()))
     await shot(admin, '03-desktop')
     assert.ok(await button('공개하기').isDisabled())
     const desktop = preview()
     await desktop
-      .locator('.tour-card:not([inert])')
-      .getByRole('button', { name: '글 읽기', exact: true })
+      .locator('.visitor-entry[data-story="mental-sauna"]')
       .click()
-    await desktop.locator('#detail[open] .article-hero').waitFor()
+    await desktop.locator('#detail[open] .article-cover').waitFor()
     await admin.getByRole('radio', { name: '모바일' }).click()
     const confirm = button('방과 행사 연결을 확인했습니다')
     await confirm.waitFor()
     assert.equal(await preview().evaluate(() => innerWidth), 390)
+    assert.ok(await readyPlate(preview()))
+    await preview().locator('.tour-card:not([inert]) .tour-info').click()
+    await preview().locator('.reader-summary .tour-info').click()
+    await preview().locator('#detail[open][data-level="2"] .article-cover').waitFor()
     await shot(admin, '04-mobile')
     assert.ok(await button('공개하기').isDisabled())
     await confirm.click()
@@ -215,6 +186,7 @@ try {
     await admin.getByText('웹 모델을 공개했습니다.', { exact: false }).waitFor()
     const after = await world()
     assert.equal(after.id, review.id)
+    assert.ok(after.webModel && after.baked)
     assert.deepEqual(after.layout.pages, before.layout.pages)
     assert.equal(
       (await (await admin.request.get(origin + '/api/admin/draft')).json()).id,
@@ -224,10 +196,9 @@ try {
     await checkReady(visitor)
     await shot(visitor, '05-public')
     await visitor
-      .locator('.tour-card:not([inert])')
-      .getByRole('button', { name: '글 읽기', exact: true })
+      .locator('.visitor-entry[data-story="mental-sauna"]')
       .click()
-    await visitor.locator('#detail[open] .article-hero').waitFor()
+    await visitor.locator('#detail[open] .article-cover').waitFor()
     await visitor.goto(origin + '/events/vintage-story')
     await visitor.getByText(before.layout.pages[0].body).waitFor()
     console.log(
