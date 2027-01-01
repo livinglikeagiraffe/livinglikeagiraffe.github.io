@@ -215,3 +215,14 @@ test('방 카드 순서는 둘러보기와 스튜디오가 같은 규칙을 쓴�
     'sports',
   ])
 })
+
+test('공개 화면은 원본 편집과 콘텐츠 선택을 서로 섞지 않는다', () => {
+  const state = createViewState({ live: true, areaOf: () => 'scene' })
+  assert.equal(state.area, 'live')
+  state.open('scene')
+  state.select({ type: 'room', id: 'sauna' })
+  state.open('live')
+  assert.equal(state.selection.type, 'world')
+  state.open('scene')
+  assert.equal(state.selection.id, 'sauna')
+})

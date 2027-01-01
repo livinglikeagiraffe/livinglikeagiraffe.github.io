@@ -6,6 +6,7 @@ import { createCommands } from './commands/index.js'
 import { nameSourceLights } from './commands/lights.js'
 import { createDraft } from './draft.js'
 import { areaOf, entities as entityQueries, WORLD } from './entities.js'
+import { guideButton } from './guide.js'
 import { openHandoff, resumeUpload } from './handoff.js'
 import { answerNewTabs, openedBesideStudio } from './helper-link.js'
 import { showLightPosition } from './inspectors/light.js'
@@ -77,6 +78,7 @@ function showRetry(canReplace) {
         variant: 'primary',
         onClick: () => openWebModel(),
       }),
+      guideButton(),
     )
   }
   app.replaceChildren(
@@ -118,7 +120,11 @@ async function openStudio(record) {
     onSave: saveMoved,
   })
   const modes = createModes({ onChange: () => render() })
-  const state = createViewState({ areaOf, onChange: () => render() })
+  const state = createViewState({
+    areaOf,
+    live: true,
+    onChange: () => render(),
+  })
   const view = createViewport()
   const surfaces = createSurfaces(() => stage)
   const stage = createStage({ view, ...surfaces, onChange: () => render() })
@@ -172,6 +178,10 @@ async function openStudio(record) {
   }
   /** An area opens on something to look at, never on an empty page. */
   function arrive() {
+    if (state.area === 'content' && record.publicWebModel) {
+      const page = content.tour().find((r) => r.pages.length)?.pages[0]
+      if (page) return select({ type: 'page', id: page.id })
+    }
     const first = { content: content.first, library: library.exhibit }
     first[state.area]?.()
   }
@@ -286,6 +296,10 @@ async function openStudio(record) {
     onError: fail,
     helper: cloud,
   })
+  function publicationChanged() {
+    shell.refreshLive()
+    publish.refresh().catch(() => {})
+  }
   const shell = createShell(editor, {
     view,
     surfaces,
@@ -299,14 +313,15 @@ async function openStudio(record) {
       },
     },
     files: {
-      stories: () => openStories({
-        content,
-        flush,
-        revision: () => draft.saved.id,
-        uploading: () => content.uploading,
-        onChange: () => publish.refresh().catch(() => {}),
-      }),
-      webModel: () => openWebModel(() => publish.refresh().catch(() => {})),
+      stories: () =>
+        openStories({
+          content,
+          flush,
+          revision: () => draft.saved.id,
+          uploading: () => content.uploading,
+          onChange: publicationChanged,
+        }),
+      webModel: () => openWebModel(publicationChanged),
       preview: () =>
         previewLayout(draft.saved, draft.recorded).catch((e) =>
           fail(e.message),
@@ -342,6 +357,7 @@ async function openStudio(record) {
   // Everything asks for the same frame, so one action draws once. Waiting for
   // it also lets a Tab press finish moving focus before panels are rebuilt.
   let frame = 0
+  let stageAvailable = false
   /** What the 자료실 puts on its stage in place of the world. */
   function exhibit() {
     const model = state.area === 'library' && library.exhibited()
@@ -365,14 +381,24 @@ async function openStudio(record) {
         aiming: modes.aiming,
         exhibit: exhibit(),
         // A page is read on paper of its own, over the canvas.
-        covered: state.area === 'content' && state.selection.type === 'page',
+        covered:
+          state.area === 'live' ||
+          (state.area === 'content' && state.selection.type === 'page'),
       })
       shell.update()
+      if (stageAvailable && state.area !== 'live') {
+        stageAvailable = false
+        openScene().catch((error) => fail(error.message))
+      }
     })
   }
 
   document.addEventListener('keydown', (e) => {
-    if (view.host.isConnected && !document.querySelector('dialog[open]'))
+    if (
+      state.area !== 'live' &&
+      view.host.isConnected &&
+      !document.querySelector('dialog[open]')
+    )
       runShortcut(editor, e)
   })
   addEventListener('beforeunload', (e) => {
@@ -383,6 +409,7 @@ async function openStudio(record) {
   })
 
   // The files are read first, so 추가 works while the scene is still opening.
+  shell.update()
   await library.load()
   render()
   await publish.refresh().catch((e) => fail(e.message))
@@ -399,47 +426,53 @@ async function openStudio(record) {
   }, STATUS_EVERY)
   addEventListener('pagehide', () => clearInterval(poll), { once: true })
 
-  // ---- Scene ----
-  // Only a studio on this computer makes the editing file while it opens.
-  let opening = true
-  const preparation = setInterval(async () => {
-    if (cloud) return
-    const progress = await api(
-      'admin/model/' + record.model + '/progress',
-    ).catch(() => null)
-    if (opening && progress && !view.loading.hidden)
-      view.loading.replaceChildren(worldProgress(progress))
-  }, PREPARATION_EVERY)
-  try {
-    await stage.open(
-      { ...record, sourceLights, layout: draft.layout },
-      pointerInput(editor, {
-        toolbar: selectionToolbar(editor),
-        heightHandle: (onGrab) => heightHandle(editor, onGrab),
-        onLightMoved: (position) =>
-          showLightPosition(shell.inspector, position),
-      }),
-    )
-  } catch {
-    view.loading.replaceChildren(
-      EmptyState({
-        title: '편집용 장면을 열지 못했습니다',
-        description: '상단의 웹 모델 교체는 계속 사용할 수 있습니다.',
-        actions: [retryEditor()],
-      }),
-    )
-    view.loading.hidden = false
-    return
-  } finally {
-    opening = false
-    clearInterval(preparation)
+  // Avoid loading two WebGL worlds when the administrator is only reviewing
+  // the site. The first visit to an editor starts the existing stage once.
+  stageAvailable = true
+  render()
+  async function openScene() {
+    // ---- Scene ----
+    // Only a studio on this computer makes the editing file while it opens.
+    let opening = true
+    const preparation = setInterval(async () => {
+      if (cloud) return
+      const progress = await api(
+        'admin/model/' + record.model + '/progress',
+      ).catch(() => null)
+      if (opening && progress && !view.loading.hidden)
+        view.loading.replaceChildren(worldProgress(progress))
+    }, PREPARATION_EVERY)
+    try {
+      await stage.open(
+        { ...record, sourceLights, layout: draft.layout },
+        pointerInput(editor, {
+          toolbar: selectionToolbar(editor),
+          heightHandle: (onGrab) => heightHandle(editor, onGrab),
+          onLightMoved: (position) =>
+            showLightPosition(shell.inspector, position),
+        }),
+      )
+    } catch {
+      view.loading.replaceChildren(
+        EmptyState({
+          title: '편집용 장면을 열지 못했습니다',
+          description: '상단의 웹 모델 교체는 계속 사용할 수 있습니다.',
+          actions: [retryEditor()],
+        }),
+      )
+      view.loading.hidden = false
+      return
+    } finally {
+      opening = false
+      clearInterval(preparation)
+    }
+    if (new URLSearchParams(location.search).has('perf'))
+      (await import('../perf-readout.js')).perfReadout(view.host, stage.world, {
+        characters: stage.cast.stats,
+      })
+    // From here every edit plans the routes it touched before it is recorded.
+    draft.planWith(stage.planRoutes)
+    commands.routes.replan()
+    library.optimization.registered(library.value)
   }
-  if (new URLSearchParams(location.search).has('perf'))
-    (await import('../perf-readout.js')).perfReadout(view.host, stage.world, {
-      characters: stage.cast.stats,
-    })
-  // From here every edit plans the routes it touched before it is recorded.
-  draft.planWith(stage.planRoutes)
-  commands.routes.replan()
-  library.optimization.registered(library.value)
 }

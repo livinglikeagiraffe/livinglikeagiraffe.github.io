@@ -11,6 +11,7 @@ import {
   confirmDialog,
   el,
 } from '../ds/index.js'
+import { guideButton } from './guide.js'
 import { producerGuideButton } from './web-model-producer.js'
 import { followBlendZip } from './blend-zip.js'
 import { inspectWebZip } from './web-zip.js'
@@ -76,18 +77,7 @@ export function openWebModel(onChange) {
   const { signal } = controller
   const dialog = Dialog({
     title: '웹 모델 교체',
-    headerActions: [
-      ...(import.meta.env.VITE_STUDIO_GUIDE_URL
-        ? [Button({
-            label: '관리자 사용법',
-            href: import.meta.env.VITE_STUDIO_GUIDE_URL,
-            external: true,
-            size: 'sm',
-            iconEnd: 'external',
-          })]
-        : []),
-      producerGuideButton(),
-    ],
+    headerActions: [guideButton(), producerGuideButton()],
     description:
       '공개 중인 글과 사진을 새 공간에 연결합니다. 편집 중인 초안은 그대로 남습니다.',
     onClose() {
@@ -222,7 +212,7 @@ export function openWebModel(onChange) {
       message,
       instructions(input),
       PanelNote(
-        '글과 사진은 ‘콘텐츠’에서 따로 발행하세요. ‘장면’의 발행은 웹 모델을 편집 중인 원본으로 바꿉니다.',
+        '글과 사진은 ‘콘텐츠’에서 따로 발행하세요. ‘원본 편집’의 발행은 웹 모델을 편집 중인 원본으로 바꿉니다.',
       ),
     )
     dialog.setFooter(

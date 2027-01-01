@@ -30,6 +30,7 @@ try {
   await download
   await sees('도우미를 설치하세요')
   await page.reload()
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   await openPanel()
   await sees('도우미를 설치하세요')
 

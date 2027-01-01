@@ -5,9 +5,10 @@ import { WORLD } from './entities.js'
 // undone. Everything in it is plain data; panels re-render when `version`
 // changes.
 
-/** The studio's three areas, in the order an operator meets them. */
+/** The live site is read-only. The other areas keep their own selections. */
 export const areas = Object.freeze({
-  scene: { label: '장면', icon: 'scene' },
+  live: { label: '공개 화면', icon: 'preview' },
+  scene: { label: '원본 편집', icon: 'scene' },
   content: { label: '콘텐츠', icon: 'content' },
   library: { label: '자료실', icon: 'library' },
 })
@@ -40,8 +41,8 @@ const initial = Object.freeze({
 })
 
 /** `areaOf(selection)` names the area that edits a selection. */
-export function createViewState({ areaOf, onChange = () => {} }) {
-  let area = 'scene'
+export function createViewState({ areaOf, onChange = () => {}, live = false }) {
+  let area = live ? 'live' : 'scene'
   let selection = WORLD
   // What each area was busy with when it was last open.
   const kept = {}

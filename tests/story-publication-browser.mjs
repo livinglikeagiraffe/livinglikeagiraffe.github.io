@@ -113,6 +113,7 @@ async function read(page, { poster, gallery, cover }, draft = true) {
 
 export async function checkStoryEditing(page, base) {
   await page.goto(base + '/studio')
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   await ready(page)
   const before = await draft(page, base)
   await content(page)
@@ -187,6 +188,7 @@ export async function checkStoryEditing(page, base) {
   ])
   assert.equal(stored.article.record.intro, copy)
   await page.reload()
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   await ready(page)
   await content(page)
   await select(page, 'mental-sauna')

@@ -3,6 +3,7 @@ import {
   Brand,
   Button,
   ButtonGroup,
+  DevicePreview,
   DragHandle,
   IconButton,
   Kbd,
@@ -24,6 +25,7 @@ import { contentPanel } from './panels/content.js'
 import { libraryPanel } from './panels/library.js'
 import { scenePanel } from './panels/scene.js'
 import { readerPreview } from './reader-preview.js'
+import { guideButton } from './guide.js'
 import { GRID, ROTATE_STEP } from './edit-ops.js'
 import { alt, cmd, redoKeys, shortcutHelp } from './shortcuts.js'
 import { areas } from './view-state.js'
@@ -249,6 +251,30 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     class: 'studio-bar__areas',
     'aria-label': '영역',
   })
+  const editActions = el(
+    'div',
+    { class: 'studio-bar__end' },
+    ButtonGroup({ label: '편집 기록', children: [undo, redo] }),
+    more.element,
+    Button({
+      label: '미리보기',
+      icon: 'preview',
+      onClick: files.preview,
+    }),
+    publish,
+    storyRelease,
+  )
+  const liveActions = el(
+    'div',
+    { class: 'studio-bar__end', hidden: true },
+    Button({ label: '새로고침', icon: 'reset', onClick: refreshLive }),
+    Button({
+      label: '방문자 화면 열기',
+      href: '/',
+      external: true,
+      iconEnd: 'external',
+    }),
+  )
   const bar = el(
     'header',
     { class: 'studio-bar' },
@@ -263,21 +289,11 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
         icon: 'upload',
         onClick: files.webModel,
       }),
+      guideButton(),
     ),
     areaTabs,
-    el(
-      'div',
-      { class: 'studio-bar__end' },
-      ButtonGroup({ label: '편집 기록', children: [undo, redo] }),
-      more.element,
-      Button({
-        label: '미리보기',
-        icon: 'preview',
-        onClick: files.preview,
-      }),
-      publish,
-      storyRelease,
-    ),
+    editActions,
+    liveActions,
   )
 
   // ---- Canvas ----
@@ -465,6 +481,17 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       true,
     )
 
+  let liveFrame = null
+  function refreshLive() {
+    if (state.area !== 'live') return
+    liveFrame?.dispose()
+    liveFrame = DevicePreview({
+      label: '현재 공개된 방문자 화면',
+      src: '/',
+      device: 'fluid',
+    })
+    liveSite.replaceChildren(liveFrame.element)
+  }
   let area = null
   let selection = null
   function update() {
@@ -477,13 +504,23 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
     ].join()
     if (area !== state.area) {
       area = state.area
+      const live = area === 'live'
+      status.node.hidden = live
+      liveSite.hidden = liveActions.hidden = !live
+      workspace.hidden = editActions.hidden = live
+      root.dataset.area = area
+      areaPanel.update(area)
+      if (live) return refreshLive()
+      liveFrame?.dispose()
+      liveFrame = null
+      liveSite.replaceChildren()
       list.setAttribute('aria-label', areas[area].label + ' 목록')
       listHead.replaceChildren(panels[area].head)
       listBody.scrollTop = 0
     }
+    if (area === 'live') return
     panels[area].update?.()
     reader.update()
-    areaPanel.update(area)
     listPanel.update(versions)
     inspectorPanel.update(versions)
     if (selection !== state.selection) {
@@ -508,8 +545,7 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
           ),
         }),
     ])
-    root.dataset.area = area
-    publish.hidden = area === 'content'
+    publish.hidden = area !== 'scene'
     storyRelease.hidden = area !== 'content'
     exhibit.hidden = area !== 'library'
     exhibit.dataset.ready = String(stage.exhibiting)
@@ -535,16 +571,20 @@ export function createShell(editor, { view, surfaces, publish, files, save }) {
       !stage.ready || (!isolated && !editor.entities.roomOf(state.selection))
   }
 
-  const root = el(
+  const workspace = el(
     'div',
-    { class: 'studio' },
-    bar,
-    el('div', { class: 'studio-body' }, list, viewport, inspector),
+    { class: 'studio-body', hidden: true },
+    list,
+    viewport,
+    inspector,
   )
+  const liveSite = el('div', { class: 'studio-live', hidden: true })
+  const root = el('div', { class: 'studio' }, bar, workspace, liveSite)
   app.replaceChildren(root)
   return Object.freeze({
     update,
     inspector,
+    refreshLive,
     renderSave: status.render,
     toggleHelp: () => help.toggle(),
   })

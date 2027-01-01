@@ -210,6 +210,7 @@ export async function helperStudio() {
     await page.goto(origin + '/studio')
     await page.getByLabel('관리자 키').fill(key)
     await page.getByRole('button', { name: '스튜디오 열기' }).click()
+    await page.getByRole('tab', { name: '원본 편집' }).click()
   }
 
   // The links that would open the installed app.

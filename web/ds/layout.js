@@ -689,7 +689,7 @@ export function DevicePreview(props) {
   const o = options('DevicePreview', props, {
     label: is.string().required,
     src: is.string().required,
-    device: is.oneOf(['desktop', 'mobile']).required,
+    device: is.oneOf(['desktop', 'mobile', 'fluid']).required,
   })
   const url = new URL(o.src, location.href)
   invariant(
@@ -707,6 +707,10 @@ export function DevicePreview(props) {
     referrerpolicy: 'no-referrer',
   })
   const element = el('div', { class: 'ui-device-preview' }, frame)
+  if (o.device === 'fluid') {
+    element.classList.add('ui-device-preview--fluid')
+    return Object.freeze({ element, dispose: () => frame.remove() })
+  }
   const fit = new ResizeObserver(([entry]) => {
     const rect = entry.contentRect
     const scale = Math.min(1, rect.width / width, rect.height / height)

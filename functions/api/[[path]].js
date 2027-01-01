@@ -1,3 +1,4 @@
+import { guideHeaders, guideKey, guideLimit, isGuide } from '../../server/studio-guide.mjs'
 import {
   requireCurrent,
   webPath,
@@ -332,6 +333,20 @@ async function handle({ request: req, env, params, waitUntil, next }) {
     )
       reject(401, '스튜디오 로그인이 필요합니다.')
   }
+  if (route === 'admin/studio-guide' && method === 'GET')
+    return json({ ready: !!(await env.FILES.head(guideKey)) })
+  if (route === 'admin/studio-guide.pdf') {
+    if (method === 'PUT') {
+      const bytes = await body(req, guideLimit)
+      if (!isGuide(bytes)) reject(400, '이번 개정판 PDF를 선택하세요.')
+      await env.FILES.put(guideKey, bytes, { onlyIf: { etagDoesNotMatch: '*' } })
+      return json({ ready: true })
+    }
+    if (method !== 'GET') reject(405, '지원하지 않는 요청입니다.')
+    const file = await env.FILES.get(guideKey)
+    if (!file) reject(404, '안내서를 준비하고 있습니다.')
+    return new Response(file.body, { headers: guideHeaders })
+  }
   const current = await world(db),
     { state, version } = current
   const { draft, published, job } = state
@@ -422,7 +437,8 @@ async function handle({ request: req, env, params, waitUntil, next }) {
   const model = await catalog(db, draft.model)
   const editor = (snap) =>
     json({ ...editorView(snap, model), publishing: 'helper' })
-  if (route === 'admin/draft' && method === 'GET') return editor(draft)
+  if (route === 'admin/draft' && method === 'GET')
+    return json({ ...editorView(draft, model), publishing: 'helper', publicWebModel: !!published.webModel })
   if (route === 'admin/draft' && method === 'PUT') {
     const { revision, layout } = await input(req)
     if (revision !== draft.id)

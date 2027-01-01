@@ -83,6 +83,7 @@ try {
     await admin.goto(origin + '/studio')
     await admin.getByLabel('관리자 키').fill(key)
     await button('스튜디오 열기').click()
+    await admin.getByRole('tab', { name: '원본 편집' }).click()
     await checkReady(admin)
     await button('웹 모델 교체').click()
     const input = admin.locator('input[accept=".zip"]')

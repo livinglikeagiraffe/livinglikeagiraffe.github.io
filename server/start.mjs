@@ -1,3 +1,4 @@
+import { guideHeaders, guideKey, guideLimit, isGuide } from './studio-guide.mjs'
 import { modelOnly, publicSceneRevision } from './story-layout.mjs'
 import { photoLimit } from './story-photos.mjs'
 import { roomLayer } from '../shared/room-layers.mjs'
@@ -86,6 +87,19 @@ app.use('/api/admin', (req, res, next) => {
   if (!sessions.accepts(sid)) return res.sendStatus(401)
   next()
 })
+const guidePath = path.join(root, guideKey)
+app.get('/api/admin/studio-guide', (_req, res) =>
+  res.json({ ready: fs.existsSync(guidePath) }),
+)
+app.put('/api/admin/studio-guide.pdf', express.raw({ type: 'application/octet-stream', limit: guideLimit }), (req, res) => {
+  if (!isGuide(req.body)) return res.status(400).json({ error: '이번 개정판 PDF를 선택하세요.' })
+  writeAtomic(guidePath, req.body)
+  res.json({ ready: true })
+})
+app.get('/api/admin/studio-guide.pdf', (_req, res) => {
+  if (!fs.existsSync(guidePath)) return res.sendStatus(404)
+  res.set(guideHeaders).sendFile(guidePath, { cacheControl: false, dotfiles: 'allow' })
+})
 const editorView = (snap) => views.editorView(snap, catalog(snap.model))
 const visitorView = (snap, asset) =>
   views.visitorView(snap, catalog(snap.model), asset)
@@ -156,7 +170,7 @@ app.get('/api/world/:id', (req, res) => {
   sendWorld(req,res,file)
 })
 app.get('/api/admin/draft', (req, res) =>
-  res.json(editorView(store.state.draft)),
+  res.json({ ...editorView(store.state.draft), publicWebModel: !!store.state.published.webModel }),
 )
 app.get('/api/admin/versions', (_req, res) => res.json(store.versions()))
 app.post('/api/admin/versions', (req, res) =>

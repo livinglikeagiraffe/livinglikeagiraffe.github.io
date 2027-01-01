@@ -39,7 +39,7 @@ export async function checkCharacterRoute(page, origin) {
   await page.getByRole('button', { name: '그리기 마치기' }).waitFor({
     state: 'detached',
   })
-  await studio.area('장면')
+  await studio.area('원본 편집')
   await draw.waitFor()
   assert.equal((await character()).route, undefined)
 
@@ -267,6 +267,7 @@ export async function checkRouteTerrain(page, origin) {
   })
   assert.equal(put.status(), 200)
   await page.goto(origin + '/studio')
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )
@@ -279,6 +280,7 @@ export async function checkRouteTerrain(page, origin) {
   assert.deepEqual(planned.y, [0, 0])
   // Opening again finds the plan up to date and records nothing.
   await page.goto(origin + '/studio')
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   await page.waitForFunction(
     () => performance.getEntriesByName('riragi-world-ready').length,
   )

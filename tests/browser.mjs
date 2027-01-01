@@ -49,6 +49,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message))
   for (const [method, route] of [
     ['PUT', 'draft'],
+    ['GET', 'studio-guide.pdf'],
     ['GET', 'versions'],
     ['POST', 'versions'],
     ['GET', 'versions/test'],
@@ -75,6 +76,13 @@ try {
   await page.goto(origin + '/studio')
   await page.getByLabel('관리자 키').fill(key)
   await page.getByRole('button', { name: '스튜디오 열기' }).click()
+  await page.getByRole('tab', { name: '공개 화면', selected: true }).waitFor()
+  assert.equal(await page.locator('iframe[title="현재 공개된 방문자 화면"]').getAttribute('src'), origin + '/')
+  assert.equal(await page.getByRole('button', { name: '발행', exact: true }).count(), 0)
+  await page.getByRole('button', { name: '사용 가이드' }).click()
+  await page.getByRole('dialog', { name: '스튜디오 사용 가이드' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   const saved = () => page.locator('[data-save-state="saved"]').waitFor()
   const studio = studioPage(page)
   const tree = studio.row
@@ -108,7 +116,7 @@ try {
   await page.getByRole('button', { name: '최적화 확인 및 실행' }).click()
   await page.getByText('최적화 확인 완료', { exact: true }).waitFor()
   await page.getByRole('button', { name: '리라지 점토 기린', exact: true }).waitFor()
-  await studio.area('장면')
+  await studio.area('원본 편집')
   await expectWorld()
   // The list starts with the rooms; choosing something inside one opens it.
   assert.equal(await tree('나무 벤치').count(), 0)
@@ -617,10 +625,11 @@ try {
   await page.setViewportSize({ width: 579, height: 850 })
   const reloadDraft = page.waitForResponse(origin + '/api/admin/draft')
   await page.reload()
+  await page.getByRole('tab', { name: '원본 편집' }).click()
   const stored = await (await reloadDraft).json()
   await studio.find('파란 벤치')
   const canvasBounds = await viewport.boundingBox()
-  const outlineBounds = await page.getByLabel('장면 목록').boundingBox()
+  const outlineBounds = await page.getByLabel('원본 편집 목록').boundingBox()
   assert.ok(canvasBounds.width > 500 && canvasBounds.height > 100)
   assert.ok(outlineBounds.y >= canvasBounds.y + canvasBounds.height - 1)
   const sibling = await desktop.newPage()
@@ -665,7 +674,7 @@ try {
   await page.getByRole('button', { name: '글·사진 공개하기', exact: true }).click()
   await page.getByText('글과 사진을 공개했습니다.', {exact:false}).waitFor()
   await page.keyboard.press('Escape')
-  await studio.area('장면')
+  await studio.area('원본 편집')
   await tree('파란 벤치').click()
   await page
     .getByRole('button', { name: '클릭 영역 추가', exact: true })

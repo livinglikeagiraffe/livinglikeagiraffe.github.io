@@ -2290,3 +2290,33 @@ test('실행기는 스트리밍 크기와 실제 수신량이 다르면 컨테�
   await assert.rejects(run(), /build/)
   assert.equal(builds, 1)
 })
+
+test('스튜디오 가이드는 공개 파일이 아니며 인증과 검수본 확인을 거친다', async (t) => {
+  const { guideKey } = await import('../server/studio-guide.mjs')
+  const { env, request, bucket } = webStudio(t)
+  const pdf = 'admin/studio-guide.pdf'
+  const status = 'admin/studio-guide'
+  for (const route of [status, pdf]) {
+    const response = await onRequest({
+      env,
+      params: { path: route.split('/') },
+      request: new Request('https://studio.test/api/' + route),
+    })
+    assert.equal(response.status, 401)
+  }
+  assert.deepEqual(await (await request(status)).json(), { ready: false })
+  assert.equal((await request(pdf)).status, 404)
+  const wrong = new Blob(['%PDF-other'])
+  assert.equal((await request(pdf, 'PUT', wrong)).status, 400)
+  assert.equal((await request(pdf, 'PUT', wrong, { Cookie: '' })).status, 401)
+  assert.equal((await request(pdf, 'PUT', wrong, { Origin: 'https://other.test' })).status, 403)
+  assert.equal(bucket.objects.size, 0)
+  await bucket.put(guideKey, Buffer.from('%PDF-fixture'))
+  assert.deepEqual(await (await request(status)).json(), { ready: true })
+  const response = await request(pdf)
+  assert.equal(response.headers.get('Content-Type'), 'application/pdf')
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  assert.match(response.headers.get('Content-Disposition'), /^inline;/)
+  assert.equal(await response.text(), '%PDF-fixture')
+  assert.equal((await request(pdf, 'DELETE')).status, 405)
+})

@@ -2395,6 +2395,14 @@
     box-shadow: var(--shadow-md), var(--ring-border);
   }
 
+  .ui-device-preview--fluid .ui-device-preview__frame {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: none;
+    box-shadow: none;
+  }
+
   .ui-object-preview {
     width: 100%;
     height: auto;
