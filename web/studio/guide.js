@@ -1,7 +1,6 @@
 import { api, session } from '../ui.js'
 import {
   Button,
-  Callout,
   Dialog,
   FileButton,
   PanelSection,
@@ -27,7 +26,11 @@ function openGuide() {
     href: pdf,
   })
   download.download = '리라지-스튜디오-사용-가이드.pdf'
-  const chapters = [open('3쪽부터 보기', 3), open('6쪽부터 보기', 6)]
+  const chapters = [
+    open('3쪽부터 보기', 3),
+    open('6쪽부터 보기', 6),
+    open('13쪽부터 보기', 13),
+  ]
   for (const link of chapters) link.hidden = true
   const dialog = Dialog({
     title: '스튜디오 사용 가이드',
@@ -65,11 +68,21 @@ function openGuide() {
           ),
         ],
       }),
-      Callout({
-        title: '가구와 조명은 고급 → 원본 편집에서 수정하세요',
-        message:
-          '방과 항목을 선택한 뒤 이동 거리나 밝기를 입력하고 ‘저장하고 자동 베이킹’을 누르세요. 창을 닫아도 작업은 계속됩니다. 다시 열어 데스크톱과 모바일, 행사 연결을 확인하고 공개하세요. 이전 모델은 복원용으로 보관합니다.',
-        tone: 'warning',
+      PanelSection({
+        title: '가구와 조명 수정하기',
+        action: chapters[2],
+        children: [
+          el(
+            'p',
+            {},
+            '고급 → 원본 편집에서 방과 항목을 고르고 위치나 밝기를 바꾸세요. 저장하고 자동 베이킹을 누르면 비공개 미리보기를 만듭니다.',
+          ),
+          el(
+            'p',
+            {},
+            '저장 후에는 창을 닫아도 됩니다. 원본 편집을 다시 열어 두 화면과 행사 연결을 확인한 뒤 공개하세요. 이전 모델은 복원용으로 보관합니다.',
+          ),
+        ],
       }),
       Button({
         label: '방문자 화면 열기',

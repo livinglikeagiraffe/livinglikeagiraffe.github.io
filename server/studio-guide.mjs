@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 // Only the reviewed edition can be provisioned, never an arbitrary document.
 // No part of the PDF is committed to the public repository or static build.
-const edition = 'd4156879b8025d28cb7429ab501212eea63bb0b7a38d893f883e1e37ad891f69'
+const edition = '329dc60bbff258a5430f01cc97c45ee57a76789ee6b7d58b0ec16fe78d7df3a3'
 export const guideKey = 'studio-guides/' + edition + '.pdf'
 export const guideLimit = 8 * 1024 * 1024
 export const guideHeaders = {
