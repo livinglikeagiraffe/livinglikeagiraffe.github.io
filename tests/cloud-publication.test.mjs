@@ -2489,3 +2489,41 @@ test('기존 공개본 연결은 카메라와 배치가 일치해야 하며 재�
  assert.equal((await (await request('world')).json()).id,'before')
  assert.ok(bucket.objects.has('bake-source/'+id+'.zip'))
 })
+
+
+test('D1 결합 한도 안에서 복원본과 재베이킹 원본을 지키며 미사용 파일만 회수한다', async () => {
+  const state = {
+    published: { asset: 'live', webModel: { author: { source: 'linked' } } },
+    recovery: { asset: 'old', model: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', blend: 'blend/old' },
+    webReview: { id: 'review', webModel: { author: { source: 'pending' } } },
+    bake: { id: 'current' },
+  }
+  const db = store(state)
+  const prepare = db.prepare.bind(db)
+  const excessive = []
+  db.prepare = sql => {
+    // Stock SQLite permits much longer unions than the deployed D1 store.
+    if ((sql.match(/\b(?:UNION|INTERSECT|EXCEPT)\b/gi) ?? []).length > 4)
+      excessive.push(sql)
+    return prepare(sql)
+  }
+  const saved = ['baked/live', 'baked/old', 'editor/' + state.recovery.model, 'blend/old']
+  for (const name of [...saved, 'baked/orphan', 'editor/' + 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'])
+    db.prepare("INSERT INTO files VALUES(?,0,'test')").bind(name).run()
+  const bucket = memoryBucket()
+  useLargeFiles(bucket)
+  try {
+    const keep = ['source/' + state.recovery.model, 'blend/old', 'web/web-review',
+      'bake-source/linked.zip', 'bake-source/pending.zip', 'bake-source/current.zip']
+    for (const key of [...keep, 'bake-source/orphan.zip']) {
+      await bucket.put(key, Buffer.from('zip'))
+      bucket.objects.get(key).uploaded = new Date(0)
+    }
+    await commit(db, 0, state)
+    assert.deepEqual(excessive, [])
+    assert.deepEqual(db.prepare('SELECT name FROM files ORDER BY name').all().results.map(r => r.name), saved.sort())
+    assert.deepEqual([...bucket.objects.keys()].sort(), keep.sort())
+  } finally {
+    useLargeFiles(null)
+  }
+})

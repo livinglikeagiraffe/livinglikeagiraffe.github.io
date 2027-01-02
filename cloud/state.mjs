@@ -207,16 +207,15 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
       .bind(data, version),
   )
   const change = statements.length - 1
-  // Retain exactly the current, previous and review assets in this transaction.
+  // D1 allows at most five compound SELECT terms. Expand references in a
+  // single scan of the committed row. Exclude nulls so NOT IN can retire orphans.
   statements.push(
     db.prepare(`DELETE FROM files WHERE name >= 'baked/' AND name < 'baked0'
     AND name NOT IN (
-      SELECT 'baked/' || coalesce(json_extract(data,'$.published.asset'),'') FROM world
-      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.previous.asset'),'') FROM world
-      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.recovery.asset'),'') FROM world
-      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.baked.asset'),'') FROM world
-      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.asset'),'') FROM world
-      UNION SELECT 'baked/' || coalesce(json_extract(data,'$.job.reuseAsset'),'') FROM world
+      SELECT 'baked/' || ref.value FROM world, json_each(json_extract(data,
+        '$.published.asset', '$.previous.asset', '$.recovery.asset',
+        '$.baked.asset', '$.job.asset', '$.job.reuseAsset'
+      )) AS ref WHERE ref.value IS NOT NULL
     )`),
   )
   // Old draft versions still need their Blender source, catalog and editor mesh.
@@ -227,11 +226,11 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
         .prepare(
           `DELETE FROM ${table} WHERE name GLOB ?
       AND substr(name,?) NOT IN (
-        SELECT coalesce(json_extract(data,'$.draft.model'),'') FROM world UNION
-        SELECT coalesce(json_extract(data,'$.published.model'),'') FROM world UNION
-        SELECT coalesce(json_extract(data,'$.previous.model'),'') FROM world UNION
-        SELECT coalesce(json_extract(data,'$.recovery.model'),'') FROM world UNION
-        SELECT coalesce(json_extract(data,'$.incoming.id'),'') FROM world UNION
+        SELECT ref.value FROM world, json_each(json_extract(data,
+          '$.draft.model', '$.published.model', '$.previous.model',
+          '$.recovery.model', '$.incoming.id'
+        )) AS ref WHERE ref.value IS NOT NULL
+        UNION
         SELECT model FROM draft_versions)`,
         )
         .bind(
@@ -256,27 +255,27 @@ async function commitWorld(db, version, state, file, setting, records, staged) {
 // Names a draft, publication, review or saved version can still reach.
 async function referencedLarge(db) {
   const { results } = await db
-    .prepare(`SELECT 'source/' || value AS name FROM (
-      SELECT json_extract(data,'$.draft.model') AS value FROM world UNION
-      SELECT json_extract(data,'$.published.model') FROM world UNION
-      SELECT json_extract(data,'$.previous.model') FROM world UNION
-      SELECT json_extract(data,'$.recovery.model') FROM world UNION
-      SELECT json_extract(data,'$.incoming.id') FROM world UNION
-      SELECT model FROM draft_versions)
-    UNION SELECT value FROM (
-      SELECT json_extract(data,'$.published.blend') AS value FROM world UNION
-      SELECT json_extract(data,'$.previous.blend') FROM world UNION
-      SELECT json_extract(data,'$.recovery.blend') FROM world UNION
-      SELECT json_extract(data,'$.job.blend') FROM world)
-    UNION SELECT 'web/' || json_extract(data,'$.published.asset') FROM world
-    UNION SELECT 'web/' || json_extract(data,'$.previous.asset') FROM world
-    UNION SELECT 'web/' || json_extract(data,'$.recovery.asset') FROM world
-    UNION SELECT 'bake-source/' || json_extract(data,'$.published.webModel.author.source') || '.zip' FROM world
-    UNION SELECT 'bake-source/' || json_extract(data,'$.previous.webModel.author.source') || '.zip' FROM world
-    UNION SELECT 'bake-source/' || json_extract(data,'$.webReview.webModel.author.source') || '.zip' FROM world
-    UNION SELECT 'bake-source/' || json_extract(data,'$.bake.source') || '.zip' FROM world
-    UNION SELECT 'bake-source/' || json_extract(data,'$.bake.id') || '.zip' FROM world
-    UNION SELECT 'web/web-' || json_extract(data,'$.webReview.id') FROM world`)
+    .prepare(`SELECT ref.value AS name FROM world, json_each(json_array(
+      'source/' || json_extract(data,'$.draft.model'),
+      'source/' || json_extract(data,'$.published.model'),
+      'source/' || json_extract(data,'$.previous.model'),
+      'source/' || json_extract(data,'$.recovery.model'),
+      'source/' || json_extract(data,'$.incoming.id'),
+      json_extract(data,'$.published.blend'),
+      json_extract(data,'$.previous.blend'),
+      json_extract(data,'$.recovery.blend'),
+      json_extract(data,'$.job.blend'),
+      'web/' || json_extract(data,'$.published.asset'),
+      'web/' || json_extract(data,'$.previous.asset'),
+      'web/' || json_extract(data,'$.recovery.asset'),
+      'web/web-' || json_extract(data,'$.webReview.id'),
+      'bake-source/' || json_extract(data,'$.published.webModel.author.source') || '.zip',
+      'bake-source/' || json_extract(data,'$.previous.webModel.author.source') || '.zip',
+      'bake-source/' || json_extract(data,'$.webReview.webModel.author.source') || '.zip',
+      'bake-source/' || json_extract(data,'$.bake.source') || '.zip',
+      'bake-source/' || json_extract(data,'$.bake.id') || '.zip'
+    )) AS ref WHERE ref.value IS NOT NULL
+    UNION SELECT 'source/' || model FROM draft_versions`)
     .all()
   return new Set(results.map((r) => r.name))
 }
